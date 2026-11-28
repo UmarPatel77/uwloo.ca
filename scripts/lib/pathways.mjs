@@ -16,6 +16,8 @@
 //     course is closed to ("Not open to students enrolled in …": ["Faculty of Mathematics programs"]); an eleventh,
 //     antirequisites that are one group's alone ([[who, codes]]: ACTSC 221's "only for students in the Faculty of
 //     Mathematics"). Those codes are in the list too, so they hold until the plans say otherwise.
+//   ran: {from, n, c: {CODE: bits}}: which of the n terms from `from` each course ran in, for the ones that don't run
+//     every year in each season they run (ranBits): every other Fall, new, stopped. engine.js's expected().
 //   seasons: [Fall, Winter, Spring] terms with sections in the last 4 academic years, plus any published term
 import { FACULTY } from './opendata.mjs';
 import { shell } from './render.mjs';
@@ -128,8 +130,20 @@ export function hints(text) {
     if (/\bFacult(?:y|ies)\b/.test(t)) h.fa = 1;
     if (!h.subj && !h.rg && /\b(list|lists|following|below|approved|technical electives?)\b/i.test(t)) h.pl = 1;
   } else if (!h.lv && !h.en && !/\b(complete|earn|take|must|required?)\b/i.test(t)) h.info = 1;
+  // "Earned a minimum cumulative average of 80%", "… Psychology major average of 75.0%": an average the grid
+  // can't see (still a note), named for the planner's "go deep" routes, which show it.
+  if ((m = AVERAGE_RULE.exec(t)) && !h.u && !h.nc) {
+    h.av = Number(m[2]);
+    h.of = averageWhose(m[1]);
+  }
   return h;
 }
+const AVERAGE_RULE = /\bminimum (cumulative |overall |(?:[A-Z][\w&-]*(?: [A-Z][\w&-]*)* )?(?:major |cumulative major )?)?average(?: of)? (\d+(?:\.\d+)?)\s*%?/i;
+const averageWhose = (w) => {
+  const x = String(w ?? '').trim().toLowerCase();
+  const rest = x.replace(/\b(?:cumulative|overall|major)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return rest || (/\bmajor\b/.test(x) ? 'major' : 'cumulative');
+};
 
 const byCode = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 /**
@@ -504,6 +518,30 @@ export function coopSequences(list) {
 // ---------------- the data file ----------------
 
 const SEASONS = { 9: 0, 1: 1, 5: 2 };
+const nextTermOf = (t) => {
+  const y = Number(String(t).slice(0, 3));
+  const s = Number(String(t).slice(-1));
+  return s === 9 ? `${y + 1}1` : `${y}${s + 4}`;
+};
+/**
+ * Which of the window's terms a course ran in, as bits (the first term is bit 0), for a course that doesn't run
+ * every year in each season it runs (data.ran.c; engine.js's expected() reads it: AMATH 343 in odd Falls, a new
+ * course, one that stopped). null for one that does, or that didn't run at all.
+ */
+export function ranBits(seen, window) {
+  if (!seen.size) return null;
+  const regular = ['9', '1', '5'].every((s) => {
+    const terms = window.filter((t) => t.endsWith(s));
+    const hit = terms.filter((t) => seen.has(t)).length;
+    return hit === 0 || hit === terms.length;
+  });
+  if (regular) return null;
+  let bits = 0;
+  window.forEach((t, k) => {
+    if (seen.has(t)) bits |= 1 << k;
+  });
+  return bits;
+}
 const oldTitle = (r) => r?.od?.title ?? r?.arch?.title ?? r?.ga?.title ?? '';
 
 /**
@@ -514,12 +552,49 @@ const oldTitle = (r) => r?.od?.title ?? r?.arch?.title ?? r?.ga?.title ?? '';
 export function pathwaysData({ programs, combos, catalog, schedules, published = {}, curTerm, retired = new Map(), years = [], faculty = new Map() }) {
   const from = String(Number(curTerm) - 40); // four academic years back
   const courses = {};
+  // The terms of the window, oldest first: four years back to the last term with a published schedule.
+  const lastTerm = [String(curTerm), ...Object.entries(published).filter(([, set]) => set?.size).map(([t]) => t)].sort().at(-1);
+  let window = [];
+  for (let t = from; t <= lastTerm && window.length < 30; t = nextTermOf(t)) window.push(t);
+  const seenOf = new Map();
+  for (const [code] of catalog.courses) {
+    const seen = new Set();
+    for (const [term, rows] of Object.entries(schedules.get(code)?.terms ?? {})) if (rows?.length && term >= from) seen.add(term);
+    for (const [term, set] of Object.entries(published)) if (set.has(code)) seen.add(term);
+    seenOf.set(code, seen);
+  }
+  // A term the record has less than half of (a gap in the archive, a schedule not fetched; WClasses has about a
+  // quarter of Fall 2024) says nothing about any course: at the end of the window it's left out; inside it, a course
+  // is taken to have run there if it ran the years either side (unless it skipped the years two either side: every
+  // other year, the other years), or two years either side (every other year, these years). New or stopped: no.
+  const count = new Map(window.map((t) => [t, 0]));
+  for (const seen of seenOf.values()) for (const t of seen) if (count.has(t)) count.set(t, count.get(t) + 1);
+  const typical = (t) => {
+    const same = window.filter((x) => x.endsWith(t.slice(-1))).map((x) => count.get(x)).sort((a, b) => a - b);
+    return same[Math.floor(same.length / 2)] ?? 0;
+  };
+  const thin = (t) => count.get(t) < 0.5 * typical(t);
+  while (window.length && thin(window.at(-1))) window = window.slice(0, -1);
+  const gaps = window.filter(thin);
+  const ran = {};
   for (const [code, c] of catalog.courses) {
     const seasons = [0, 0, 0];
     const seen = new Set();
     for (const [term, rows] of Object.entries(schedules.get(code)?.terms ?? {})) if (rows?.length && term >= from) seen.add(term);
     for (const [term, set] of Object.entries(published)) if (set.has(code)) seen.add(term);
     for (const term of seen) seasons[SEASONS[term.slice(-1)]]++;
+    const filled = new Set(seenOf.get(code));
+    for (const t of gaps) {
+      const y = Number(t.slice(0, 3));
+      // true, false, or null where the record can't say (outside the window, or a gap itself).
+      const at = (k) => {
+        const x = `${y + k}${t.slice(-1)}`;
+        return window.includes(x) && !gaps.includes(x) ? seen.has(x) : null;
+      };
+      if ((at(-1) && at(1) && !(at(-2) === false && at(2) === false)) || (at(-2) && at(2))) filled.add(t);
+    }
+    const bits = ranBits(filled, window);
+    if (bits != null) ran[code] = bits;
     const pre = compact(c.prereq);
     const co = compact(c.coreq);
     const { all: anti, done, closed, only } = antireqCodes(c.antireq);
@@ -556,7 +631,7 @@ export function pathwaysData({ programs, combos, catalog, schedules, published =
   }
   // Without Open Data there's no map: the app checks faculty averages by hand then.
   const sf = Object.fromEntries([...votes].map(([subj, v]) => [subj, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
-  return { cat: catalog.label, term: curTerm, year: catalog.start ?? null, years, courses, programs: list, sf };
+  return { cat: catalog.label, term: curTerm, year: catalog.start ?? null, years, courses, programs: list, sf, ran: { from, n: window.length, c: ran } };
 }
 
 // ---------------- averages, breadth, and units by level ----------------

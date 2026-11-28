@@ -555,7 +555,15 @@ export function cleanState(s, { slots = 7, types = [] } = {}) {
     cut: Number.isInteger(s.cut) && s.cut >= -1 && s.cut < 60 ? s.cut : -1,
     dir: types.includes(s.dir) ? s.dir : 'Minor',
   };
-  if (s.exview === 'all' || s.exview === 'grad' || types.includes(s.exview)) out.exview = s.exview;
+  if (s.exview === 'all' || s.exview === 'grad' || s.exview === 'deep' || types.includes(s.exview)) out.exview = s.exview;
+  // Routes kept from Go deep: the goal in words, the courses it goes to (d) and all of them (c).
+  const codes = (x, max) => [...new Set((Array.isArray(x) ? x : []).filter((c) => typeof c === 'string' && CODE_OK.test(c)))].slice(0, max);
+  const routes = (Array.isArray(s.deep) ? s.deep : [])
+    .filter(isObj)
+    .map((x) => ({ q: text(x.q, 200), d: codes(x.d, 30), c: codes(x.c, 60) }))
+    .filter((x) => x.q && x.c.length)
+    .slice(-4);
+  if (routes.length) out.deep = routes;
   if (s.exorder === 'fac' || s.exorder === 'near') out.exorder = s.exorder;
   if (text(s.exfac)) out.exfac = text(s.exfac);
   if (text(s.goal, 200)) out.goal = text(s.goal, 200);
@@ -1760,6 +1768,702 @@ export function facultyOf(p) {
 /** Faculties in the calendar's order, then joint ones A to Z, then plans in none. */
 export const FACULTY_ORDER = ['Arts', 'Engineering', 'Environment', 'Health', 'Mathematics', 'Science'];
 export const facultyRank = (g) => (FACULTY_ORDER.includes(g) ? FACULTY_ORDER.indexOf(g) : g ? 50 : 99);
+
+// ---------------- going deep in a field ----------------
+
+// Someone in any program names a field ("astrophysics", "music", "optimization") and wants the real way into it
+// from where they stand: the deep courses they can reach, and what those take first. A course is in a route
+// because it's a destination or because a destination needs it, and for no other reason: an elective that leads
+// nowhere isn't in it. What can't be reached is reported with the rule that closes it (walls), and which single
+// override would open the most (keys). The page scores courses against the goal (fit) and lays the result out in
+// terms (arrange); this picks. (handoff notes: the user's "batch export" plan is the bar.)
+
+// When a course runs. A course's [5] counts its terms by season over the last four years; data.ran (built in
+// scripts/lib/pathways.mjs) has which terms, for the courses that don't run every year in each season they run:
+// {from: the first term of the window, c: {CODE: bits, the window's terms oldest first}}. AMATH 343 runs in odd
+// Falls; AMATH 446 first ran in Winter 2027; a course that stopped two years ago is unlikely to come back.
+const termYear = (t) => 1900 + Number(String(t).slice(0, 3));
+const termSeason = (t) => ({ 1: 'W', 5: 'S', 9: 'F' })[String(t).slice(-1)];
+const SEASON_NAME = { F: 'Fall', W: 'Winter', S: 'Spring' };
+const ranWindow = (ran) => {
+  if (!ran?.from) return [];
+  if (!ran.terms) {
+    const out = [];
+    for (let t = String(ran.from), k = 0; k < (ran.n ?? 14); k++, t = nextTerm(t)) out.push(t);
+    Object.defineProperty(ran, 'terms', { value: out, enumerable: false });
+  }
+  return ran.terms;
+};
+/**
+ * Will a course run in a term? → {v: 'yes' | 'no' | 'maybe', why}. why, for the ones that aren't plain: "every
+ * other Fall (2023, 2025)", "new: first ran Winter 2027", "ran in some Falls lately (2022, 2025)", "hasn't run
+ * since Fall 2023". Within the window (the terms already published) it's what happened.
+ */
+export function expected(code, term, courses, ran = null) {
+  const s = courses[code]?.[5];
+  const any = Boolean(s && s[0] + s[1] + s[2]);
+  const season = termSeason(term);
+  if (!any) return { v: s ? 'no' : 'yes', why: s ? 'hasn’t run in the last four years' : '' };
+  if (!s['FWS'.indexOf(season)]) return { v: 'no', why: `doesn’t run in ${SEASON_NAME[season]}` };
+  const bits = ran?.c?.[code];
+  if (bits == null) return { v: 'yes', why: '' };
+  const terms = ranWindow(ran);
+  const k = terms.indexOf(String(term));
+  if (k >= 0) return (bits >> k) & 1 ? { v: 'yes', why: '' } : { v: 'no', why: `not in the ${SEASON_NAME[season]} ${termYear(term)} schedule` };
+  // Past the window: this season's history in it, oldest first. The record has gaps (a term whose sections weren't
+  // saved), so one missing year in a run of them is a gap, not a pattern.
+  const mine = terms.map((t, i) => [t, (bits >> i) & 1]).filter(([t]) => termSeason(t) === season);
+  const hits = mine.filter(([, b]) => b).map(([t]) => termYear(t));
+  const years = mine.map(([t]) => termYear(t));
+  const name = SEASON_NAME[season];
+  const y = termYear(term);
+  if (!hits.length) return { v: 'no', why: `doesn’t run in ${name}` };
+  const since = years.filter((x) => x > hits.at(-1)).length; // this season's terms since it last ran
+  const odd = hits[0] % 2;
+  if (hits.length >= 2 && hits.every((h) => h % 2 === odd) && years.filter((x) => x >= hits[0] && x % 2 === odd).every((x) => hits.includes(x)) && since <= 1) {
+    return y % 2 === odd ? { v: 'yes', why: `every other ${name} (${hits.join(', ')})` } : { v: 'no', why: `every other ${name} (${hits.join(', ')}): not ${y}` };
+  }
+  if ((hits.length >= 2 && mine.slice(-2).every(([, b]) => b)) || (hits.length >= years.length - 1 && since === 0)) return { v: 'yes', why: '' };
+  if (hits.length === 1 && since === 0) return { v: 'maybe', why: `new: first ran ${name} ${hits[0]}` };
+  if (since >= 2) return { v: 'no', why: `hasn’t run since ${name} ${hits.at(-1)}` };
+  return { v: 'maybe', why: `ran in some ${name}s lately (${hits.join(', ')})` };
+}
+
+/** Average gates in a tree: "Earned a minimum cumulative average of 80%" → [{av: 80, of: 'cumulative', text}]. */
+export function gatesOf(tree) {
+  const out = [];
+  const walk = (ns) => {
+    for (const n of Array.isArray(ns) ? ns : []) {
+      if (n.g) walk(n.i);
+      else if (n.av) out.push({ av: n.av, of: n.of ?? 'cumulative', text: n.t });
+      else if (n.t) {
+        const m = AVERAGE.exec(n.t);
+        if (m) out.push({ av: Number(m[2]), of: averageOf(m[1]), text: n.t });
+      }
+    }
+  };
+  walk(tree);
+  return out;
+}
+// "Earned a minimum cumulative average of 80%", "… major average of 75.0%", "… Psychology major average of 75%",
+// "… overall average of 70%" (scripts/lib/pathways.mjs reads the same into av and of).
+export const AVERAGE = /\bminimum (cumulative |overall |(?:[A-Z][\w&-]*(?: [A-Z][\w&-]*)* )?(?:major |cumulative major )?)?average(?: of)? (\d+(?:\.\d+)?)\s*%?/i;
+// Whose average: 'cumulative', 'major', or the subject's words ("psychology", "political science", "hrm").
+export const averageOf = (w) => {
+  const x = String(w ?? '').trim().toLowerCase();
+  const rest = x.replace(/\b(?:cumulative|overall|major)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return rest || (/\bmajor\b/.test(x) ? 'major' : 'cumulative');
+};
+
+/**
+ * Lays courses out in terms: each in the first term where its prerequisites are in earlier terms (corequisites
+ * the same term or earlier) and it's expected to run. When a term has more ready than room, the one with the
+ * earliest deadline goes first: the last term it can take and still leave room for what waits on it (a Fall-only
+ * course has the last Fall; AMATH 250, which AMATH 445 needs and AMATH 445 runs only in Winter, has the term
+ * before the last Winter). Then the ones more of the rest wait on, then the better destination.
+ *   rows: [{kind: 'study'|'coop'|'off', term, codes}]; want: codes, prerequisites first; per: the most of them a
+ *   term; max: the most courses a term in all (what's there counts); from: the first row to use; ran: data.ran;
+ *   weight: Map code → how much it matters, for two that want the same last seat (the better destination wins).
+ * → {placed: [{code, row, last, maybe}], left: [codes], late: [codes]}. last: its last chance in these terms;
+ *   maybe: the term isn't confirmed (a new course); late: ones that can't fit these terms however they're laid out.
+ */
+export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0, equiv, plans = [], ran = null, weight = null } = {}) {
+  const lv = levels(rows);
+  const cells = rows.map((r) => (r.kind !== 'off' ? (r.codes ?? []).filter(Boolean).map(baseCode) : []));
+  const study = rows.map((r, i) => (r.kind === 'study' && i >= from ? i : -1)).filter((i) => i >= 0);
+  const wanted = [...new Set(want)].filter((c) => !cells.some((x) => x.includes(c)));
+  const set = new Set(wanted);
+  const idx = new Map(wanted.map((c, k) => [c, k]));
+  const exp = new Map();
+  const runsIn = (c, i) => {
+    const key = `${c}|${i}`;
+    if (!exp.has(key)) exp.set(key, expected(c, rows[i].term, courses, ran).v);
+    return exp.get(key);
+  };
+  // What waits on what, among the courses being placed: as a prerequisite (an earlier term) or a corequisite.
+  const waits = new Map();
+  const coWaits = new Map();
+  for (const c of wanted) {
+    for (const x of new Set(needCodes(courses[c]?.[2]))) if (set.has(x) && x !== c) waits.set(x, [...(waits.get(x) ?? []), c]);
+    for (const x of new Set(needCodes(courses[c]?.[3]))) if (set.has(x) && x !== c) coWaits.set(x, [...(coWaits.get(x) ?? []), c]);
+  }
+  const hmemo = new Map();
+  const height = (c, seen = new Set()) => {
+    if (hmemo.has(c)) return hmemo.get(c);
+    if (seen.has(c)) return 0;
+    seen.add(c);
+    const h = Math.max(0, ...(waits.get(c) ?? []).map((x) => 1 + height(x, seen)));
+    hmemo.set(c, h);
+    return h;
+  };
+  // The earliest term each could go in (its prerequisites as early as they can), and the latest it can and still
+  // leave room for what waits on it. A course whose earliest is after its latest can't fit these terms: it neither
+  // holds a seat nor pulls its prerequisites forward (CO 466, Fall-only, wanting CS 370 a term before it's ready).
+  // (Worked out by repeating until nothing changes: a lab and its lecture name each other.)
+  const pre = new Map(wanted.map((c) => [c, [...new Set(needCodes(courses[c]?.[2]))].filter((x) => set.has(x) && x !== c)]));
+  const co = new Map(wanted.map((c) => [c, [...new Set(needCodes(courses[c]?.[3]))].filter((x) => set.has(x) && x !== c)]));
+  const back = [...study].reverse();
+  const rel = new Map(wanted.map((c) => [c, study.find((i) => runsIn(c, i) !== 'no') ?? Infinity]));
+  for (let k = 0, changed = true; changed && k < wanted.length + 2; k++) {
+    changed = false;
+    for (const c of wanted) {
+      const after = Math.max(-1, ...pre.get(c).map((x) => rel.get(x)));
+      const along = Math.max(-1, ...co.get(c).map((x) => rel.get(x)));
+      const v = study.find((i) => i > after && i >= along && runsIn(c, i) !== 'no') ?? Infinity;
+      if (v !== rel.get(c)) (rel.set(c, v), (changed = true));
+    }
+  }
+  let ok = new Set(wanted);
+  let dl = new Map();
+  for (let pass = 0; pass < 4; pass++) {
+    dl = new Map(wanted.map((c) => [c, back.find((i) => runsIn(c, i) !== 'no') ?? -1]));
+    for (let k = 0, changed = true; changed && k < wanted.length + 2; k++) {
+      changed = false;
+      for (const c of wanted) {
+        const before = Math.min(Infinity, ...(waits.get(c) ?? []).filter((x) => ok.has(x)).map((x) => dl.get(x)));
+        const by = Math.min(Infinity, ...(coWaits.get(c) ?? []).filter((x) => ok.has(x)).map((x) => dl.get(x)));
+        const v = back.find((i) => i < before && i <= by && runsIn(c, i) !== 'no') ?? -1;
+        if (v !== dl.get(c)) (dl.set(c, v), (changed = true));
+      }
+    }
+    const next = new Set(wanted.filter((c) => rel.get(c) <= dl.get(c)));
+    if (next.size === ok.size && [...next].every((c) => ok.has(c))) break;
+    ok = next;
+  }
+  const deadline = (c) => dl.get(c) ?? -1;
+  const fits = (c) => rel.get(c) <= deadline(c);
+  const done = (i) => new Set(cells.slice(0, i).flat());
+  const ctxAt = (c, i) => ownCtx(c, { level: lv[i], plans, equiv });
+  const placed = [];
+  const pending = new Set(wanted);
+  for (const i of study) {
+    if (!pending.size) break;
+    const before = done(i);
+    const room = () => Math.min(per - placed.filter((p) => p.row === i).length, max - cells[i].length);
+    if (room() <= 0) continue;
+    const ready = [...pending].filter((c) => runsIn(c, i) !== 'no' && holds(courses[c]?.[2], before, ctxAt(c, i)) !== false);
+    // Scarcity: how many of the terms left it could still go in.
+    const chances = (c) => study.filter((x) => x >= i && runsIn(c, x) === 'yes').length;
+    // Past its deadline, or never able to make it: after the rest.
+    const rank = (c) => [runsIn(c, i) === 'maybe' ? 1 : 0, !fits(c) || deadline(c) < i ? Infinity : deadline(c), -height(c), -(weight?.get(c) ?? 0), chances(c), idx.get(c)];
+    const cmp = (a, b) => {
+      const ra = rank(a);
+      const rb = rank(b);
+      for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k] - rb[k];
+      return 0;
+    };
+    ready.sort(cmp);
+    let pick = [];
+    for (let round = 0; round < 4; round++) {
+      pick = [];
+      for (const c of ready) {
+        if (pick.length >= room()) break;
+        pick.push(c);
+      }
+      // A corequisite has to be in this term or before: drop what's missing one, and fill again.
+      const here = new Set([...before, ...cells[i], ...pick]);
+      const bad = pick.filter((c) => courses[c]?.[3]?.length && holds(courses[c][3], here, ctxAt(c, i)) === false);
+      if (!bad.length) break;
+      for (const c of bad) ready.splice(ready.indexOf(c), 1);
+    }
+    for (const c of pick) {
+      cells[i].push(c);
+      pending.delete(c);
+      placed.push({ code: c, row: i, last: runsIn(c, i) !== 'maybe' && chances(c) <= 1 && study.filter((x) => x > i).length > 0, maybe: runsIn(c, i) === 'maybe' });
+    }
+  }
+  return { placed, left: wanted.filter((c) => pending.has(c)), late: wanted.filter((c) => !fits(c)) };
+}
+
+/** The lowest grade a tree asks of one course it names (0: none). */
+function gradeAsked(tree, code) {
+  let best = null;
+  const walk = (ns) => {
+    for (const n of ns ?? []) {
+      if (n.g) walk(n.i);
+      else if (n.r && n.r !== 'not' && n.c.includes(code)) best = Math.min(best ?? Infinity, n.mg ?? 0);
+    }
+  };
+  walk(tree);
+  return best ?? 0;
+}
+/** The words of a tree's rules that the grid can't confirm ("Must have completed: 4U Calculus and Vectors"). */
+function plainRules(tree) {
+  const out = [];
+  const walk = (ns) => {
+    for (const n of ns ?? []) {
+      if (n.g) walk(n.i);
+      else if (n.t && !n.en && !n.lv && !n.lx && !n.info && !n.only) out.push(n.t);
+    }
+  };
+  walk(tree);
+  return out;
+}
+
+/**
+ * The courses that take someone deep into a field, from what they have.
+ *   courses; plans (as for holds: plans.own must not come from a route); have: Map of what's in the grid;
+ *   fit: Map code → 0..1, how well a course fits the goal; topics: the same for each of the goal's topics, so one
+ *   topic doesn't take every pick ("optimization, numerical computation, machine learning": the calendar has far
+ *   more optimization courses open to most students than machine learning ones); anchors: codes the field's own
+ *   plan requires; home: subjects the person's own plans name (an engineering subject that isn't one of them comes
+ *   after the rest: those courses are kept for their programs' students, even where the calendar doesn't say so);
+ *   budget: the most courses to add; most: the most destinations; exclude: codes the person took out;
+ *   open: codes to take as open whatever their pages say (an override being tried).
+ * → {summits: [{code, score, fit, adds}], spine: [{code, for}], order, walls: [{code, kind, text, blocks}],
+ *    keys: [{code, opens}], assume: [{code, mg, for}], check: [{code, text}]}
+ *   summits: the destinations, in the order picked; adds: what each one added. order: every course to add,
+ *   prerequisites first. walls: what stops the destinations left out, by the course that stops them: kind
+ *   'other' (for other programs' students; text: who), 'closed' (not open to these plans), 'anti' (text: the
+ *   course held that rules it out) or 'gone' (not offered). keys: a wall an override could open, with the
+ *   destinations that would follow. assume: a minimum grade the route counts on. check: a rule the grid can't
+ *   confirm, taken as met.
+ */
+export function route({ courses = {}, plans = [], have = new Map(), fit = new Map(), topics = [], anchors = new Set(), home = new Set(), faculty = {}, equiv, budget = Infinity, most = 12, minFit = 0.3, exclude = new Set(), open = new Set() } = {}) {
+  const ctx = { plans, equiv };
+  const ran = (c) => {
+    const s = courses[c]?.[5];
+    return s ? s[0] + s[1] + s[2] : 0;
+  };
+  const anyRan = Object.values(courses).some((x) => x?.[5] && x[5][0] + x[5][1] + x[5][2] > 0);
+  const fitOf = (c) => Math.max(fit.get(c) ?? 0, anchors.has(c) ? 0.6 : 0, ...(courses[c]?.[6] ?? []).map((x) => fit.get(x) ?? 0));
+  const homes = homeFaculties(plans);
+  const meantFor = (c) => {
+    const m = AUDIENCE.exec(courses[c]?.[0] ?? '');
+    return m && homes.size ? (homes.has(AUDIENCE_FACULTY[m[1].toLowerCase()]) ? 1 : -1) : 0;
+  };
+  // How many courses accept each one as a prerequisite: of two versions, the one more of the calendar builds on.
+  const accepted = new Map();
+  for (const x of Object.values(courses)) if (x && !x[7]) for (const c of new Set(needCodes(x[2]))) accepted.set(c, (accepted.get(c) ?? 0) + 1);
+  // And how many of the destinations in view name it: of PHYS 112 and PHYS 122, the one the astrophysics courses
+  // ask for (taking the other would rule it out: they're antirequisites).
+  const wanted = new Map();
+
+  /** Closures against one set of held courses, with `opened` taken as open. */
+  const solve = (held, opened = open) => {
+    const memo = new Map();
+    const path = new Set();
+    const fail = (code, kind, text = '') => ({ list: null, walls: [{ code, kind, text }], assume: [] });
+    // Ruled out by a held course, either way round (the next course of a sequence isn't).
+    const clash = (c, h) => {
+      for (const o of h.keys()) if (o !== c && (antiLists(c, o, courses) || (antiLists(o, c, courses) && !buildsOn(c, o, courses)))) return o;
+      return null;
+    };
+    // Why these plans can't take a course whatever is planned.
+    const shut = (c) => {
+      const x = courses[c];
+      if (!x || x[7] || (anyRan && !ran(c))) return ['gone', ''];
+      if (opened.has(c)) return null;
+      const no = closedTo(c, courses, plans);
+      if (no.length) return ['closed', no.join('; ')];
+      return barred(c, courses, plans) ? ['other', barredFor(x[2], plans).join(', or ')] : null;
+    };
+    /** What taking c adds: {list: prerequisites first, then c, then its corequisites; assume} or {list: null, walls}. */
+    const cl = (c, depth = 0) => {
+      if (has(held, c, ctx)) return { list: [], walls: [], assume: [] };
+      if (memo.has(c)) return memo.get(c);
+      const keep = (r) => (memo.set(c, r), r);
+      if (exclude.has(c) || isPlaceholder(c) || WORK_COURSE.test(c)) return keep(fail(c, 'gone'));
+      const no = shut(c);
+      if (no) return keep(fail(c, ...no));
+      const stop = clash(c, held);
+      if (stop) return keep(fail(c, 'anti', stop));
+      if (depth > 10 || path.has(c)) return fail(c, 'gone'); // a loop: not this way, and not remembered
+      path.add(c);
+      const h = new Map(held);
+      const before = [];
+      const after = [];
+      const walls = [];
+      const assume = [];
+      const cx = opened.has(c) ? { ...ctx, own: true } : ownCtx(c, ctx);
+      const meet = (tree, same) => {
+        if (!tree?.length) return true;
+        // A corequisite is met in the course's own term, so the course counts as held for it.
+        const view = () => (same ? new Map([...h, [c, { units: UNIT }]]) : h);
+        for (let round = 0; round < 8 && holds(tree, view(), cx) === false; round++) {
+          const groups = why(tree, view(), cx).groups.filter((g) => !g.some((x) => has(view(), x, ctx)));
+          if (!groups.length) return false;
+          for (const g of groups) {
+            if (g.some((x) => has(view(), x, ctx))) continue;
+            let best = null;
+            const tried = [];
+            for (const x of g) {
+              if (x === c) continue;
+              let sub = cl(x, depth + 1);
+              // A lab and its lecture name each other: the pair goes in together.
+              if (!sub.list && same && !shut(x) && !clash(x, h) && holds(courses[x]?.[2], view(), ownCtx(x, ctx)) !== false) sub = { list: [x], walls: [], assume: [] };
+              if (!sub.list) {
+                tried.push(...sub.walls);
+                continue;
+              }
+              const add = sub.list.filter((y) => !h.has(y));
+              const stopped = add.map((y) => clash(y, h)).find(Boolean);
+              if (stopped) {
+                tried.push({ code: x, kind: 'anti', text: stopped });
+                continue;
+              }
+              const mg = gradeAsked(tree, x);
+              // Fewest new courses; then the regular version, one meant for their faculty, the lower grade asked,
+              // the one more courses accept, and the one that runs.
+              const cost = add.length + (secondChoice(x, courses, plans, faculty) ? 0.5 : 0) + (ARRANGED.test(courses[x]?.[0] ?? '') ? 1.5 : 0) + (ran(x) || !anyRan ? 0 : 1) - 0.2 * meantFor(x) + mg / 400 - 0.01 * Math.min(accepted.get(x) ?? 0, 20) - 0.15 * Math.min(wanted.get(x) ?? 0, 6);
+              if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && x < best.x)) best = { cost, add, x, mg, assume: sub.assume };
+            }
+            if (!best) {
+              walls.push(...tried);
+              return false;
+            }
+            for (const y of best.add) {
+              h.set(y, { units: courses[y]?.[1] ?? UNIT });
+              (same ? after : before).push(y);
+            }
+            assume.push(...best.assume);
+            if (best.mg) assume.push({ code: best.x, mg: best.mg, for: c });
+          }
+        }
+        return holds(tree, view(), cx) !== false;
+      };
+      const ok = meet(courses[c][2], false) && meet(courses[c][3], true);
+      path.delete(c);
+      if (ok) return keep({ list: [...before, c, ...after], walls: [], assume });
+      // Nothing to add would do it: a course named under "Not completed" is held, or the rule isn't about courses.
+      const barredBy = [];
+      (function walk(ns) {
+        for (const n of ns ?? []) {
+          if (n.g) walk(n.i);
+          else if (n.r === 'not') barredBy.push(...n.c);
+        }
+      })(Array.isArray(courses[c][2]) ? courses[c][2] : []);
+      const not = barredBy.find((x) => has(h, x, ctx));
+      const r = { list: null, walls: walls.length ? walls : [{ code: c, kind: not ? 'anti' : 'gone', text: not ?? '' }], assume: [] };
+      // A failure met while another course was being worked out may be that course's doing: not remembered.
+      return path.size ? r : keep(r);
+    };
+    return { cl };
+  };
+
+  // The destinations worth reaching: upper-year courses that fit the goal, real ones (not a thesis or a reading
+  // course), and not the version of a course that's for students outside the subject. When the field has plans
+  // (anchors), its subjects: a course from another subject has to fit the goal well to count (the search finds
+  // "music" in a mechatronics course about sound).
+  const fieldSubjects = new Set([...anchors].map((c) => numbered(c)?.[0]).filter(Boolean));
+  const cands = Object.keys(courses)
+    .filter((c) => {
+      const x = courses[c];
+      if (!x || x[7] || isPlaceholder(c) || WORK_COURSE.test(c) || exclude.has(c) || has(have, c, ctx)) return false;
+      if ((anyRan && !ran(c)) || ARRANGED.test(x[0] ?? '')) return false;
+      const named = anchors.has(c);
+      if (yearOf(c) < (named ? 2 : 3) || (!named && NON_SPECIALIST.test(x[0] ?? ''))) return false;
+      if (fieldSubjects.size && !named && !fieldSubjects.has(numbered(c)?.[0]) && (fit.get(c) ?? 0) < 0.6) return false;
+      return fitOf(c) >= minFit;
+    })
+    .map((code) => ({ code, fit: fitOf(code), score: fitOf(code) * (0.7 + 0.3 * Math.min(1, (yearOf(code) - 2) / 2)) * (OWN_SUBJECTS.has(numbered(code)?.[0]) && !home.has(numbered(code)?.[0]) ? 0.75 : 1) }))
+    .sort((a, b) => b.score - a.score || (a.code < b.code ? -1 : 1));
+  // A course listed under two or three subjects is one course (MUSIC 363 is CMW 363 and RCS 357): it goes in once,
+  // under the subject the field names, else the student's own, else the one its description fits best.
+  const pref = (c) => [anchors.has(c), fieldSubjects.has(numbered(c)?.[0]), home.has(numbered(c)?.[0]), fit.get(c) ?? 0];
+  const better = (a, b) => {
+    const [x, y] = [pref(a), pref(b)];
+    for (let k = 0; k < x.length; k++) if (x[k] !== y[k]) return x[k] > y[k];
+    return a < b;
+  };
+  const inCands = new Set(cands.map((s) => s.code));
+  cands.splice(0, cands.length, ...cands.filter((s) => !(courses[s.code][6] ?? []).some((t) => inCands.has(t) && better(t, s.code))).slice(0, 120));
+  const isCand = new Map(cands.map((s) => [s.code, s]));
+  for (const s of cands) for (const c of new Set(needCodes(courses[s.code][2]))) wanted.set(c, (wanted.get(c) ?? 0) + 1);
+  // Each candidate's topic: the one it fits best, when there are several.
+  const topicOf = new Map(topics.length > 1 ? cands.map((s) => [s.code, topics.reduce((b, m, k) => ((m.get(s.code) ?? 0) > (topics[b].get(s.code) ?? 0) ? k : b), 0)]) : []);
+  const perTopic = new Map();
+
+  const held = new Map(have);
+  const order = [];
+  const summits = [];
+  const assume = [];
+  let left = budget;
+  while (summits.length < most && left > 0) {
+    const { cl } = solve(held);
+    let best = null;
+    for (const s of cands) {
+      if (has(held, s.code, ctx)) continue;
+      const r = cl(s.code);
+      if (!r.list || r.list.length > left) continue;
+      // What a destination is worth for what it costs: the courses it adds (the ones it shares with those already
+      // picked, or that you have, cost nothing: CO 372 is one course for an Accounting student with CO 250 planned).
+      // Within a budget, worth per course; without one, a gentler price, so a deep course a few steps away still
+      // beats a shallow one next door.
+      const value = s.score + 0.25 * r.list.reduce((t, x) => t + (x === s.code ? 0 : fitOf(x)), 0);
+      const spread = topicOf.has(s.code) ? 1 / (1 + 0.4 * (perTopic.get(topicOf.get(s.code)) ?? 0)) : 1;
+      const rank = (spread * value) / (Number.isFinite(budget) ? Math.max(1, r.list.length) : 0.75 + 0.25 * r.list.length);
+      if (!best || rank > best.rank + 1e-9) best = { s, r, rank };
+    }
+    if (!best) break;
+    for (const x of best.r.list) {
+      held.set(x, { units: courses[x]?.[1] ?? UNIT });
+      order.push(x);
+    }
+    assume.push(...best.r.assume);
+    summits.push({ code: best.s.code, score: best.s.score, fit: best.s.fit, adds: best.r.list });
+    if (topicOf.has(best.s.code)) perTopic.set(topicOf.get(best.s.code), (perTopic.get(topicOf.get(best.s.code)) ?? 0) + 1);
+    left -= best.r.list.length;
+  }
+  // A destination that came in under another one is a destination too; the rest is what they take first.
+  const top = new Set(summits.map((s) => s.code));
+  for (const x of order) if (!top.has(x) && isCand.has(x)) (top.add(x), summits.push({ code: x, score: isCand.get(x).score, fit: isCand.get(x).fit, adds: [] }));
+  const fromStart = solve(have);
+  const needs = new Map(summits.map((s) => [s.code, new Set(fromStart.cl(s.code).list ?? [])]));
+  const spine = order.filter((x) => !top.has(x)).map((code) => ({ code, for: summits.filter((s) => needs.get(s.code).has(code)).map((s) => s.code) }));
+
+  // What's left out, by what stops it; and the walls one override would open.
+  const last = solve(held);
+  const walls = new Map();
+  const stuck = [];
+  for (const s of cands) {
+    if (has(held, s.code, ctx)) continue;
+    const r = last.cl(s.code);
+    if (r.list) continue;
+    stuck.push(s.code);
+    for (const w of r.walls) {
+      const key = `${w.code}|${w.kind}|${w.text}`;
+      if (!walls.has(key)) walls.set(key, { ...w, blocks: [] });
+      if (!walls.get(key).blocks.includes(s.code)) walls.get(key).blocks.push(s.code);
+    }
+  }
+  // A wall that only keeps you from courses on the edge of the goal isn't one (a mechatronics seminar, for music);
+  // nor is an antirequisite of a course the route doesn't take (one way it tried and left).
+  const bar = cands[Math.min(cands.length - 1, 11)]?.score ?? 0;
+  const wallList = [...walls.values()]
+    .filter((w) => w.blocks.some((c) => (isCand.get(c)?.score ?? 0) >= bar) && (w.kind !== 'anti' || has(held, w.text, ctx)))
+    .sort((a, b) => b.blocks.length - a.blocks.length || (a.code < b.code ? -1 : 1));
+  const keys = [];
+  for (const w of wallList.filter((x) => x.kind === 'other' || x.kind === 'closed').slice(0, 8)) {
+    if (keys.some((k) => k.code === w.code)) continue;
+    const tryIt = solve(held, new Set([...open, w.code]));
+    const opens = stuck.filter((c) => tryIt.cl(c).list);
+    if (opens.length) keys.push({ code: w.code, opens });
+  }
+  // When no single override opens anything (STAT 330 needs STAT 230 and MATH 237), the best pair of them.
+  if (!keys.length) {
+    const top6 = [...new Set(wallList.filter((x) => x.kind === 'other' || x.kind === 'closed').map((w) => w.code))].slice(0, 6);
+    let best = null;
+    for (let a = 0; a < top6.length; a++) {
+      for (let b = a + 1; b < top6.length; b++) {
+        const tryIt = solve(held, new Set([...open, top6[a], top6[b]]));
+        const opens = stuck.filter((c) => tryIt.cl(c).list);
+        if (opens.length && (!best || opens.length > best.opens.length)) best = { code: top6[a], with: top6[b], opens };
+      }
+    }
+    if (best) keys.push(best);
+  }
+  // A key is worth what it opens; one that opens only courses on the edge of the goal isn't shown.
+  const worth = (k) => k.opens.reduce((t, c) => t + (isCand.get(c)?.score ?? 0), 0);
+  for (let i = keys.length - 1; i >= 0; i--) if (!keys[i].opens.some((c) => (isCand.get(c)?.score ?? 0) >= bar)) keys.splice(i, 1);
+  keys.sort((a, b) => worth(b) - worth(a) || (a.code < b.code ? -1 : 1));
+
+  const seenGrade = new Set();
+  const check = order.filter((x) => holds(courses[x][2], held, ownCtx(x, ctx)) === null && plainRules(courses[x][2]).length).map((code) => ({ code, text: plainRules(courses[code][2]).slice(0, 2).join('; ') }));
+  // Averages the route counts on ("a minimum cumulative average of 80%"), and for a destination behind one, the
+  // best one that isn't, needs nothing more, and runs in the same seasons: what to take if the average falls short.
+  const gates = [];
+  for (const code of order) {
+    const g = gatesOf(courses[code][2]).sort((a, b) => b.av - a.av)[0];
+    if (!g) continue;
+    const s = summits.find((x) => x.code === code);
+    let alt = null;
+    if (s) {
+      const seasons = courses[code][5] ?? [1, 1, 1];
+      const subject = numbered(code)?.[0];
+      const fits = cands.filter((c) => !has(held, c.code, ctx) && !gatesOf(courses[c.code][2]).length && (courses[c.code][5] ?? [1, 1, 1]).some((n, k) => n && seasons[k]) && last.cl(c.code).list?.length === 1);
+      alt = (fits.find((c) => numbered(c.code)?.[0] === subject) ?? fits[0])?.code ?? null;
+    }
+    gates.push({ code, av: g.av, of: g.of, ...(alt ? { alt } : {}) });
+  }
+  const scoreOf = new Map(cands.map((c) => [c.code, c.score]));
+  const out = { summits, spine, order, walls: wallList, keys: keys.slice(0, 5), assume: assume.filter((a) => !seenGrade.has(`${a.code}|${a.for}`) && seenGrade.add(`${a.code}|${a.for}`)), check, gates, scoreOf };
+  // What one more destination would add, on top of everything picked (deepPlan fills spare seats with it).
+  Object.defineProperty(out, 'close', { value: (code) => last.cl(code), enumerable: false });
+  Object.defineProperty(out, 'fitOf', { value: fitOf, enumerable: false });
+  // Every wall, the ones on the edge of the goal too (what the explorer counts as closed to you).
+  Object.defineProperty(out, 'allWalls', { value: [...walls.values()], enumerable: false });
+  return out;
+}
+
+/**
+ * A route that fits in the terms given: route() picks, schedule() lays out, and a destination that doesn't fit
+ * (its chain is too long for the terms, or it doesn't run in them) is set aside and the room goes to others.
+ * Nothing stays in that isn't a destination placed or needed by one. opts: route()'s, and rows, from, per, max,
+ * ran for schedule(); pack: fill seats left with more destinations (false: just the route); packTo: only seats
+ * before this row (not terms added only for room). → route()'s result for what's placed, plus placed (schedule()'s), later: destinations that
+ * didn't fit (for a term or two more).
+ */
+export function deepPlan(opts) {
+  const { rows, from = 0, per = 5, max = 6, ran = null, courses = {}, plans = [], equiv, pack = true, packTo = rows.length } = opts;
+  const exclude = new Set(opts.exclude ?? []);
+  const later = [];
+  const scores = new Map();
+  let r = null;
+  let s = null;
+  for (let round = 0; round < 8; round++) {
+    r = route({ ...opts, exclude });
+    for (const [c, v] of r.scoreOf) if (!scores.has(c)) scores.set(c, v);
+    // A destination weighs its score; what it takes first, the most of the destinations it's for.
+    const weight = new Map(r.summits.map((x) => [x.code, x.score]));
+    for (const x of r.spine) weight.set(x.code, Math.max(0, ...x.for.map((c) => weight.get(c) ?? 0)));
+    s = schedule(rows, r.order, { courses, per, max, from, equiv, plans, ran, weight });
+    const placed = new Set(s.placed.map((p) => p.code));
+    const lost = r.summits.filter((x) => !placed.has(x.code));
+    if (!lost.length) break;
+    // The ones that can't fit these terms at all go; otherwise the least of the ones that didn't get a seat, so
+    // the others get another try with the room it leaves.
+    const late = new Set(s.late);
+    const drop = lost.filter((x) => late.has(x.code));
+    if (!drop.length) drop.push(lost.reduce((a, b) => (b.score < a.score ? b : a)));
+    for (const x of drop) {
+      exclude.add(x.code);
+      if (!later.includes(x.code)) later.push(x.code);
+    }
+  }
+  // Seats left (a chain that has to wait for MATH 137 leaves the first terms light): more destinations that fit in
+  // them without moving anything already placed, the best first.
+  const seats = () => rows.reduce((t, row, i) => {
+    if (row.kind !== 'study' || i < from || i >= packTo) return t;
+    const mine = s.placed.filter((p) => p.row === i).length;
+    const there = (row.codes ?? []).filter(Boolean).length;
+    return t + Math.max(0, Math.min(per - mine, max - there - mine));
+  }, 0);
+  let tries = 0;
+  const close = r.close;
+  const fitOf = r.fitOf;
+  // Only the terms with a seat matter: a candidate that runs in none of their seasons isn't worth a try.
+  const openSeasons = () => new Set(rows.flatMap((row, i) => {
+    if (row.kind !== 'study' || i < from || i >= packTo) return [];
+    const mine = s.placed.filter((p) => p.row === i).length;
+    const there = (row.codes ?? []).filter(Boolean).length;
+    return Math.min(per - mine, max - there - mine) > 0 ? ['FWS'.indexOf(termSeason(row.term))] : [];
+  }));
+  for (const [cand] of pack ? [...scores].sort((a, b) => b[1] - a[1]) : []) {
+    if (seats() <= 0 || tries >= 40) break;
+    const now = new Set(s.placed.map((p) => p.code));
+    if (now.has(cand) || exclude.has(cand) || later.includes(cand)) continue;
+    const sn = courses[cand]?.[5];
+    if (sn && sn[0] + sn[1] + sn[2] && ![...openSeasons()].some((k) => sn[k])) continue;
+    const add = (close?.(cand)?.list ?? []).filter((x) => !r.order.includes(x));
+    if (!add.length || add.length > seats()) continue;
+    if (add.some((x) => r.order.some((o) => antiLists(x, o, courses) || antiLists(o, x, courses)))) continue;
+    tries++;
+    const order = [...r.order, ...add];
+    const weight = new Map([...r.summits.map((x) => [x.code, x.score]), [cand, scores.get(cand) ?? 0]]);
+    const s2 = schedule(rows, order, { courses, per, max, from, equiv, plans, ran, weight });
+    const p2 = new Set(s2.placed.map((p) => p.code));
+    if (![...now].every((x) => p2.has(x)) || !add.every((x) => p2.has(x)) || s2.placed.some((p) => add.includes(p.code) && p.row >= packTo)) continue;
+    s = s2;
+    r = { ...r, order, summits: [...r.summits, { code: cand, score: scores.get(cand) ?? 0, fit: fitOf?.(cand) ?? 0, adds: add }], spine: [...r.spine, ...add.filter((x) => x !== cand).map((code) => ({ code, for: [cand] }))] };
+  }
+  // What's left in the layout serves a destination in it.
+  const placed = new Set(s.placed.map((p) => p.code));
+  const summits = r.summits.filter((x) => placed.has(x.code));
+  const top = new Set(summits.map((x) => x.code));
+  const spine = r.spine.map((x) => ({ ...x, for: x.for.filter((c) => top.has(c)) })).filter((x) => placed.has(x.code) && x.for.length);
+  const keep = new Set([...top, ...spine.map((x) => x.code)]);
+  // A corequisite partner (a lab) stays with its course.
+  for (const p of s.placed) if (!keep.has(p.code) && needCodes(courses[p.code]?.[3]).some((c) => keep.has(c))) keep.add(p.code);
+  return {
+    ...r,
+    summits,
+    spine,
+    order: r.order.filter((c) => keep.has(c)),
+    placed: s.placed.filter((p) => keep.has(p.code)),
+    later: later.filter((c) => !placed.has(c)).sort((a, b) => (scores.get(b) ?? 0) - (scores.get(a) ?? 0)),
+    walls: r.walls.filter((w) => w.kind !== 'anti' || keep.has(w.text) || opts.have?.has?.(w.text)),
+    gates: r.gates.filter((g) => keep.has(g.code)),
+    assume: r.assume.filter((a) => keep.has(a.code)),
+    check: r.check.filter((c) => keep.has(c.code)),
+  };
+}
+
+/**
+ * Pausing a program for a route: the courses of the program that can move up into the terms put in, where the
+ * route leaves seats (its chains wait on a prerequisite, so it can't fill every seat at once). Each move keeps its
+ * prerequisites before it, its corequisites with or before it, its season, and clear of antirequisites. Program
+ * order is kept: the earliest courses move first, real courses before placeholders.
+ *   rows: [{kind, term, codes}] with the route already in; into: the rows put in; room: Map row → seats to fill.
+ * → [{code, from, to}]
+ */
+export function pullForward(rows, { into = [], room = new Map(), courses = {}, plans = [], equiv, ran = null, skip = new Set() } = {}) {
+  const lv = levels(rows);
+  const cells = rows.map((r) => (r.kind !== 'off' ? (r.codes ?? []).filter(Boolean).map(baseCode) : []));
+  const moves = [];
+  const end = Math.max(-1, ...into);
+  for (const i of [...into].sort((a, b) => a - b)) {
+    let free = room.get(i) ?? 0;
+    for (let j = end + 1; j < rows.length && free > 0; j++) {
+      if (rows[j].kind !== 'study') continue;
+      const list = [...cells[j]].sort((a, b) => isPlaceholder(a) - isPlaceholder(b));
+      for (const c of list) {
+        if (free <= 0) break;
+        if (skip.has(c) || WORK_COURSE.test(c)) continue;
+        if (!isPlaceholder(c)) {
+          const x = courses[c];
+          if (!x || expected(c, rows[i].term, courses, ran).v === 'no') continue;
+          const before = new Set(cells.slice(0, i).flat());
+          const ctx = ownCtx(c, { level: lv[i], plans, equiv });
+          if (holds(x[2], before, ctx) === false) continue;
+          if (x[3]?.length && holds(x[3], new Set([...before, ...cells[i]]), ctx) === false) continue;
+          if (cells[i].some((o) => antiLists(c, o, courses) || antiLists(o, c, courses))) continue;
+          if ([...before].some((o) => antiLists(c, o, courses))) continue;
+          // A course it passes on the way up mustn't be one that can't follow it (one listing it as an antirequisite).
+          if (cells.slice(i + 1, j).flat().some((o) => antiLists(o, c, courses))) continue;
+        }
+        cells[j].splice(cells[j].indexOf(c), 1);
+        cells[i].push(c);
+        moves.push({ code: c, from: j, to: i });
+        free--;
+      }
+    }
+  }
+  return moves;
+}
+
+/** A plan's field, in plain words: "Astrophysics Minor" → "astrophysics"; "H-Physics & Astronomy" → "physics and astronomy". */
+export const fieldName = (p) =>
+  String(p?.n ?? p?.c ?? '')
+    .replace(/\s*\([^()]*\)\s*$/, '')
+    .replace(/\s+(?:minor|option|specialization|diploma|certificate|degree requirements)$/i, '')
+    .replace(/^(?:[A-Z]{1,6}(?:\/[A-Z]+)?-)/, '')
+    .replace(/&/g, 'and')
+    .trim();
+const FIELD_WORDS = { math: 'mathematics', maths: 'mathematics', stats: 'statistics', stat: 'statistics', cs: 'computer science', econ: 'economics', bio: 'biology', chem: 'chemistry', psych: 'psychology', neuro: 'neuroscience', astro: 'astrophysics', astronomy: 'astrophysics', physio: 'physiology', ml: 'artificial intelligence', ai: 'artificial intelligence', 'machine learning': 'artificial intelligence', poli: 'political science', 'poli sci': 'political science', 'comp sci': 'computer science', philo: 'philosophy', env: 'environment' };
+const plain = (x) => ` ${String(x ?? '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()} `;
+/**
+ * The plans whose field a goal names ("astrophysics" → the Astrophysics Minor; "organic chemistry" → Chemistry;
+ * "pure math" → Pure Mathematics), best first: the field named whole before one it's part of, then a minor (made
+ * for students from elsewhere) before a major, before the rest. → [{p, score}]
+ */
+export function fieldPlans(text, programs = []) {
+  const q = plain(text);
+  let wide = q;
+  for (const [w, x] of Object.entries(FIELD_WORDS)) wide = wide.replace(new RegExp(` ${w} `, 'g'), ` ${x} `);
+  if (q.trim().length < 2) return [];
+  const asked = [...new Set([q, wide])].filter((x) => x.trim().length >= 3);
+  const KIND = { Minor: 3, Major: 2, Specialization: 1, Option: 1, Diploma: 0, Certificate: 0 };
+  const out = [];
+  for (const p of programs) {
+    if (!(p.t in KIND)) continue;
+    const f = plain(fieldName(p));
+    if (f.trim().length < 3) continue;
+    const whole = asked.some((x) => x === f);
+    const has = asked.some((x) => x.includes(f) || (f.includes(x) && x.trim().length >= 5));
+    if (!whole && !has) continue;
+    out.push({ p, score: (whole ? 10 : 5) + KIND[p.t] + (p.t === 'Major' && /^H-/.test(p.c) ? 0.5 : 0) });
+  }
+  return out.sort((a, b) => b.score - a.score || (a.p.c < b.p.c ? -1 : 1));
+}
+/** The courses a field's plans name, second year and up: what going deep in it means to the people who teach it. */
+export function fieldAnchors(plans, courses) {
+  const out = new Set();
+  const walk = (ns) => (ns ?? []).forEach((n) => (n.i ? walk(n.i) : n.r && n.r !== 'not' && n.c.forEach((c) => yearOf(c) >= 2 && courses[c] && !courses[c][7] && out.add(c))));
+  const section = (x) => (walk(x.r), (x.l ?? []).forEach(section));
+  for (const p of plans) (p.req ?? []).forEach(section);
+  return out;
+}
 
 // ---------------- every plan, laid out ----------------
 

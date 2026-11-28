@@ -5,7 +5,7 @@ const root = document.getElementById('pathways');
 const V = root.dataset.v;
 const app = document.getElementById('pw-app');
 const E = await import(`/pathways/engine.js?v=${V}`);
-const { goalQuery } = await import(`/pathways/goals.js?v=${V}`);
+const { goalQuery, goalTopics } = await import(`/pathways/goals.js?v=${V}`);
 let data;
 try {
   data = await (await fetch(`/pathways/data.json?v=${V}`)).json();
@@ -700,7 +700,7 @@ function plansHtml() {
   return `<div class="pw-plans"><ul>${chips}</ul>
 <form class="pw-addplan" id="pw-addplan" autocomplete="off">${kindChips()}<label class="vh" for="pw-pq">Add a plan</label><div class="pw-pqbox"><input id="pw-pq" placeholder="${esc(planType ? `Search ${kindName(planType).toLowerCase()}, or pick from the list` : A.plans.length ? 'Add a minor, option, specialization… (math/cpa, cs, afm)' : 'Add your major, minors, options… (math/cpa, cs, afm)')}" role="combobox" aria-expanded="false" aria-controls="pw-psugg" aria-autocomplete="list" spellcheck="false"><ul id="pw-psugg" class="pw-sugg" role="listbox" hidden></ul></div></form>
 <p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Still open ↓</button> <span class="t" id="pw-extease">${esc(exTease || 'every plan by faculty and field, with what goes with yours')}</span></p>
-${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill">Fill in courses…</button> <button type="button" class="pw-findbtn pw-bestbtn" data-act="best" title="Picks the courses that count toward the most of your plans, so you take the fewest, and adds terms (5A, 5B…) if they don’t fit">Optimal plan…</button> <button type="button" class="pw-findbtn" data-act="find">Find courses…</button></p>' : ''}
+${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill">Fill in courses…</button> <button type="button" class="pw-findbtn pw-bestbtn" data-act="best" title="Picks the courses that count toward the most of your plans, so you take the fewest, and adds terms (5A, 5B…) if they don’t fit">Optimal plan…</button> <button type="button" class="pw-findbtn" data-act="find">Find courses…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="The deep courses in a field your program doesn’t cover (astrophysics, music theory, machine learning) that you can reach from where you are, what each needs first, term by term">Go deep…</button></p>' : ''}
 ${undo ? `<p class="pw-offer" role="status"><span>Added ${plural(undo.n, 'course')} from ${undo.names.length > 2 ? `${undo.names.length} plans` : esc(undo.names.join(' and '))}.</span> <button type="button" class="pw-linkbtn" data-act="undo">Undo</button></p>` : offered ? `<p class="pw-offer" role="status"><span>Added <b>${esc(offered.n)}</b>.</span>${coop} <button type="button" class="pw-fillbtn" data-act="fill" data-only="${esc(offered.s)}">Fill in its courses</button> <button type="button" class="pw-linkbtn" data-act="nooffer">Not now</button></p>` : ''}
 ${deg ? `<p class="pw-hint">Add the <button type="button" class="pw-linkbtn" data-plan="${esc(deg.s)}">${esc(deg.n)}</button> too, for the degree’s own rules.</p>` : ''}
 ${notes.map((w) => `<p class="pw-hint">${w}</p>`).join('')}
@@ -1461,7 +1461,15 @@ function sideHtml() {
   const ovLine = ovs.length ? `<p class="pw-ovrsum"><b class="pw-ovrtag">${plural(ovs.length, 'override')}</b> ${ovs.join(' ')} <span class="t">The grid takes your word for these: confirm each with an advisor.</span></p>` : '';
   const summary = `<section class="pw-box"><h2>Your degree</h2>${unitLine}${avgLine}<p>${plural(study.length, 'study term')}${len.work ? ` and ${plural(len.work, 'work term')}` : ''}${over ? `, ${plural(over, 'with an overload', 'with overloads')}` : ''}.${span}</p>${ovLine}${fit}${gaps ? `<p class="t">Counted from requirements that name courses; ones in words that the grid can’t check are ticked by hand below.</p>` : ''}</section>`;
   const checklists = A.plans.map((p, k) => checklistHtml(p, A.evals[k], k)).join('');
-  return `${summary}${checklists}`;
+  // Routes kept from Go deep: how much of each is in the grid, each course a tap from it.
+  const routes = (state.deep ?? [])
+    .map((x) => {
+      const got = x.c.filter((c) => A.planned.has(c)).length;
+      const top = new Set(x.d);
+      return `<section class="pw-box pw-deepbox"><h2>Go deep: ${esc(x.q)}</h2><p>${got} of ${plural(x.c.length, 'course')} in your grid.</p><p class="pw-dchips">${x.c.map((c) => chip(c, A.planned.has(c) ? 'ok' : 'no', top.has(c) ? { cls: 'deepdest', why: 'where it goes' } : null)).join('')}</p><p class="t"><button type="button" class="pw-linkbtn" data-deepq="${esc(x.q)}">Work it out again</button> · <button type="button" class="pw-linkbtn" data-deepdel="${esc(x.q)}">Remove</button></p></section>`;
+    })
+    .join('');
+  return `${summary}${checklists}${routes}`;
 }
 
 function chip(code, state_, mark = null) {
@@ -1605,9 +1613,9 @@ function exploreShell() {
   const facs = [...new Set(byField().map((g) => g.group || OTHER))];
   return `<section class="pw-explore" id="pw-explore" aria-labelledby="pw-still-h">
 <div class="pw-stillbar"><h2 id="pw-still-h">Still open</h2> <span class="t">Every plan, by faculty and field: what goes with yours, how much of each your grid covers, and each one’s courses one tap from your grid.</span>
-<div class="pw-exbar"><div class="pw-tabs" role="group" aria-label="Show"><button type="button" data-dir="all" aria-pressed="${view === 'all'}">All, by field</button>${types.map((t) => `<button type="button" data-dir="${t}" aria-pressed="${view === t}">${word(t)}</button>`).join('')}<button type="button" data-dir="grad" aria-pressed="${view === 'grad'}">Graduate</button></div>
+<div class="pw-exbar"><div class="pw-tabs" role="group" aria-label="Show"><button type="button" data-dir="all" aria-pressed="${view === 'all'}">All, by field</button>${types.map((t) => `<button type="button" data-dir="${t}" aria-pressed="${view === t}">${word(t)}</button>`).join('')}<button type="button" data-dir="deep" aria-pressed="${view === 'deep'}" title="A field your program doesn’t cover, worked out for you: the deep courses you can reach and what they take first">Go deep</button><button type="button" data-dir="grad" aria-pressed="${view === 'grad'}">Graduate</button></div>
 <label>Show <select id="pw-exfac"><option value="">All faculties</option><optgroup label="One faculty">${facs.map((g) => `<option value="${esc(g)}"${state.exfac === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</optgroup><optgroup label="A first-year entry program">${E.ENTRY_PROGRAMS.map((e) => `<option value="entry:${esc(e.name)}"${state.exfac === `entry:${e.name}` ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</optgroup></select></label>
-<span class="pw-exopts" id="pw-exopts"${view === 'all' || view === 'grad' ? ' hidden' : ''}><label>Order <select id="pw-exorder"><option value="fac"${state.exorder !== 'near' ? ' selected' : ''}>by faculty</option><option value="near"${state.exorder === 'near' ? ' selected' : ''}>closest first</option></select></label>
+<span class="pw-exopts" id="pw-exopts"${view === 'all' || view === 'grad' || view === 'deep' ? ' hidden' : ''}><label>Order <select id="pw-exorder"><option value="fac"${state.exorder !== 'near' ? ' selected' : ''}>by faculty</option><option value="near"${state.exorder === 'near' ? ' selected' : ''}>closest first</option></select></label>
 <label>Counting <select id="pw-cut"><option value="-1"${state.cut === -1 ? ' selected' : ''}>the whole grid</option>${study.map((x) => `<option value="${x.i}"${state.cut === x.i ? ' selected' : ''}>through ${esc(A.lv[x.i])} (${esc(E.termName(termOf(x.i)))})</option>`).join('')}</select></label></span></div>
 <p class="pw-exlast" id="pw-exlast" role="status"></p></div>
 <div class="pw-exlist" id="pw-dirlist" tabindex="-1">${exCache.key === exKey() ? exCache.html : '<p class="t">Working it out…</p>'}</div>
@@ -1956,7 +1964,7 @@ function renderDirections() {
   const { fac, entry } = exFilter();
   for (const b of box.querySelectorAll('[data-dir]')) b.setAttribute('aria-pressed', String(b.dataset.dir === view));
   const opts = document.getElementById('pw-exopts');
-  if (opts) opts.hidden = view === 'all' || view === 'grad';
+  if (opts) opts.hidden = view === 'all' || view === 'grad' || view === 'deep';
   const withYours = withYourPlans();
   if (exLast && state.rows[exLast.r]?.c[exLast.c] !== exLast.code) exLast = null; // moved or taken out since
   const last = document.getElementById('pw-exlast');
@@ -1976,6 +1984,12 @@ function renderDirections() {
   const tease = { set textContent(text) { exTease = text; if (teaser) teaser.textContent = text; } };
   // Closed, the summary still says what goes with your plans: what someone would come looking for.
   const teaseYours = withYours.map((w) => w.tease).filter(Boolean);
+  if (view === 'deep') {
+    tease.textContent = 'a field your program doesn’t cover: the deep courses you can reach, and what they take first';
+    show(deepListHtml());
+    watchDeepList();
+    return;
+  }
   if (view === 'grad') {
     if (!GRAD) {
       tease.textContent = 'every master’s, PhD and graduate diploma, by faculty and field';
@@ -2668,6 +2682,15 @@ app.addEventListener('click', async (e) => {
     document.querySelector(`#pw-pd [data-exadd="${CSS.escape(code)}"]`)?.focus({ preventScroll: true });
     return;
   }
+  // Go deep: a field from Still open, a route kept beside your plans.
+  const deepField = t.closest('[data-deepfield], [data-deepq]');
+  if (deepField) return openDeep(deepField.dataset.deepfield ?? deepField.dataset.deepq);
+  const deepDel = t.closest('[data-deepdel]');
+  if (deepDel) {
+    state.deep = (state.deep ?? []).filter((x) => x.q !== deepDel.dataset.deepdel);
+    if (!state.deep.length) delete state.deep;
+    return render();
+  }
   const dir = t.closest('[data-dir]');
   if (dir) {
     state.exview = dir.dataset.dir;
@@ -2694,12 +2717,18 @@ app.addEventListener('click', async (e) => {
     openFill(null, { auto: true });
   } else if (act === 'find') {
     openFind();
+  } else if (act === 'deep') {
+    openDeep();
   } else if (act === 'nooffer') {
     offer = null;
     render();
   } else if (act === 'undo' && undo) {
     state.rows = undo.rows;
     state.plans = undo.plans;
+    if ('deep' in undo) {
+      if (undo.deep) state.deep = undo.deep;
+      else delete state.deep;
+    }
     undo = null;
     selected = null;
     render();
@@ -3411,6 +3440,456 @@ dlg.addEventListener('close', () => {
 // prerequisites are in your plan. Add puts it in your grid.
 
 let find = null; // {req: 'all' | 'k|key', level, season, recent, prereq, multi, q, shown, last}
+// ---------------- going deep ----------------
+// "Go deep": someone in any program names a field ("astrophysics", "music theory", "optimization, numerical
+// computation, machine learning") and gets the way into it from where they stand (engine.js: route, schedule,
+// deepPlan): the deep courses they can reach, what those take first, term by term, what's closed to them and why,
+// and what one override would open. A course is in it because it's a destination or a destination needs it.
+// Opened from its tab in Still open (every field with a minor or an Honours major) or the button under the plans.
+const dlgDeep = document.createElement('dialog');
+dlgDeep.className = 'pw-fill pw-deep';
+dlgDeep.setAttribute('aria-labelledby', 'pw-deep-h');
+root.append(dlgDeep);
+
+const DEEP_EXAMPLES = ['astrophysics', 'organic chemistry', 'music theory', 'machine learning', 'pure math', 'neuroscience'];
+// How fast: in the seats your terms have left; or terms put in (a pause from your program), with 3 of these and
+// your program's next courses in the rest, or all of them.
+const PACES = {
+  along: { label: 'Alongside your program', per: 5, insert: false },
+  steady: { label: 'Steady: 3 a term', per: 3, insert: true },
+  all: { label: 'All in', per: 5, insert: true },
+};
+let deep = null; // {q, fields, anchors, parts, busy, err, pace, from, terms, open: Set, res, sums: {pace: text}}
+
+/** The subjects your own plans name (an engineering subject among them isn't kept from you). */
+function homeSubjects() {
+  const out = new Set();
+  const walk = (ns) => (ns ?? []).forEach((n) => (n.c?.forEach((c) => out.add(/^[A-Z]+/.exec(c)?.[0])), n.subj?.forEach((s) => out.add(s)), n.i && walk(n.i)));
+  const sec = (x) => (walk(x.r), (x.l ?? []).forEach(sec));
+  for (const p of A.plans) (p.req ?? []).forEach(sec);
+  return out;
+}
+/** A goal's plans (a minor first, then an Honours major; else the best match of any kind) and what they name. */
+/** "A", "A and B", "A, B and C". */
+const andList = (xs) => (xs.length > 2 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(' and '));
+function deepAnchors(text) {
+  const pick = (t) => {
+    const found = E.fieldPlans(t, data.programs);
+    const minor = found.find((x) => x.p.t === 'Minor');
+    const major = found.find((x) => x.p.t === 'Major' && /^H-/.test(x.p.c));
+    const plans = [minor, major].filter(Boolean).map((x) => x.p);
+    if (!plans.length && found[0]) plans.push(found[0].p);
+    return plans;
+  };
+  // Several topics ("optimization, numerical computation, machine learning"): each one's own field, so the whole
+  // isn't read as just the one it names most plainly (an AI option, and its courses on AI and society).
+  const topics = goalTopics(text);
+  let plans = topics.length > 1 ? topics.flatMap(pick) : [];
+  if (!plans.length) plans = pick(text);
+  plans = [...new Map(plans.map((p) => [p.c, p])).values()];
+  return { plans, anchors: E.fieldAnchors(plans, CE) };
+}
+/** How well each course fits a goal: the whole goal, and each of its topics on its own (goals.js goalTopics). */
+async function deepFit(text) {
+  const g = goalQuery(text);
+  const topics = goalTopics(text);
+  const all = g.query ? await goalFit(g.query) : new Map();
+  if (topics.length < 2) return { fit: all, topics: [], names: topics };
+  const each = await Promise.all(topics.map((t) => goalFit(t)));
+  const fit = new Map([...all].map(([c, v]) => [c, 0.4 * v]));
+  const per = each.map((m) => new Map([...m].map(([c, v]) => [c, 0.4 * (all.get(c) ?? 0) + 0.6 * v])));
+  for (const m of per) for (const [c, v] of m) fit.set(c, Math.max(fit.get(c) ?? 0, v));
+  return { fit, topics: per, names: topics };
+}
+
+function openDeep(q = '') {
+  const study = studyRows();
+  // From next term once this one's under way (courses can be added for about the first two and a half weeks).
+  const t = String(data.term);
+  const open = Date.now() < new Date(1900 + Number(t.slice(0, 3)), Number(t.slice(-1)) - 1, 19).getTime();
+  const now = study.find((i) => (open ? Number(termOf(i)) >= Number(t) : Number(termOf(i)) > Number(t))) ?? study.find((i) => Number(termOf(i)) >= Number(t)) ?? study[0] ?? 0;
+  deep = { q: '', fields: [], anchors: new Set(), parts: null, busy: false, err: '', pace: 'along', from: now, terms: 'auto', open: new Set(), res: null, sums: {} };
+  renderDeep();
+  if (!dlgDeep.open) dlgDeep.showModal();
+  if (q) setDeep(q);
+  else dlgDeep.querySelector('#pw-deepq')?.focus();
+}
+function setDeep(q) {
+  q = String(q ?? '').trim().slice(0, 200);
+  const { plans, anchors } = deepAnchors(q);
+  Object.assign(deep, { q, fields: plans, anchors, parts: null, busy: Boolean(q), err: '', res: null, sums: {}, open: new Set() });
+  renderDeep();
+  if (!q) return;
+  deepFit(q)
+    .then((parts) => {
+      if (deep?.q !== q) return;
+      Object.assign(deep, { parts, busy: false });
+      deepRun();
+    })
+    .catch(() => {
+      if (deep?.q !== q) return;
+      // The descriptions didn't load: the field's own plans still say what going deep in it is.
+      Object.assign(deep, { parts: { fit: new Map(), topics: [], names: [] }, busy: false, err: anchors.size ? '' : 'The course descriptions didn’t load, so only a field with its own plan (chemistry, music) works for now.' });
+      deepRun();
+    });
+}
+
+/** The grid as the engine reads it: each row's kind, term and courses. */
+const engineRows = (rows) => rows.map((r, i) => ({ kind: r.kind ?? KIND[r.k], term: termOf(i), codes: (r.codes ?? r.c ?? []).filter(Boolean).map(E.baseCode) }));
+
+/** A route for one pace. → {pace, rows, res, insert, grow, moves} (rows as laid out, terms put in included). */
+function deepLay(pace) {
+  const p = PACES[pace];
+  const from = deep.from;
+  const base = state.rows.map((r) => ({ kind: KIND[r.k], codes: hasCells(r) ? r.c.filter(Boolean) : [] }));
+  const args = { courses: CE, plans: A.planCtx, have: A.planned, fit: deep.parts?.fit ?? new Map(), topics: deep.parts?.topics ?? [], anchors: deep.anchors, home: homeSubjects(), faculty: SF, equiv, ran: data.ran ?? null, open: deep.open, most: 12 };
+  if (!p.insert) {
+    // In the seats your terms have left, then in terms added at the end if it needs them.
+    const rows = engineRows([...base, ...Array.from({ length: 6 }, () => ({ kind: 'study', codes: [] }))]);
+    const res = E.deepPlan({ ...args, rows, from, per: p.per, max: NORMAL, packTo: base.length });
+    const used = Math.max(-1, ...res.placed.map((x) => x.row));
+    return { pace, rows: rows.slice(0, Math.max(base.length, used + 1)), res, insert: 0, grow: Math.max(0, used + 1 - base.length), moves: [] };
+  }
+  // A pause: terms put in from `from`, the route in them; the rest of your plan moves back, and its next courses
+  // fill the seats the route leaves.
+  const tryK = (k, pack = true) => {
+    const rows = engineRows([...base.slice(0, from), ...Array.from({ length: k }, () => ({ kind: 'study', codes: [] })), ...base.slice(from)]);
+    return { k, rows, res: E.deepPlan({ ...args, rows: rows.slice(0, from + k), from, per: p.per, max: Math.max(p.per, NORMAL), pack }) };
+  };
+  let k = Number(deep.terms);
+  if (deep.terms === 'auto') {
+    // The fewest terms that hold the route as well as six would (more terms always hold more extras, so the
+    // route alone decides), then the seats left get the extras.
+    const want = tryK(6, false).res.summits.length;
+    let lo = 1;
+    let hi = 6;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (tryK(mid, false).res.summits.length >= want) hi = mid;
+      else lo = mid + 1;
+    }
+    k = lo;
+  }
+  const best = tryK(k);
+  const rows = best.rows.map((r) => ({ ...r, codes: [...r.codes] }));
+  for (const x of best.res.placed) rows[x.row].codes.push(x.code);
+  const into = Array.from({ length: best.k }, (_, n) => from + n);
+  const room = new Map(into.map((i) => [i, Math.max(0, NORMAL - rows[i].codes.length)]));
+  const moves = E.pullForward(rows, { into, room, courses: CE, plans: A.planCtx, equiv, ran: data.ran ?? null, skip: new Set(best.res.order) });
+  return { pace, rows: best.rows, res: best.res, insert: best.k, grow: 0, moves };
+}
+/** A pace in a few words: how many courses, how many terms, when it ends. */
+function deepSum(L) {
+  const n = L.res.order.length;
+  if (!n) return 'nothing to add';
+  if (L.insert) {
+    const back = E.termName(L.rows[deep.from + L.insert]?.term ?? termOf(deep.from + L.insert));
+    return `${plural(n, 'course')} in ${plural(L.insert, 'term')} put in; back to your program ${back}`;
+  }
+  const last = Math.max(...L.res.placed.map((x) => x.row));
+  return `${plural(n, 'course')}, done ${E.termName(L.rows[last].term)}${L.grow ? ` (${plural(L.grow, 'term')} added at the end)` : ''}`;
+}
+let deepTimer = 0;
+function deepRun() {
+  if (!deep?.q || !deep.parts) return renderDeep();
+  deep.res = deepLay(deep.pace);
+  deep.sums = { [deep.pace]: deepSum(deep.res) };
+  renderDeep();
+  // The other paces, for their buttons, after this one is on screen.
+  clearTimeout(deepTimer);
+  const q = deep.q;
+  const rest = Object.keys(PACES).filter((k) => k !== deep.pace);
+  const next = () => {
+    if (!deep || deep.q !== q || !dlgDeep.open || !rest.length) return;
+    const k = rest.shift();
+    deep.sums[k] = deepSum(deepLay(k));
+    const b = dlgDeep.querySelector(`[data-dpace="${k}"] .t`);
+    if (b) b.textContent = deep.sums[k];
+    deepTimer = setTimeout(next, 30);
+  };
+  deepTimer = setTimeout(next, 60);
+}
+
+/** Why a course is closed to these plans, in words. */
+function wallText(w, R) {
+  if (w.kind === 'other') return `for students in ${w.text}`;
+  if (w.kind === 'closed') return `not open to students in ${w.text}`;
+  if (w.kind === 'anti') return A.planned.has(w.text) ? `ruled out by ${fmt(w.text)}, in your grid` : R.order.includes(w.text) ? `ruled out by ${fmt(w.text)}, which this route takes` : `ruled out by ${fmt(w.text)}`;
+  return C[w.code]?.[7] ? 'no longer in the calendar' : 'not offered in the last four years';
+}
+
+function renderDeep() {
+  if (!deep) return;
+  const active = dlgDeep.contains(document.activeElement) ? document.activeElement.id || null : null;
+  const L = deep.res;
+  const R = L?.res;
+  const study = studyRows();
+  const title = (c) => C[c]?.[0] ?? '';
+  const ask = `<form class="pw-goal pw-deepask" data-deepform><label for="pw-deepq">What do you want to get good at? <span class="t">A field or a few topics: what your degree doesn’t already cover.</span></label><div class="pw-goalrow"><input id="pw-deepq" value="${esc(deep.q)}" placeholder="astrophysics, organic chemistry, music theory, machine learning…" autocomplete="off" spellcheck="false"><button type="submit">Go</button></div>${
+    deep.q
+      ? `<p class="t">${deep.fields.length ? `Going by ${andList(deep.fields.map((p) => `<a href="/programs/${esc(p.s)}/" target="_blank" rel="noopener">${esc(p.n.replace(/\s*\(.*\)$/, ''))}</a>`))} (what ${deep.fields.length > 1 ? 'they name' : 'it names'} from second year up)${deep.parts?.names?.length ? ', and' : ''} ` : ''}${deep.parts?.names?.length ? `the course descriptions for ${deep.parts.names.map((n) => `“${esc(n)}”`).join(', ')}` : deep.fields.length ? '' : 'the course descriptions'}.</p>`
+      : `<p class="t">Try ${DEEP_EXAMPLES.map((x) => `<button type="button" class="pw-linkbtn" data-dex="${esc(x)}">${esc(x)}</button>`).join(', ')}.</p>`
+  }</form>`;
+  const paces = deep.q
+    ? `<div class="pw-deeppace" role="group" aria-label="How fast">${Object.entries(PACES)
+        .map(([k, p]) => `<button type="button" data-dpace="${k}" aria-pressed="${deep.pace === k}"><b>${esc(p.label)}</b> <span class="t">${esc(deep.sums[k] ?? (k === 'along' ? 'in the seats your terms have left' : k === 'steady' ? 'terms put in: 3 of these, 2 of your program' : 'terms put in, your program paused'))}</span></button>`)
+        .join('')}</div>`
+    : '';
+  let body = '';
+  if (!A.plans.length && deep.q) body += '<p class="pw-hint">Add your program above first: what’s open to you depends on it.</p>';
+  if (deep.err) body += `<p class="pw-warn">${esc(deep.err)}</p>`;
+  if (deep.busy) body += '<p class="t">Reading the course descriptions…</p>';
+  else if (deep.q && R && !R.order.length) body += `<p>${R.walls.length ? 'Everything that fits is closed to you or doesn’t run: see below.' : 'Nothing in the calendar fits that. Try a field (chemistry) or a topic (machine learning).'}</p>`;
+  if (R?.order.length) body += deepTable(L) + deepNotes(L);
+  else if (R?.walls.length) body += deepNotes(L);
+  const n = R?.placed.length ?? 0;
+  const moved = L?.moves.length ?? 0;
+  const termsBox = PACES[deep.pace].insert && deep.q
+    ? `<label>Terms put in <select data-dp="terms"><option value="auto"${deep.terms === 'auto' ? ' selected' : ''}>as many as it takes</option>${[1, 2, 3, 4, 5, 6].map((k) => `<option value="${k}"${String(deep.terms) === String(k) ? ' selected' : ''}>${k}</option>`).join('')}</select></label>`
+    : '';
+  dlgDeep.innerHTML = `<div class="pw-fillin">
+<div class="pw-fillhead"><h2 id="pw-deep-h">Go deep</h2><p class="t">The deep courses in a field you can reach from where you are, what each needs first, term by term, and what’s closed to you and why. Nothing goes in that doesn’t lead somewhere.</p><button type="button" class="pw-x" data-dx aria-label="Close">×</button></div>
+<div class="pw-deepbody">${ask}${paces}${body}</div>
+<div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-dp="from">${study.map((i) => `<option value="${i}"${i === deep.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label>${termsBox}</div>
+<div class="pw-deepacts"><button type="button" data-dx>Cancel</button> <button type="button" class="pw-primary" data-dadd${n ? '' : ' disabled'}>${n ? `Add ${plural(n, 'course')}${L.insert ? `, put in ${plural(L.insert, 'term')}` : L.grow ? `, add ${plural(L.grow, 'term')}` : ''}${moved ? `, move ${moved} up` : ''}` : 'Add'}</button></div></div>
+</div>`;
+  if (active) dlgDeep.querySelector(`#${CSS.escape(active)}`)?.focus({ preventScroll: true });
+}
+
+/** The route as a table: terms across, courses down; destinations stand out, your program's courses in grey. */
+function deepTable(L) {
+  const R = L.res;
+  const top = new Set(R.summits.map((x) => x.code));
+  const gate = new Map(R.gates.map((g) => [g.code, g]));
+  const cols = new Map();
+  for (const x of R.placed) cols.set(x.row, [...(cols.get(x.row) ?? []), { ...x, kind: top.has(x.code) ? 'dest' : 'step' }]);
+  for (const m of L.moves) cols.set(m.to, [...(cols.get(m.to) ?? []), { code: m.code, kind: 'moved', from: m.from }]);
+  const last = Math.max(...cols.keys(), L.insert ? deep.from + L.insert - 1 : -1);
+  const rows = [];
+  for (let i = deep.from; i <= last; i++) if (L.rows[i]?.kind === 'study') rows.push(i);
+  const mine = (i) => (L.insert && i >= deep.from && i < deep.from + L.insert ? [] : (L.rows[i]?.codes ?? []).filter((c) => !cols.get(i)?.some((x) => x.code === c)).map((code) => ({ code, kind: 'prog' })));
+  const colCells = rows.map((i) => [...(cols.get(i) ?? []).sort((a, b) => (a.kind === 'moved') - (b.kind === 'moved')), ...mine(i)]);
+  const height = Math.max(1, ...colCells.map((c) => c.length));
+  const head = rows.map((i) => {
+    const put = L.insert && i >= deep.from && i < deep.from + L.insert;
+    const extra = !L.insert && i >= state.rows.length;
+    return `<th scope="col">${esc(E.termName(L.rows[i].term))}${put ? ' <span class="pw-deeptag">put in</span>' : extra ? ' <span class="pw-deeptag">added</span>' : ''}</th>`;
+  });
+  const cell = (x, i) => {
+    if (!x) return '<td></td>';
+    const e = x.kind === 'dest' || x.kind === 'step' ? E.expected(x.code, L.rows[i].term, CE, data.ran ?? null) : null;
+    const g = gate.get(x.code);
+    const tips = [C[x.code]?.[0] ?? '', x.kind === 'dest' ? 'where this goes' : x.kind === 'step' ? `needed for ${R.spine.find((s) => s.code === x.code)?.for.map(fmt).join(', ') ?? ''}` : x.kind === 'moved' ? `from your program, moved up from ${E.termName(L.rows[x.from]?.term ?? '')}` : 'already in your grid', x.last ? `the only ${E.termName(L.rows[i].term).split(' ')[0]} in these terms it can go in` : '', e?.why ?? '', g ? `needs a minimum ${g.of === 'cumulative' ? 'cumulative' : g.of} average of ${g.av}%` : ''].filter(Boolean);
+    const flags = [x.last ? '<span class="pw-deepflag last">only chance</span>' : '', x.maybe ? '<span class="pw-deepflag maybe">new</span>' : '', g ? `<span class="pw-deepflag avg">${g.av}% avg</span>` : '', x.kind === 'moved' ? '<span class="pw-deepflag up">↑</span>' : ''].join('');
+    return `<td class="pw-dc ${x.kind}" title="${esc(tips.join(' · '))}"><b>${esc(fmt(x.code))}</b>${flags}</td>`;
+  };
+  const body = Array.from({ length: height }, (_, k) => `<tr>${colCells.map((c, n) => cell(c[k], rows[n])).join('')}</tr>`).join('');
+  const key = '<p class="pw-deepkey t"><span class="pw-dc dest"><b>Bold</b></span> where it goes · <span class="pw-dc step">plain</span> what that takes first · <span class="pw-dc prog">grey</span> already in your grid' + (L.moves.length ? ' · <span class="pw-dc moved">↑</span> your program’s, moved up' : '') + '</p>';
+  return `<div class="pw-deeptable"><table><thead><tr>${head.join('')}</tr></thead><tbody>${body}</tbody></table></div>${key}`;
+}
+
+/** Where it gets you, what's closed and what one override would open, what to watch, and what it earns. */
+function deepNotes(L) {
+  const R = L.res;
+  const names = deep.parts?.names ?? [];
+  const named = deep.fields.map((p) => [p, E.fieldAnchors([p], CE)]);
+  const why = (c) => {
+    if (deep.anchors.has(c)) return `named by ${andList(named.filter(([, a]) => a.has(c)).map(([p]) => p.n.replace(/\s*\(.*\)$/, '')))}`;
+    if (names.length > 1) {
+      const k = deep.parts.topics.reduce((b, m, i) => ((m.get(c) ?? 0) > (deep.parts.topics[b].get(c) ?? 0) ? i : b), 0);
+      return `fits “${names[k]}”`;
+    }
+    return '';
+  };
+  const out = [];
+  if (R.summits.length) {
+    const item = (x) => {
+      const first = x.adds.filter((c) => c !== x.code);
+      return `<li><a href="/${esc(x.code.toLowerCase())}/" target="_blank" rel="noopener"><b>${esc(fmt(x.code))}</b></a> ${esc(C[x.code]?.[0] ?? '')}${why(x.code) ? ` <span class="t">· ${esc(why(x.code))}</span>` : ''}${first.length ? ` <span class="t">· first ${first.map(fmt).join(', ')}</span>` : ''}</li>`;
+    };
+    const rest = R.summits.slice(12);
+    out.push(`<section><h3>Where it gets you <span class="t">${plural(R.summits.length, 'course')}</span></h3><ul class="pw-deeplist">${R.summits.slice(0, 12).map(item).join('')}</ul>${rest.length ? `<details><summary>${plural(rest.length, 'more')}</summary><ul class="pw-deeplist">${rest.map(item).join('')}</ul></details>` : ''}</section>`);
+  }
+  if (R.walls.length) {
+    const shown = R.walls.slice(0, 8);
+    const keys = R.keys.map((k) => `<li class="pw-deepkeyrow"><span>An override into <b>${esc(fmt(k.code))}</b>${k.with ? ` and <b>${esc(fmt(k.with))}</b>` : ''} would open ${k.opens.slice(0, 5).map(fmt).join(', ')}${k.opens.length > 5 ? ` and ${k.opens.length - 5} more` : ''}.</span> <button type="button" class="pw-linkbtn" data-dkey="${esc([k.code, k.with].filter(Boolean).join(','))}">See it with ${k.with ? 'those' : 'that'}</button></li>`);
+    const tried = deep.open.size ? `<p class="pw-hint">Shown as if you had an override into ${[...deep.open].map(fmt).join(' and ')}. Ask the department first: an override is theirs to give. <button type="button" class="pw-linkbtn" data-dunkey>Take it away</button></p>` : '';
+    out.push(`<section><h3>Closed to you <span class="t">${plural(new Set(R.walls.flatMap((w) => w.blocks)).size, 'course')} it would go to</span></h3>${tried}<ul class="pw-deeplist">${shown
+      .map((w) => `<li><b>${esc(fmt(w.code))}</b> <span class="t">${esc(wallText(w, R))}</span>${w.blocks.filter((c) => c !== w.code).length ? `: keeps you from ${w.blocks.filter((c) => c !== w.code).slice(0, 5).map(fmt).join(', ')}${w.blocks.length > 6 ? '…' : ''}` : ''}</li>`)
+      .join('')}${keys.join('')}</ul></section>`);
+  }
+  const watch = [];
+  for (const g of R.gates) watch.push(`<li><b>${esc(fmt(g.code))}</b> needs a minimum ${g.of === 'cumulative' ? 'cumulative' : esc(g.of)} average of ${g.av}%${g.alt ? `; if yours is short, <b>${esc(fmt(g.alt))}</b> fits the same seat` : ''}. Your average when you register is the one that counts, before that term’s marks are in.</li>`);
+  for (const a of R.assume) watch.push(`<li><b>${esc(fmt(a.for))}</b> takes ${a.mg}% or more in ${esc(fmt(a.code))}.</li>`);
+  for (const x of R.placed) {
+    const e = E.expected(x.code, L.rows[x.row].term, CE, data.ran ?? null);
+    if (x.maybe || /every other|some/.test(e.why)) watch.push(`<li><b>${esc(fmt(x.code))}</b> in ${esc(E.termName(L.rows[x.row].term))}: ${esc(e.why || 'not confirmed')}${x.maybe ? '. Not confirmed yet: have a second choice for that seat' : ''}.</li>`);
+    else if (x.last) watch.push(`<li><b>${esc(fmt(x.code))}</b>: ${esc(E.termName(L.rows[x.row].term))} is the only ${esc(E.termName(L.rows[x.row].term).split(' ')[0])} in these terms it fits.</li>`);
+  }
+  for (const c of R.check) watch.push(`<li><b>${esc(fmt(c.code))}</b>: ${esc(c.text)} <span class="t">(the grid can’t check this)</span></li>`);
+  if (watch.length) out.push(`<section><h3>Watch</h3><ul class="pw-deeplist">${watch.join('')}</ul></section>`);
+  if (R.later.length) out.push(`<section><h3>With a term or two more</h3><p>${R.later.slice(0, 6).map((c) => `<b title="${esc(C[c]?.[0] ?? '')}">${esc(fmt(c))}</b>`).join(', ')}${R.later.length > 6 ? ` and ${R.later.length - 6} more` : ''} <span class="t">didn’t fit these terms.</span></p></section>`);
+  // What these courses nearly finish: a minor, an option, a diploma.
+  const planned = new Map(A.planned);
+  for (const c of R.order) E.addPlanned(planned, c, { units: C[c]?.[1] ?? 0.5 });
+  const near = E.directions(P, planned, { chosen: state.plans, clash, courses: CE, types: ['Minor', 'Option', 'Diploma'] })
+    .filter((x) => x.need && x.left <= 2 && !x.blocked.length && x.have >= 3)
+    .slice(0, 3);
+  if (near.length) out.push(`<section><h3>What it nearly finishes</h3><ul class="pw-deeplist">${near.map((x) => `<li>${x.left ? `${plural(x.left, 'more course')} finish${x.left === 1 ? 'es' : ''}` : 'Finishes'} the <a href="/programs/${esc(x.p.s)}/" target="_blank" rel="noopener">${esc(x.p.n.replace(/\s*\(.*\)$/, ''))}</a> <span class="t">· <button type="button" class="pw-linkbtn" data-plan="${esc(x.p.s)}">add it to your plans</button></span></li>`).join('')}</ul></section>`);
+  if (L.insert) out.push(`<p class="pw-hint">Putting terms in moves the rest of your plan back ${plural(L.insert, 'term')}. That can change your co-op sequence, funding and standing: an advisor can say what your program allows.</p>`);
+  return out.join('');
+}
+
+/** Puts the route in the grid: terms put in or added, its courses, your program's courses moved up. */
+function applyDeep() {
+  const L = deep?.res;
+  if (!L?.res.placed.length) return;
+  const before = JSON.parse(JSON.stringify(state.rows));
+  const deepBefore = state.deep ? JSON.parse(JSON.stringify(state.deep)) : undefined;
+  if (L.insert) state.rows.splice(deep.from, 0, ...Array.from({ length: L.insert }, () => ({ k: 's', c: [] })));
+  for (let x = state.rows.length; x < L.rows.length; x++) state.rows.push({ k: 's', c: [] });
+  const put = (row, code, g, o) => {
+    const r = state.rows[row];
+    const j = Array.from({ length: slotsOf(r) }, (_, k) => k).find((k) => !r.c[k]);
+    if (j != null) setCell(row, j, code, g, o);
+  };
+  for (const m of L.moves) {
+    const r = state.rows[m.from];
+    const j = r?.c.findIndex((c) => E.baseCode(c) === m.code) ?? -1;
+    if (j < 0) continue;
+    const code = r.c[j];
+    const g = r.g?.[j];
+    const o = r.o?.[j];
+    setCell(m.from, j, '');
+    put(m.to, code, g, o);
+  }
+  for (const { code, row } of L.res.placed) put(row, code);
+  state.deep = [...(state.deep ?? []).filter((x) => x.q.toLowerCase() !== deep.q.toLowerCase()), { q: deep.q, d: L.res.summits.map((x) => x.code), c: L.res.order }].slice(-4);
+  undo = { rows: before, plans: [...state.plans], deep: deepBefore, n: L.res.placed.length, names: [`Go deep: ${deep.q}`] };
+  dlgDeep.close();
+  render();
+}
+
+dlgDeep.addEventListener('submit', (e) => {
+  if (!e.target.matches('[data-deepform]')) return;
+  e.preventDefault();
+  setDeep(e.target.querySelector('#pw-deepq').value);
+});
+dlgDeep.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t === dlgDeep || t.closest('[data-dx]')) return dlgDeep.close();
+  const ex = t.closest('[data-dex]');
+  if (ex) return setDeep(ex.dataset.dex);
+  const pace = t.closest('[data-dpace]');
+  if (pace) {
+    deep.pace = pace.dataset.dpace;
+    deep.terms = 'auto';
+    return deepRun();
+  }
+  const key = t.closest('[data-dkey]');
+  if (key) {
+    deep.open = new Set([...deep.open, ...key.dataset.dkey.split(',')]);
+    return deepRun();
+  }
+  if (t.closest('[data-dunkey]')) {
+    deep.open = new Set();
+    return deepRun();
+  }
+  const plan = t.closest('[data-plan]');
+  if (plan) {
+    dlgDeep.close();
+    return addPlan(plan.dataset.plan);
+  }
+  if (t.closest('[data-dadd]')) applyDeep();
+});
+dlgDeep.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.dp === 'from') deep.from = Number(t.value);
+  else if (t.dataset.dp === 'terms') deep.terms = t.value;
+  else return;
+  deepRun();
+});
+dlgDeep.addEventListener('close', () => {
+  clearTimeout(deepTimer);
+  deep = null;
+});
+
+// The fields, for the Go deep tab in Still open: every one with a minor or an Honours major, by faculty, each
+// with what's within reach of your plans (worked out as its row comes into view: about a tenth of a second each).
+let deepFieldCache = null;
+function deepFields() {
+  if (deepFieldCache?.P === P) return deepFieldCache.list;
+  const by = new Map();
+  for (const p of P) {
+    if (!(p.t === 'Minor' || (p.t === 'Major' && /^H-/.test(p.c)))) continue;
+    const name = E.fieldName(p);
+    const key = name.toLowerCase();
+    if (!by.has(key)) by.set(key, { key, name, plans: [] });
+    by.get(key).plans.push(p);
+  }
+  const list = [...by.values()].map((f) => ({ ...f, plans: f.plans.sort((a, b) => (a.t === 'Minor' ? 0 : 1) - (b.t === 'Minor' ? 0 : 1)) }));
+  for (const f of list) f.g = facKey(f.plans.find((p) => p.t === 'Major') ?? f.plans[0]);
+  deepFieldCache = { P, list };
+  return list;
+}
+let deepSums = { A: null, map: new Map() };
+function deepFieldSum(f) {
+  if (deepSums.A !== A) deepSums = { A, map: new Map() };
+  if (deepSums.map.has(f.key)) return deepSums.map.get(f.key);
+  const anchors = E.fieldAnchors(f.plans.slice(0, 2), CE);
+  const r = E.route({ courses: CE, plans: A.planCtx, have: A.planned, fit: new Map(), anchors, home: homeSubjects(), faculty: SF, equiv, most: 12, minFit: 0.6 });
+  const closed = new Set(r.allWalls.filter((w) => w.kind === 'other' || w.kind === 'closed').flatMap((w) => w.blocks).filter((c) => anchors.has(c))).size;
+  const mine = A.plans.some((p) => E.fieldName(p).toLowerCase() === f.key);
+  // How much is open to you, and how far off it is: "12+ deep courses, 4 to take first · 3 closed to you".
+  const deepN = r.summits.length;
+  const first = r.spine.length;
+  const text = mine ? 'one of your plans' : !anchors.size ? 'its rules are in words' : deepN ? `${deepN >= 12 ? '12+ deep courses' : plural(deepN, 'deep course')}, ${first ? `${first} to take first` : 'nothing to take first'}${closed ? ` · ${closed} closed to you` : ''}` : closed ? 'closed to you' : 'you have what it names';
+  deepSums.map.set(f.key, text);
+  return text;
+}
+function deepListHtml() {
+  const fields = deepFields();
+  const groups = new Map();
+  for (const f of fields) groups.set(f.g, [...(groups.get(f.g) ?? []), f]);
+  const ask = `<form class="pw-goal pw-deepask" data-deeplistform><label for="pw-deeplq">Go deep in something your program doesn’t cover <span class="t">a field, or a few topics (“optimization, numerical computation, machine learning”)</span></label><div class="pw-goalrow"><input id="pw-deeplq" placeholder="astrophysics, music theory, machine learning…" autocomplete="off" spellcheck="false"><button type="submit">Go</button></div><p class="t">Or pick a field: each one’s route is worked out for your plans, the courses its plans name from second year up, what they take first, and what’s closed to you.</p></form>`;
+  return ask + [...groups]
+    .sort((a, b) => E.facultyRank(a[0] === OTHER ? '' : a[0]) - E.facultyRank(b[0] === OTHER ? '' : b[0]) || a[0].localeCompare(b[0]))
+    .map(([g, fs]) => `<section class="pw-exgroup"><h3>${esc(facName(g))} <span class="t">${fs.length}</span></h3><ul class="pw-exitems">${fs
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((f) => `<li data-row="deep:${esc(f.key)}"><div class="pw-exrow"><span class="pw-exname"><button type="button" class="pw-linkbtn" data-deepfield="${esc(f.name)}">${esc(f.name)}</button> <span class="t">${esc(f.plans.map((p) => (p.t === 'Minor' ? 'minor' : 'major')).join(', '))}</span></span><span class="pw-exprog t" data-deepsum="${esc(f.key)}">${deepSums.A === A && deepSums.map.has(f.key) ? esc(deepSums.map.get(f.key)) : ''}</span></div></li>`)
+      .join('')}</ul></section>`)
+    .join('');
+}
+let deepObserver = null;
+/** Works out each field's line as it comes into view, a few at a time. */
+function watchDeepList() {
+  deepObserver?.disconnect();
+  const list = document.getElementById('pw-dirlist');
+  if (!list || !('IntersectionObserver' in window)) return;
+  const queue = [];
+  let busy = false;
+  const run = () => {
+    busy = true;
+    const until = performance.now() + 40;
+    while (queue.length && performance.now() < until) {
+      const el = queue.shift();
+      if (!el.isConnected || el.textContent) continue;
+      const f = deepFields().find((x) => x.key === el.dataset.deepsum);
+      if (f) el.textContent = deepFieldSum(f);
+    }
+    if (queue.length) setTimeout(run, 16);
+    else busy = false;
+  };
+  deepObserver = new IntersectionObserver(
+    (entries) => {
+      for (const en of entries) if (en.isIntersecting && !en.target.textContent) queue.push(en.target);
+      if (queue.length && !busy) setTimeout(run, 0);
+    },
+    { root: null, rootMargin: '200px' },
+  );
+  for (const el of list.querySelectorAll('[data-deepsum]')) deepObserver.observe(el);
+}
+
 const dlgFind = document.createElement('dialog');
 dlgFind.className = 'pw-fill pw-find';
 dlgFind.setAttribute('aria-labelledby', 'pw-find-h');
@@ -3706,6 +4185,12 @@ function addPlan(slug) {
   render();
 }
 app.addEventListener('submit', (e) => {
+  if (e.target.matches('[data-deeplistform]')) {
+    e.preventDefault();
+    const q = e.target.querySelector('#pw-deeplq')?.value.trim();
+    if (q) openDeep(q);
+    return;
+  }
   if (e.target.id !== 'pw-addplan') return;
   e.preventDefault();
   const list = document.getElementById('pw-psugg');

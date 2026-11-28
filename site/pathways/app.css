@@ -534,3 +534,44 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 /* A choice that's for another program's students: still there (an override can open it), struck through. */
 .pw-opt.shut:not([aria-pressed="true"]) { border-style: dashed; }
 .pw-opt.shut b { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; }
+/* Go deep: a field your program doesn't cover, term by term */
+.pw-deep { width: min(78rem, 97vw); }
+.pw-deepbody { overflow: auto; padding: 0.7rem 1.1rem 1rem; min-height: 0; flex: 1 1 auto; max-height: calc(92vh - 9.5rem); }
+.pw-deepbody h3 { font-size: 0.95rem; margin: 1rem 0 0.35rem; }
+.pw-deepbody h3 .t { font-weight: 500; font-size: 0.85rem; }
+.pw-deepask { border-bottom: 0; padding-bottom: 0.3rem; }
+.pw-deepask .pw-goalrow button, .pw-explore .pw-deepask .pw-goalrow button { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 6px; padding: 0.35rem 0.9rem; font-weight: 650; cursor: pointer; }
+.pw-deeppace { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.8rem; }
+.pw-deeppace button { flex: 1 1 14rem; text-align: left; border: 1px solid var(--rule); background: var(--paper); border-radius: 8px; padding: 0.45rem 0.65rem; cursor: pointer; display: flex; flex-direction: column; gap: 0.1rem; }
+.pw-deeppace button b { font-weight: 750; }
+.pw-deeppace button .t { font-size: 0.8rem; }
+.pw-deeppace button:hover { border-color: var(--ink); }
+.pw-deeppace button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: color-mix(in srgb, var(--gold) 14%, var(--paper)); }
+.pw-deeptable { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; }
+.pw-deeptable table { border-collapse: collapse; width: 100%; min-width: max-content; font-size: 0.88rem; }
+.pw-deeptable th { text-align: left; font-weight: 700; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); background: var(--soft); white-space: nowrap; }
+.pw-deeptable td { padding: 0.3rem 0.6rem; border-right: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); white-space: nowrap; vertical-align: top; }
+.pw-deeptable td:last-child, .pw-deeptable th:last-child { border-right: 0; }
+.pw-dc b { font-weight: 500; font-stretch: 87.5%; }
+.pw-dc.dest b { font-weight: 800; }
+.pw-deeptable .pw-dc.dest { background: color-mix(in srgb, var(--gold) 20%, var(--paper)); }
+.pw-dc.prog, .pw-dc.moved { color: var(--muted); }
+.pw-deeptag, .pw-deepflag { display: inline-block; margin-left: 0.3rem; padding: 0 0.32rem; border-radius: 999px; font-size: 0.7rem; font-weight: 650; vertical-align: 1px; white-space: nowrap; }
+.pw-deeptag { background: color-mix(in srgb, var(--ink) 10%, var(--paper)); }
+.pw-deepflag.last { background: color-mix(in srgb, var(--bad) 16%, var(--paper)); }
+.pw-deepflag.maybe { border: 1px dashed currentColor; }
+.pw-deepflag.avg { background: color-mix(in srgb, var(--d5) 22%, var(--paper)); }
+.pw-deepflag.up { padding: 0; margin-left: 0.15rem; }
+.pw-deepkey { margin: 0.35rem 0 0; font-size: 0.8rem; }
+.pw-deepkey .pw-dc { padding: 0 0.2rem; border-radius: 4px; }
+.pw-deepkey .pw-dc.dest { background: color-mix(in srgb, var(--gold) 20%, var(--paper)); }
+.pw-deeplist { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+.pw-deeplist li { margin: 0.2rem 0; }
+.pw-deeplist a { color: inherit; }
+.pw-deepacts { display: flex; gap: 0.5rem; }
+.pw-deepbox .pw-dchips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.pw-chip.deepdest { font-weight: 800; }
+@media (max-width: 640px) {
+  .pw-deepbody { max-height: calc(92vh - 12rem); padding: 0.6rem 0.8rem; }
+  .pw-deeppace button { flex-basis: 100%; }
+}

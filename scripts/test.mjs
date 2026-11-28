@@ -2758,6 +2758,179 @@ test('pathways: who a course is for (majors answer a kind of program, minors onl
   assert.deepEqual([...PE.namedOutright(coMinor, S, who(stat))], [], 'nothing closed to a Statistics student');
 });
 
+test('pathways: when a course runs (every other year, new, stopped) and what the build keeps of it', () => {
+  // The window: Fall 2022 to Winter 2027 (14 terms), as the build makes it.
+  const window = [];
+  for (let t = '1229'; window.length < 14; t = PE.nextTerm(t)) window.push(t);
+  assert.equal(window.at(-1), '1271');
+  const bits = (...terms) => PW.ranBits(new Set(terms), window);
+  // Every year in each season it runs: nothing to keep.
+  assert.equal(bits('1229', '1239', '1249', '1259', '1269'), null);
+  assert.equal(PW.ranBits(new Set(), window), null);
+  const C = {
+    ODD: ['Odd Falls', 0.5, 0, 0, 0, [2, 0, 0]],
+    NEW: ['New', 0.5, 0, 0, 0, [0, 1, 0]],
+    STOP: ['Stopped', 0.5, 0, 0, 0, [2, 0, 0]],
+    GAP: ['Every Fall, one missing from the record', 0.5, 0, 0, 0, [4, 0, 0]],
+    TWO: ['Ran the last two Winters', 0.5, 0, 0, 0, [0, 2, 0]],
+    SOME: ['Now and then', 0.5, 0, 0, 0, [2, 0, 0]],
+    ALL: ['Every term', 0.5, 0, 0, 0, [5, 5, 4]],
+    NONE: ['Never lately', 0.5, 0, 0, 0, [0, 0, 0]],
+  };
+  const ran = { from: '1229', n: 14, c: { ODD: bits('1239', '1259'), NEW: bits('1271'), STOP: bits('1229', '1239'), GAP: bits('1229', '1239', '1259', '1269'), TWO: bits('1261', '1271'), SOME: bits('1229', '1259') } };
+  const v = (code, term) => PE.expected(code, term, C, ran).v;
+  // AMATH 343: odd Falls.
+  assert.equal(v('ODD', '1279'), 'yes');
+  assert.equal(v('ODD', '1289'), 'no');
+  assert.match(PE.expected('ODD', '1289', C, ran).why, /every other Fall \(2023, 2025\)/);
+  assert.equal(v('ODD', '1281'), 'no', 'not in Winter at all');
+  // AMATH 446: first ran Winter 2027.
+  assert.equal(v('NEW', '1281'), 'maybe');
+  assert.match(PE.expected('NEW', '1281', C, ran).why, /new: first ran Winter 2027/);
+  assert.equal(v('NEW', '1271'), 'yes', 'in the published schedule');
+  assert.equal(v('STOP', '1279'), 'no');
+  assert.match(PE.expected('STOP', '1279', C, ran).why, /since Fall 2023/);
+  assert.equal(v('GAP', '1279'), 'yes', 'a gap in the record isn’t a pattern');
+  assert.equal(v('TWO', '1281'), 'yes');
+  assert.equal(v('SOME', '1279'), 'maybe');
+  assert.equal(v('ALL', '1275'), 'yes');
+  assert.equal(v('NONE', '1279'), 'no');
+  assert.equal(v('ALL', '1275'), PE.expected('ALL', '1275', C, null).v, 'no record: by season');
+  assert.equal(PE.expected('ODD', '1279', C, null).v, 'yes');
+  // pathwaysData writes the window and the bits.
+  const course = (title) => ({ title, units: 0.5, prereq: null, coreq: null, antireq: null });
+  const catalog = { label: '2026–27', courses: new Map([['AMATH343', course('Discrete Models')], ['CS135', course('Designing Functional Programs')]]) };
+  const schedules = new Map([['AMATH343', { terms: { 1239: [{}], 1259: [{}] } }], ['CS135', { terms: Object.fromEntries(window.slice(0, 13).map((t) => [t, [{}]])) }]]);
+  const d = PW.pathwaysData({ programs: { list: [] }, combos: new Map(), catalog, schedules, published: { 1271: new Set(['CS135']) }, curTerm: '1269' });
+  assert.deepEqual(d.ran, { from: '1229', n: 14, c: { AMATH343: bits('1239', '1259') } });
+  assert.deepEqual(d.courses.AMATH343[5], [2, 0, 0]);
+  // A term the record has little of (Fall 2024 here: three courses where Falls have a dozen) isn't a pattern:
+  // a course that ran the Falls round it ran then too, unless what it shows is every other year.
+  const falls = (...t) => ({ terms: Object.fromEntries(t.map((x) => [x, [{}]])) });
+  const gappy = new Map([...schedules, ...Array.from({ length: 10 }, (_, k) => [`EVERY${k}`, k < 2 ? falls('1229', '1239', '1249', '1259', '1269') : falls('1229', '1239', '1259', '1269')]), ['ODDF', falls('1239', '1259')], ['EVENF', falls('1229', '1269')], ['NEWF', falls('1259', '1269')]]);
+  const cat2 = { ...catalog, courses: new Map([...catalog.courses, ...[...gappy.keys()].filter((c) => !catalog.courses.has(c)).map((c) => [c, course(c)])]) };
+  const d2 = PW.pathwaysData({ programs: { list: [] }, combos: new Map(), catalog: cat2, schedules: gappy, published: { 1271: new Set(['CS135']) }, curTerm: '1269' });
+  assert.deepEqual(d2.ran.c, { AMATH343: bits('1239', '1259'), ODDF: bits('1239', '1259'), EVENF: bits('1229', '1249', '1269'), NEWF: bits('1259', '1269') });
+});
+
+test('pathways: laying a route out in terms (deadlines, seasons, room)', () => {
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const row = (title, pre = 0, seasons = [4, 4, 4], co = 0) => [title, 0.5, pre, co, 0, seasons];
+  const C = {
+    A: row('Calculus 1'),
+    B: row('Calculus 2', [one('A')]),
+    M: row('Methods', [one('B')]),
+    W: row('Winter only, needs Methods', [one('M')], [0, 4, 0]),
+    F1: row('Fall only 1', 0, [4, 0, 0]),
+    F2: row('Fall only 2', 0, [4, 0, 0]),
+    F3: row('Fall only 3', 0, [4, 0, 0]),
+    L: row('Lecture', 0, [4, 4, 4], [one('LL')]),
+    LL: row('Lab', 0, [4, 4, 4], [one('L')]),
+    NEW: row('New', 0, [0, 1, 0]),
+  };
+  // Winter 2027 to Winter 2028, three seats a term.
+  const rows = ['1271', '1275', '1279', '1281'].map((term) => ({ kind: 'study', term, codes: [] }));
+  const at = (s) => Object.fromEntries(s.placed.map((p) => [p.code, rows[p.row].term]));
+  // M has to be in Fall 2027 for W to make Winter 2028, so it beats the Fall-only courses to a seat there (and
+  // the least of them waits for a later Fall, which isn't in these terms).
+  const s = PE.schedule(rows, ['A', 'B', 'M', 'W', 'F1', 'F2', 'F3'], { courses: C, per: 3, max: 3, weight: new Map([['W', 0.9], ['F1', 0.8], ['F2', 0.7], ['F3', 0.1]]) });
+  assert.deepEqual(at(s), { A: '1271', B: '1275', M: '1279', W: '1281', F1: '1279', F2: '1279' });
+  assert.deepEqual(s.left, ['F3']);
+  assert.ok(s.placed.find((p) => p.code === 'F1').last, 'the only Fall in these terms');
+  // A lab goes with its lecture; room counts what's there.
+  const s2 = PE.schedule([{ kind: 'study', term: '1271', codes: ['X1', 'X2', 'X3', 'X4'] }, { kind: 'study', term: '1275', codes: [] }], ['L', 'LL'], { courses: C, per: 5, max: 5 });
+  assert.deepEqual(at(s2), { L: '1275', LL: '1275' }, 'one seat in Winter: not enough for the pair');
+  // A course that can't fit these terms is late, and doesn't take a seat from one that can.
+  const short = rows.slice(0, 2);
+  const s3 = PE.schedule(short, ['A', 'B', 'M', 'W'], { courses: C, per: 3, max: 3 });
+  assert.deepEqual(s3.late.sort(), ['M', 'W']);
+  // A new course goes in only where it might run, and says so.
+  const ran = { from: '1229', n: 14, c: { NEW: 1 << 13 } };
+  const s4 = PE.schedule([{ kind: 'study', term: '1281', codes: [] }], ['NEW'], { courses: C, ran });
+  assert.deepEqual(s4.placed, [{ code: 'NEW', row: 0, last: false, maybe: true }]);
+  // Terms before `from`, work terms and off terms take nothing.
+  const s5 = PE.schedule([{ kind: 'study', term: '1269', codes: [] }, { kind: 'coop', term: '1271', codes: [] }, { kind: 'study', term: '1275', codes: [] }], ['A'], { courses: C, from: 1 });
+  assert.deepEqual(s5.placed.map((p) => p.row), [2]);
+});
+
+test('pathways: a route that fits the terms, and the field a goal names', () => {
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const row = (title, pre = 0, seasons = [4, 4, 4]) => [title, 0.5, pre, 0, 0, seasons];
+  const C = {
+    A101: row('Physics 1'),
+    A201: row('Physics 2', [one('A101')]),
+    A301: row('Stars', [one('A201')]),
+    A401: row('Cosmology', [one('A301')]),
+    B301: row('Galaxies'),
+    B302: row('Telescopes'),
+  };
+  const plans = [{ code: 'H-History', faculty: 'Faculty of Arts', name: 'History (Bachelor of Arts - Honours)', type: 'Major' }];
+  const fit = new Map([['A301', 0.8], ['A401', 0.95], ['B301', 0.5], ['B302', 0.4]]);
+  const rows = (n) => ['1271', '1275', '1279', '1281', '1285'].slice(0, n).map((term) => ({ kind: 'study', term, codes: [] }));
+  // Four terms: the whole chain. Two: Cosmology can't make it, so it waits, and its chain isn't filler.
+  const all = PE.deepPlan({ courses: C, plans, fit, rows: rows(4), per: 2, max: 2 });
+  assert.ok(all.order.includes('A401') && all.later.length === 0);
+  const two = PE.deepPlan({ courses: C, plans, fit, rows: rows(2), per: 2, max: 2 });
+  assert.deepEqual(two.later, ['A401', 'A301']);
+  assert.ok(!two.order.includes('A101') && !two.order.includes('A201'), `no stepping stones to nothing (${two.order})`);
+  assert.deepEqual(two.summits.map((x) => x.code).sort(), ['B301', 'B302']);
+  for (const p of two.placed) assert.ok(two.order.includes(p.code));
+  // Averages: the build names them, and so does the engine.
+  assert.deepEqual(PE.gatesOf([{ t: 'Earned a minimum cumulative overall average of 60' }]), [{ av: 60, of: 'cumulative', text: 'Earned a minimum cumulative overall average of 60' }]);
+  assert.equal(PE.gatesOf([{ t: 'Earned a minimum Psychology major average of 75.0%' }])[0].of, 'psychology');
+  assert.deepEqual([PW.hints('Earned a minimum major average of 73%').av, PW.hints('Earned a minimum major average of 73%').of], [73, 'major']);
+  assert.equal(PW.hints('Earned a minimum grade of 60% in CS136').av, undefined);
+  // The field a goal names.
+  const P = (c, n, t) => ({ c, n, t, req: [] });
+  const programs = [P('Astrophysics Minor', 'Astrophysics Minor', 'Minor'), P('H-Physics & Astronomy', 'Physics and Astronomy (Bachelor of Science - Honours)', 'Major'), P('H-Chemistry', 'Chemistry (Bachelor of Science - Honours)', 'Major'), P('Chemistry Minor', 'Chemistry Minor', 'Minor'), P('H-Pure Mathematics', 'Pure Mathematics (Bachelor of Mathematics - Honours)', 'Major'), P('CS-Artificial Intelligence Specialization', 'Artificial Intelligence Specialization (Computer Science)', 'Specialization')];
+  const top = (t) => PE.fieldPlans(t, programs).map((x) => x.p.c);
+  assert.deepEqual(top('astrophysics'), ['Astrophysics Minor']);
+  assert.deepEqual(top('Organic Chemistry'), ['Chemistry Minor', 'H-Chemistry']);
+  assert.deepEqual(top('pure math'), ['H-Pure Mathematics']);
+  assert.deepEqual(top('machine learning'), ['CS-Artificial Intelligence Specialization']);
+  assert.equal(top('physics & astronomy')[0], 'H-Physics & Astronomy', 'the field named whole first');
+  assert.deepEqual(top('xy'), []);
+  assert.equal(PE.fieldName(programs[1]), 'Physics and Astronomy');
+  const minor = { req: [{ h: 'Required', r: [{ r: 'all', c: ['A101', 'A201'] }, { r: 'n', n: 1, c: ['A301', 'OLD999'] }], l: [{ h: 'More', r: [{ r: 'all', c: ['B301'] }], l: [] }] }] };
+  assert.deepEqual([...PE.fieldAnchors([minor], C)].sort(), ['A201', 'A301', 'B301'], 'second year up, in the calendar');
+});
+
+test('pathways: a pause that moves the program up, seats filled only where asked, and routes kept with the plan', () => {
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const row = (title, pre = 0, seasons = [4, 4, 4], anti = 0) => [title, 0.5, pre, 0, anti, seasons];
+  const plans = [{ code: 'H-History', faculty: 'Faculty of Arts', name: 'History (Bachelor of Arts - Honours)', type: 'Major' }];
+  // Two terms put in (rows 1 and 2) with the route in them; the program's courses after them move up where they can.
+  const C = { X101: row('Intro'), P201: row('Two', [one('X101')]), P202: row('Fall only', 0, [4, 0, 0]), P301: row('Three', [one('P201')]), P302: row('Four', [one('P301')]), R301: row('Route 1'), R302: row('Route 2') };
+  const rows = [
+    { kind: 'study', term: '1269', codes: ['X101'] },
+    { kind: 'study', term: '1271', codes: ['R301'] },
+    { kind: 'study', term: '1275', codes: ['R302'] },
+    { kind: 'study', term: '1279', codes: ['P201', 'P202', 'P301'] },
+    { kind: 'study', term: '1281', codes: ['P302'] },
+  ];
+  const pull = (courses, more = {}) => PE.pullForward(rows, { into: [1, 2], room: new Map([[1, 2], [2, 1]]), courses, plans, ...more });
+  // P201 has what it needs; P202 runs only in Fall; P301 waits for P201, so it goes a term later; P302 then has no seat.
+  assert.deepEqual(pull(C), [{ code: 'P201', from: 3, to: 1 }, { code: 'P301', from: 3, to: 2 }]);
+  assert.deepEqual(pull(C, { skip: new Set(['P201']) }), [], 'a course kept where it is holds back what builds on it');
+  assert.deepEqual(pull({ ...C, P201: row('Two', [one('X101')], [4, 4, 4], ['R301']) }), [], 'not beside or after an antirequisite');
+  // The fill-in pass: off, everywhere, or only before a row (terms added only for room stay as light as they can).
+  const D = { A101: row('Physics 1'), A201: row('Physics 2', [one('A101')]), A301: row('Stars', [one('A201')]), A401: row('Cosmology', [one('A301')]), B301: row('Galaxies'), B302: row('Telescopes') };
+  const fit = new Map([['A301', 0.8], ['A401', 0.95], ['B301', 0.5], ['B302', 0.4]]);
+  const terms = ['1271', '1275', '1279', '1281'].map((term) => ({ kind: 'study', term, codes: [] }));
+  const plan = (o) => PE.deepPlan({ courses: D, plans, fit, rows: terms, per: 2, max: 2, most: 1, ...o });
+  const tops = (o) => plan(o).summits.map((x) => x.code).sort();
+  assert.deepEqual(tops({ pack: false }), ['A301', 'A401']);
+  assert.deepEqual(tops({}), ['A301', 'A401', 'B301', 'B302']);
+  const early = plan({ packTo: 1 });
+  assert.deepEqual(early.summits.map((x) => x.code).sort(), ['A301', 'A401', 'B301']);
+  assert.equal(early.placed.find((p) => p.code === 'B301').row, 0);
+  // Routes saved with the plan (and in a shared link): plain words, real codes, the newest four.
+  const clean = (deep) => PE.cleanState({ v: 1, rows: [], deep }, { slots: 7, types: [] }).deep;
+  assert.deepEqual(clean([{ q: 'astro<b>', d: ['PHYS375', 'x"y', 'PHYS375'], c: ['PHYS375', 'MATH137', 5, 'x', 'PHYS375'] }, { q: '', c: ['MATH137'] }, { q: 'none', c: [] }, 5, null]), [{ q: 'astrob', d: ['PHYS375'], c: ['PHYS375', 'MATH137'] }]);
+  assert.deepEqual(clean(['a', 'b', 'c', 'd', 'e'].map((q) => ({ q, c: ['MATH137'] }))).map((x) => x.q), ['b', 'c', 'd', 'e']);
+  assert.equal(clean('x'), undefined);
+});
+
 test('pathways: a choice the calendar writes one course a line is one choice', () => {
   // STAT 331: "1 of: STAT 241; STAT 231 (60%); SYDE 212 (70%)", beside MATH 235 or 245.
   const tree = [{ g: 'all', i: [{ r: 'n', n: 1, c: ['MATH235', 'MATH245'] }, { g: 'n', n: 1, i: [{ r: 'all', c: ['STAT241'] }, { r: 'all', c: ['STAT231'], mg: 60 }, { r: 'all', c: ['SYDE212'], mg: 70 }] }] }];
@@ -2775,6 +2948,110 @@ test('pathways: a choice the calendar writes one course a line is one choice', (
   const plan = { s: 'x', n: 'X', t: 'Minor', f: 'Faculty of Mathematics', req: [{ h: 'Required', r: [{ r: 'all', c: ['STAT331'] }], l: [] }] };
   const add = PE.optimize([plan], new Map(), { courses: C }).map((x) => x.code);
   assert.equal(add.filter((c) => ['STAT241', 'STAT231', 'SYDE212'].includes(c)).length, 1, `one of the three (${add})`);
+});
+
+test('pathways: going deep in a field (destinations, what they take first, walls and keys)', () => {
+  const P = (code, faculty, name, type = 'Major') => ({ code, faculty, name, type });
+  const arts = [P('H-History', 'Faculty of Arts', 'History (Bachelor of Arts - Honours)')];
+  const sci = [P('H-Physics', 'Faculty of Science', 'Physics (Bachelor of Science - Honours)')];
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const all = (...c) => ({ r: 'all', c });
+  const en = (t) => ({ t: `Enrolled in ${t}`, en: t });
+  const row = (title, pre = 0, anti = 0, more = []) => [title, 0.5, pre, 0, anti, [4, 4, 0], ...more];
+  const C = {
+    A100: row('Stars for Everyone'),
+    A101: row('Physics 1'),
+    A201: row('Physics 2', [all('A101')]),
+    A301: row('Stellar Structure', [all('A201')]),
+    A401: row('Cosmology', [{ g: 'all', i: [all('A301'), one('B200', 'B210')] }]),
+    B200: row('Mathematical Methods', [{ g: 'all', i: [en('an Honours Science program')] }]),
+    B210: row('Mathematical Methods (Non-Specialist Level)'),
+    F150: row('Astronomy in Film'),
+    F350: row('Topics in Something Else'),
+    G300: row('Galaxies', [{ g: 'all', i: [en('an Honours Science program')] }]),
+    G250: row('Observing', [{ g: 'all', i: [en('an Honours Science program')] }]),
+    H300: row('Instruments', [all('G250')]),
+    K300: row('Planets', 0, ['T100']),
+    T100: row('Earth Science'),
+    M300: row('Radiation', [{ g: 'n', n: 1, i: [{ r: 'all', c: ['P201'], mg: 70 }, { r: 'all', c: ['P202'], mg: 60 }] }]),
+    P201: row('Waves A'),
+    P202: row('Waves B'),
+    X301: row('Relativity A', 0, ['X302']),
+    X302: row('Relativity B', 0, ['X301']),
+    L300: ['Lab Methods', 0.5, 0, [{ r: 'all', c: ['L300L'], cc: 1 }], 0, [4, 4, 0]],
+    L300L: ['Lab Methods Laboratory', 0.25, 0, [{ r: 'all', c: ['L300'], cc: 1 }], 0, [4, 4, 0]],
+    R499: row('Research Project', [all('A101')]),
+    Q300: row('Old Course', 0, 0, [[], 1]),
+    N300: ['Never Runs', 0.5, 0, 0, 0, [0, 0, 0]],
+    HS300: row('Spectra', [{ t: 'Must have completed: 4U Physics' }]),
+  };
+  const fit = new Map([['A301', 0.9], ['A401', 0.95], ['F150', 0.99], ['F350', 0.2], ['G300', 0.9], ['H300', 0.8], ['K300', 0.7], ['M300', 0.6], ['X301', 0.5], ['X302', 0.45], ['L300', 0.5], ['R499', 0.9], ['Q300', 0.9], ['N300', 0.9], ['A100', 0.9], ['HS300', 0.4]]);
+  const have = new Map([['T100', { units: 0.5, row: 0 }]]);
+  const r = PE.route({ courses: C, plans: arts, have, fit });
+  const tops = r.summits.map((s) => s.code);
+  // The deepest that fits first; what it needs comes with it, the side door for the gated one (B210 for B200).
+  assert.equal(tops[0], 'A401');
+  assert.deepEqual(r.summits[0].adds, ['A101', 'A201', 'A301', 'B210', 'A401']);
+  assert.ok(tops.includes('A301'), 'a destination that came in under another is one too');
+  assert.deepEqual([...r.spine.find((x) => x.code === 'A201').for].sort(), ['A301', 'A401']);
+  // No filler: a first-year elective that fits the words, a poor fit, a project, a retired or dormant course.
+  for (const c of ['F150', 'A100', 'F350', 'R499', 'Q300', 'N300']) assert.ok(!r.order.includes(c), `${c} isn’t in it`);
+  // Everything in it is a destination or needed by one, and prerequisites come first.
+  for (const x of r.spine) assert.ok(x.for.length, `${x.code} is needed by something`);
+  assert.ok(r.order.indexOf('A101') < r.order.indexOf('A201') && r.order.indexOf('A301') < r.order.indexOf('A401'));
+  // The lower grade asked is the one counted on.
+  assert.ok(r.order.includes('P202') && !r.order.includes('P201'));
+  assert.deepEqual(r.assume, [{ code: 'P202', mg: 60, for: 'M300' }]);
+  // One of a pair that rule each other out; a lab with its lecture.
+  assert.ok(r.order.includes('X301') && !r.order.includes('X302'));
+  assert.ok(r.order.indexOf('L300L') === r.order.indexOf('L300') + 1);
+  // A rule the grid can't confirm is taken as met, and said.
+  assert.deepEqual(r.check, [{ code: 'HS300', text: 'Must have completed: 4U Physics' }]);
+  // Walls, with what stops each: another program's course, the same one further down, a course already taken.
+  const wall = (code) => r.walls.find((w) => w.code === code);
+  assert.deepEqual([wall('G300').kind, wall('G300').text, wall('G300').blocks], ['other', 'an Honours Science program', ['G300']]);
+  assert.deepEqual(wall('G250').blocks, ['H300']);
+  assert.deepEqual([wall('K300').kind, wall('K300').text], ['anti', 'T100']);
+  assert.deepEqual([wall('X302').kind, wall('X302').text], ['anti', 'X301']);
+  // Keys: what one override would open, the most worth first.
+  assert.deepEqual(r.keys, [{ code: 'G300', opens: ['G300'] }, { code: 'G250', opens: ['H300'] }]);
+  assert.ok(PE.route({ courses: C, plans: arts, have, fit, open: new Set(['G250']) }).order.includes('H300'), 'tried as an override');
+  // A Physics student takes the regular one, and nothing is closed.
+  const p = PE.route({ courses: C, plans: sci, have: new Map(), fit, faculty: { B: 'sci' } });
+  assert.ok(p.order.includes('B200') && !p.order.includes('B210') && p.order.includes('G300') && p.order.includes('H300'));
+  assert.deepEqual(p.walls.map((w) => w.code), ['X302']);
+  // A budget: the most worth for each course it costs.
+  const small = PE.route({ courses: C, plans: arts, have, fit, budget: 3 });
+  assert.ok(small.order.length <= 3 && small.summits.length >= 2 && !small.order.includes('A401'), `cheap destinations within 3 (${small.order})`);
+  // The field's own plan names its destinations, whatever the words score; and a taken-out course stays out.
+  const named = PE.route({ courses: C, plans: arts, have, fit: new Map(), anchors: new Set(['A201', 'A301']) });
+  assert.deepEqual(named.order, ['A101', 'A201', 'A301']);
+  assert.ok(!PE.route({ courses: C, plans: arts, have, fit, exclude: new Set(['A401']) }).order.includes('A401'));
+  // The same question, the same answer.
+  assert.deepEqual(PE.route({ courses: C, plans: arts, have, fit }), r);
+});
+
+test('pathways: a course under three subjects is one destination, and a wall at the edge of the goal isn’t one', () => {
+  const arts = [{ code: 'H-History', faculty: 'Faculty of Arts', name: 'History (Bachelor of Arts - Honours)', type: 'Major' }];
+  const row = (title, pre = 0, more = []) => [title, 0.5, pre, 0, 0, [4, 4, 4], ...more];
+  const music = Array.from({ length: 12 }, (_, k) => `MUSIC3${10 + k}`);
+  const C = {
+    MUSIC363: row('The Church’s Song', 0, [['CMW363', 'RCS357']]),
+    CMW363: row('The Church’s Song', 0, [['MUSIC363', 'RCS357']]),
+    RCS357: row('The Church’s Song', 0, [['MUSIC363', 'CMW363']]),
+    MTE300: row('Seminar', [{ g: 'all', i: [{ t: 'Enrolled in H-Mechatronics Engineering', en: 'H-Mechatronics Engineering' }] }]),
+    ...Object.fromEntries(music.map((c, k) => [c, row(`Music ${k}`)])),
+  };
+  // The search scores the Church Music listing higher, but the field (its minor names MUSIC courses) says MUSIC.
+  const fit = new Map([['MUSIC363', 0.7], ['CMW363', 0.85], ['RCS357', 0.65], ['MTE300', 0.63], ...music.map((c) => [c, 0.8])]);
+  const r = PE.route({ courses: C, plans: arts, have: new Map(), fit, anchors: new Set(['MUSIC310']), most: 20 });
+  const tops = r.summits.map((x) => x.code);
+  assert.ok(tops.includes('MUSIC363') && !tops.includes('CMW363') && !tops.includes('RCS357'), tops.join(' '));
+  assert.equal(tops.length, 13);
+  // A mechatronics seminar the words happen to match is closed to a History student: not worth saying.
+  assert.ok(!r.walls.some((w) => w.code === 'MTE300'));
+  const few = PE.route({ courses: C, plans: arts, have: new Map(), fit: new Map([['MTE300', 0.9]]), most: 20 });
+  assert.deepEqual(few.walls.map((w) => w.code), ['MTE300'], 'when it is what the goal is about, it is');
 });
 
 test('pathways: a level named without "or above" is that level and none higher', () => {
@@ -3782,6 +4059,12 @@ test('pathways: the optimal plan picks courses that count twice, with what they 
 
 test('pathways: a goal for the optimal plan', async () => {
   const { goalQuery } = await import('../site/pathways/goals.js');
+  const { goalTopics } = await import('../site/pathways/goals.js');
+  assert.deepEqual(goalTopics('optimization, numerical computation and machine learning'), ['optimization', 'numerical computation', 'machine learning']);
+  assert.deepEqual(goalTopics('music theory and composition'), ['music theory', 'composition'], 'music’s theory, not theory and proofs');
+  assert.deepEqual(goalTopics('theory and proofs').slice(0, 2), ['theory', 'proofs']);
+  assert.equal(goalTopics('SWE')[0], 'software engineering');
+  assert.deepEqual(goalTopics(''), []);
   // A career stands for its topics; a topic or a textbook's contents is searched as it is; roles drop out.
   const swe = goalQuery('non-math student still swe');
   assert.deepEqual(swe.names, ['software engineering']);

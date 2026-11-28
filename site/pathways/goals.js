@@ -83,3 +83,25 @@ export function goalQuery(text) {
   const query = [...topics, own].filter(Boolean).join(', ');
   return { query: query || raw, names };
 }
+
+/**
+ * A goal's separate topics, each to be searched on its own: "optimization, numerical computation and machine
+ * learning" → three; "SWE" → software engineering's list. A course that fits one topic well shouldn't lose to one
+ * that fits all of them a little (each topic's best course is a match, wherever the others' scores sit). Long text
+ * (a textbook's contents) stays one topic.
+ */
+const STYLE = new Set(['theory', 'applied', 'research']);
+export function goalTopics(text) {
+  const raw = String(text ?? '').trim();
+  if (!raw || raw.split(/\s+/).length > 12) return raw ? [raw] : [];
+  const out = [];
+  const add = (t) => t && !out.includes(t) && out.push(t);
+  for (const part of raw.split(/\s*(?:[,;/+&\n]|\band\b|\bplus\b)\s*/i)) {
+    const g = goalQuery(part);
+    // "music theory" is music's theory, not "theory and proofs": a style word beside a subject stays with it.
+    const own = part.toLowerCase().replace(/[^a-z0-9+#'’\s-]/g, ' ').replace(ROLE, ' ').replace(/\s+/g, ' ').trim();
+    if (g.names.length && g.names.every((n) => STYLE.has(n)) && own.split(' ').length > 1) add(own);
+    else for (const t of g.query.split(/\s*,\s*/)) add(t);
+  }
+  return out.slice(0, 8);
+}
