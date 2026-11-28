@@ -531,3 +531,6 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
   .pw-head h1 { font-size: 20pt; }
   a { color: inherit; text-decoration: none; }
 }
+/* A choice that's for another program's students: still there (an override can open it), struck through. */
+.pw-opt.shut:not([aria-pressed="true"]) { border-style: dashed; }
+.pw-opt.shut b { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 1.5px; }

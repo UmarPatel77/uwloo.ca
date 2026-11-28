@@ -31,6 +31,33 @@ function useSet(list) {
   cant = new Map(P.map((p) => [p.s, new Set(p.cant ?? [])]));
 }
 useSet(data.programs);
+// Plans as the engine reads "Enrolled in …" against them. A kind of program ("an Honours Mathematics program") is
+// answered by majors alone, so each carries its type; codes: every plan in the current calendar (whose course
+// requisites these are), by code and by name ("Social Development Studies and Social Work Double Degree").
+const PLAN_CODES = [...new Set(data.programs.flatMap((p) => [p.c, String(p.n ?? '').replace(/\s*\([^()]*\)\s*$/, '')]).filter(Boolean))];
+/**
+ * Why a course isn't one these plans' students can take, whatever else is planned ('' when it is, or there's no
+ * telling): it's for other programs ("Enrolled in an Honours Mathematics program"), or closed to theirs ("Not open
+ * to students enrolled in Faculty of Mathematics programs").
+ */
+function shutNote(code, plans = A?.planCtx) {
+  const c = C[code];
+  if (!c || !plans?.length) return '';
+  const shut = E.closedTo(code, C, plans);
+  if (shut.length) return `Not open to students enrolled in ${shut.join('; nor in ')}`;
+  return E.barred(code, C, plans) ? `Only for students enrolled in ${E.barredFor(c[2], plans).join(', or in ')}` : '';
+}
+// own: the courses the plans name outright, and choices whose every option is closed to them, which are their
+// students' to take whatever a course's "Enrolled in" lists (engine.js: the calendar's program and course pages
+// disagree now and then).
+function planCtxOf(plans) {
+  const ctx = Object.assign(
+    plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n, type: p.t })),
+    { codes: PLAN_CODES },
+  );
+  ctx.own = new Set(plans.flatMap((p) => [...E.namedOutright(E.forPlans(p, plans), C, ctx)]));
+  return ctx;
+}
 /**
  * Why one plan can't go with another (either way round), or '': the calendar's table and rules (cant: "Accounting
  * and Financial Management, Bachelor of" can't be combined with "Any stand-alone major"), then what keeps two majors
@@ -387,16 +414,17 @@ function analyze() {
       }
     }
   });
+  const plans = state.plans.map((s) => bySlug.get(s)).filter(Boolean);
+  const absent = state.plans.filter((s) => !bySlug.has(s));
+  const planCtx = planCtxOf(plans);
+  // Antirequisites the calendar gives to one faculty's students alone come and go with the plans.
   const sig = pairs.map((x) => x.join('=')).sort().join('|');
-  if (sig !== CEsig) {
+  if (E.antiFor(C, planCtx) || sig !== CEsig) {
     CE = E.aliasCourses(C, pairs);
     equiv = E.equivOf(CE);
     CEsig = sig;
   }
-  const plans = state.plans.map((s) => bySlug.get(s)).filter(Boolean);
-  const absent = state.plans.filter((s) => !bySlug.has(s));
   NORMAL = Math.min(SLOTS, Math.max(5, ...plans.filter((p) => p.t === 'Major').map((p) => p.ld ?? 5)));
-  const planCtx = plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n }));
   const ticked = new Set(state.ticked);
   // A course counts toward two academic plans at most (Counting of Courses): engine.js's evaluateAll. Each plan
   // is read as it applies next to the others (BMath's List A isn't for Math/CPA).
@@ -431,17 +459,21 @@ function analyze() {
       else if (!c) issues.push([taken || o?.a ? 'check' : 'bad', taken ? 'Not in the current calendar: check how it counts' : o?.a ? 'Not in the current calendar (a transfer credit, or another university’s course)' : 'Not in the current calendar', 'gone']);
       else {
         if (c[7]) issues.push([taken ? 'check' : 'bad', taken ? 'No longer in the calendar: check how it counts' : 'No longer in the calendar', 'gone']);
-        const ctx = { level: lvAt[i], plans: planCtx, equiv, grades: gradesBefore, same };
+        const ctx = E.ownCtx(code, { level: lvAt[i], plans: planCtx, equiv, grades: gradesBefore, same });
         const pre = taken || !c[2] ? true : E.holds(c[2], before, ctx);
         if (pre === false) {
           const w = E.why(c[2], before, ctx);
           const low = w.low?.map((x) => `${x.need}% in ${fmt(x.code)} (you have ${x.got})`) ?? [];
           const lowSet = new Set(w.low?.map((x) => x.code));
           const short = { ...w, groups: (w.groups ?? []).filter((gr) => !gr.every((x) => lowSet.has(x))), codes: w.codes.filter((x) => !lowSet.has(x)) };
-          const parts = [short.codes.length ? `${needsText(short)} in an earlier term` : '', low.length ? `at least ${low.join(', ')}` : '', w.level ? `level ${w.level} or higher (this is ${lvAt[i]})` : '', w.exact?.length ? `level ${w.exact.join(' or ')} (this is ${lvAt[i]})` : '', w.plans.length ? `enrolled in ${w.plans.join(' or ')}` : ''].filter(Boolean);
+          const parts = [short.codes.length ? `${needsText(short)} in an earlier term` : '', low.length ? `at least ${low.join(', ')}` : '', w.level ? `level ${w.level} or higher (this is ${lvAt[i]})` : '', w.exact?.length ? `level ${w.exact.join(' or ')} (this is ${lvAt[i]})` : '', w.plans.length ? `to be enrolled in ${w.plans.join(', or in ')}` : ''].filter(Boolean);
           issues.push(['bad', `Prerequisites: needs ${parts.join('; ') || 'more than is planned before it'}`, 'pre']);
           miss = short.codes;
-        } else if (pre === null) issues.push(['check', 'Check the prerequisites: part of them is something the grid can’t confirm (a plan, a high-school course, permission)', 'pre']);
+        } else if (pre === null) {
+          // Your own program requires it, and its prerequisites name other programs: the calendar's two pages disagree.
+          const others = ctx.own ? E.barredFor(c[2], planCtx) : [];
+          issues.push(['check', others.length ? `Check the prerequisites: they ask for enrolment in ${others.join(', or in ')}, but your plan requires ${fmt(code)}, so it should be open to you` : 'Check the prerequisites: part of them is something the grid can’t confirm (a plan, a high-school course, permission)', 'pre']);
+        }
         if (!taken && c[3] && E.holds(c[3], new Set([...before, ...same]), ctx) === false) issues.push(['bad', `Corequisite: needs ${E.missing(c[3], new Set([...before, ...same]), ctx).map(fmt).join(', ') || 'more than is planned'} in the same term or earlier`, 'pre']);
         const sn = c[5];
         const total = sn[0] + sn[1] + sn[2];
@@ -462,6 +494,9 @@ function analyze() {
           const names = (l) => l.map(fmt).join(', ');
           if (after.length) issues.push(['bad', `Antirequisite: ${fmt(code)} can’t be taken once you have ${names(after)}`, 'anti']);
           if (withIt.length) issues.push(['bad', `Antirequisite: ${fmt(code)} can’t be taken in the same term as ${names(withIt)}`, 'anti']);
+          // "Not open to students enrolled in Faculty of Mathematics programs": the plans picked are among them.
+          const shut = taken ? [] : E.closedTo(code, C, planCtx);
+          if (shut.length) issues.push(['bad', `Antirequisite: not open to students enrolled in ${shut.join('; nor in ')}`, 'anti']);
           if (check.length) issues.push(['check', `${names(check)} ${check.length === 1 ? 'lists' : 'list'} ${fmt(code)} as an antirequisite, but ${fmt(code)} doesn’t list ${check.length === 1 ? 'it' : 'them'} back: the calendar allows this order. The courses overlap, so check that both count`, 'overlap']);
         }
         if (key !== null && count.get(code) > 1) issues.push(['warn', 'Planned more than once', 'dup']);
@@ -1156,7 +1191,7 @@ function readyFor(r) {
       });
     });
     if (justAdded && before.has(justAdded)) fresh.add(justAdded);
-    A.ready.set(r, E.readyNow({ courses: CE, planned: A.planned, before, season: E.seasonOf(termOf(r)), year: Number(A.lvAt[r]?.[0]) || 1, level: A.lvAt[r], plans: A.planCtx, equiv, grades, need: neededNow(), leads: leadsTo, fresh, limit: 24, row: r }));
+    A.ready.set(r, E.readyNow({ courses: CE, planned: A.planned, before, season: E.seasonOf(termOf(r)), year: Number(A.lvAt[r]?.[0]) || 1, level: A.lvAt[r], plans: A.planCtx, equiv, grades, faculty: SF, need: neededNow(), leads: leadsTo, fresh, limit: 24, row: r }));
   }
   return A.ready.get(r);
 }
@@ -1338,7 +1373,8 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
     const miss = E.missing(dropNot(c[2]), new Set(A.planned.keys()), { equiv });
     // The courses in the grid that stop this one (it lists them), wherever it would go after them.
     const clash = [...A.planned.keys()].filter((x) => E.antiLists(code, x, C));
-    status = `${miss.length ? `<p class="pw-dkind pw-dneed"><span class="pw-lead">Needs first</span><span class="pw-dchips">${miss.slice(0, 8).map((k) => chip(k, 'no')).join('')}</span></p>` : pre ? '<p class="t pw-ok">Your grid has what it needs first.</p>' : ''}${clash.length ? `<p class="pw-no">Your grid has ${clash.map(fmt).join(', ')}: ${esc(fmt(code))} lists ${clash.length === 1 ? 'it as an antirequisite' : 'them as antirequisites'}, so it can’t be taken after or alongside.</p>` : ''}`;
+    const shut = shutNote(code);
+    status = `${shut ? `<p class="pw-no">${esc(shut)}: not your plans’ students, short of an override.</p>` : ''}${miss.length ? `<p class="pw-dkind pw-dneed"><span class="pw-lead">Needs first</span><span class="pw-dchips">${miss.slice(0, 8).map((k) => chip(k, 'no')).join('')}</span></p>` : pre ? '<p class="t pw-ok">Your grid has what it needs first.</p>' : ''}${clash.length ? `<p class="pw-no">Your grid has ${clash.map(fmt).join(', ')}: ${esc(fmt(code))} lists ${clash.length === 1 ? 'it as an antirequisite' : 'them as antirequisites'}, so it can’t be taken after or alongside.</p>` : ''}`;
   } else status = `<p class="t">Not in the ${esc(data.cat)} Undergraduate Calendar${calYear !== data.year ? ' or the one your plans follow' : ''}; its page may say why.</p>`;
   const gradeBox = at
     ? `<div class="pw-dmeta"><label class="pw-grade">Grade <input id="pw-grade" value="${esc(g ?? '')}" placeholder="e.g. 85 or CR" spellcheck="false" autocomplete="off" inputmode="text" size="7" aria-describedby="pw-gnote"></label><span class="t" id="pw-gnote">${g == null ? 'Once you have it. Kept in this browser only, never in shared links.' : failed(g) ? 'Doesn’t count toward requirements.' : notYet(g) ? 'Counts once the final grade is in.' : 'Counts toward your averages.'}</span></div>`
@@ -1819,7 +1855,8 @@ const ranLately = (c) => Boolean(C[c]?.[5]?.some((n) => n > 0));
 function planPanel(p, key) {
   const planned = A.planned;
   const have = new Set(planned.keys());
-  const plansCtx = A.plans.map((q) => ({ code: q.c, faculty: q.f, name: q.n }));
+  // A plan being looked at counts as one of yours for who its courses are open to.
+  const plansCtx = state.plans.includes(p.s) ? A.planCtx : planCtxOf([...A.plans, p]);
   const mine = state.plans.includes(p.s);
   const { name, kind } = E.planParts(p);
   const { college } = E.facultyOf(p);
@@ -1837,10 +1874,13 @@ function planPanel(p, key) {
   const course = (c) => {
     const x = C[c] ?? [];
     let need = '';
-    if (x[2]?.length && E.holds(x[2], have, { plans: plansCtx, equiv }) === false) {
-      const w = E.why(x[2], have, { plans: plansCtx, equiv });
+    const cx = E.ownCtx(c, { plans: plansCtx, equiv });
+    if (x[2]?.length && E.holds(x[2], have, cx) === false) {
+      const w = E.why(x[2], have, cx);
       if (w.codes.length) need = ` <span class="pw-pdneed">needs ${esc(needsText(w))}</span>`;
     }
+    const shut = shutNote(c, plansCtx);
+    if (shut) need += ` <span class="pw-pdneed">${esc(shut.replace(/^./, (ch) => ch.toLowerCase()))}</span>`;
     return `<li><button type="button" class="pw-pdadd" data-exadd="${esc(c)}" title="Put ${esc(fmt(c))} in your grid: in its year, after its prerequisites, in a term it runs" aria-label="Put ${esc(fmt(c))} in your grid">+</button><span class="pw-pdc"><a href="/${esc(c.toLowerCase())}/">${esc(fmt(c))}</a> ${esc(x[0] ?? '')}</span> ${runsHtml(c)}${need}</li>`;
   };
   // In the grid already: the courses it names that are planned.
@@ -2100,7 +2140,7 @@ function place(code) {
   const study = state.rows.map((r, i) => (r.k === 's' ? i : -1)).filter((i) => i >= 0);
   const now = study.find((i) => Number(termOf(i)) >= Number(data.term)) ?? study[0] ?? 0;
   const rows = state.rows.map((r, i) => ({ kind: KIND[r.k], season: E.seasonOf(termOf(i)), codes: r.c }));
-  const plans = A.plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n }));
+  const plans = A.planCtx;
   const at = E.arrange(rows, [{ code }], { courses: CE, load: NORMAL, max: SLOTS, from: now, equiv, plans }).placed[0]?.row;
   if (at != null) {
     const j = Array.from({ length: slotsOf(state.rows[at]) }, (_, k) => k).find((k) => !state.rows[at].c[k]);
@@ -3015,7 +3055,8 @@ function fillPlan() {
   };
   const everyPlan = [...A.plans, ...(extra ? [extra] : [])];
   const asPicked = A.plans.map((x) => E.forPlans(x, everyPlan));
-  const planCtx = A.plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n }));
+  // A plan being tried out counts as one of yours for who a course is open to.
+  const planCtx = extra ? planCtxOf(everyPlan) : A.planCtx;
   // "Optimal plan": every plan's required courses, then the courses that count toward the most of them (engine.js's
   // optimize), before any choice is asked; what's left is asked as usual or goes in as placeholders.
   const auto = [];
@@ -3121,7 +3162,7 @@ function fillPlan() {
   let more = fill.grow ? 0 : fill.more;
   let { rows, res } = place(more);
   while (fill.grow && res.left.length && more < GROW_MAX) ({ rows, res } = place(++more));
-  return { plans, must: [...must.values()], picks, words, want, res, rows, lv: E.levels(rows), auto, more };
+  return { plans, planCtx, must: [...must.values()], picks, words, want, res, rows, lv: E.levels(rows), auto, more };
 }
 
 function renderFill(focus = null) {
@@ -3141,8 +3182,9 @@ function renderFill(focus = null) {
       .map((o, i) => {
         // A choice in words ("Complete 1 additional course from List 1") shows its words when space is short.
         const label = o.codes ? o.codes.map(fmt).join(' + ') : many ? o.text.replace(/^Complete\s+/i, '').replace(/\.$/, '') : `${o.count > 1 ? `${o.count} × ` : ''}${fmt(o.ph)}`;
-        const sub = o.codes ? o.codes.map((c) => C[c]?.[0] ?? (c in C ? '' : 'not in the current calendar')).filter(Boolean).join(' + ') : o.text;
-        return `<button type="button" class="pw-opt${o.ph ? ' ph' : ''}" data-pick="${esc(item.key)}" data-opt="${i}" aria-pressed="${sel.has(i)}"${many ? ` title="${esc(sub)}"` : ''}><b>${esc(label)}</b>${many ? '' : `<span>${esc(sub)}</span>`}</button>`;
+        const shut = (o.codes ?? []).map((c) => shutNote(c, F.planCtx)).find(Boolean) ?? '';
+        const sub = [o.codes ? o.codes.map((c) => C[c]?.[0] ?? (c in C ? '' : 'not in the current calendar')).filter(Boolean).join(' + ') : o.text, shut].filter(Boolean).join('. ');
+        return `<button type="button" class="pw-opt${o.ph ? ' ph' : ''}${shut ? ' shut' : ''}" data-pick="${esc(item.key)}" data-opt="${i}" aria-pressed="${sel.has(i)}"${many ? ` title="${esc(sub)}"` : ''}><b>${esc(label)}</b>${many ? '' : `<span>${esc(sub)}</span>`}</button>`;
       })
       .join('');
     const done = sel.size >= item.n;
@@ -3150,7 +3192,7 @@ function renderFill(focus = null) {
   };
   const wordsCard = (item) => {
     const sel = fill.choice.get(item.key) ?? new Set();
-    const cands = item.cands.filter((c) => !mustSet.has(c));
+    const cands = item.cands.filter((c) => !mustSet.has(c) && !shutNote(c, F.planCtx));
     const count = item.count - (item.filled ?? 0);
     const left = count - [...sel].length;
     const skipped = fill.skip.has(item.key);
@@ -3402,8 +3444,10 @@ function findList() {
   const [k, key] = find.req === 'all' ? [] : find.req.split('|');
   const codes = find.req === 'all' ? [...needed.keys()] : poolsNow()[Number(k)]?.find((pl) => pl.key === key)?.codes ?? [];
   const have = new Set(A.planned.keys());
-  const plans = A.plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n }));
+  const plans = A.planCtx;
   const words = find.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shutMemo = new Map();
+  const shut = (c) => (shutMemo.has(c) ? shutMemo : shutMemo.set(c, shutNote(c, plans) ? 1 : 0)).get(c);
   const plansOf = (c) => new Set((needed.get(c) ?? []).map((x) => x.k)).size;
   return codes
     .filter((c) => {
@@ -3414,10 +3458,11 @@ function findList() {
       if (find.season && !x[5]?.['FWS'.indexOf(find.season)]) return false;
       if (words.length && !words.every((w) => `${c} ${fmt(c)} ${x[0]}`.toLowerCase().includes(w))) return false;
       if (find.multi && plansOf(c) < 2) return false;
-      if (find.prereq && x[2]?.length && E.holds(x[2], have, { plans, equiv }) === false) return false;
+      if (find.prereq && ((x[2]?.length && E.holds(x[2], have, E.ownCtx(c, { plans, equiv })) === false) || shut(c))) return false;
       return true;
     })
-    .sort((a, b) => plansOf(b) - plansOf(a) || (needed.get(b)?.length ?? 0) - (needed.get(a)?.length ?? 0) || a.localeCompare(b, 'en', { numeric: true }));
+    // Courses for other programs' students go last: they count, but only with an override.
+    .sort((a, b) => shut(a) - shut(b) || plansOf(b) - plansOf(a) || (needed.get(b)?.length ?? 0) - (needed.get(a)?.length ?? 0) || a.localeCompare(b, 'en', { numeric: true }));
 }
 
 /** A requirement in a few words: "1 of MATH 237, MATH 247", "Required: MATH 235", or its own words. */
@@ -3438,22 +3483,25 @@ function renderFind() {
   sel.value = find.req;
   const list = findList();
   const have = new Set(A.planned.keys());
-  const plans = A.plans.map((p) => ({ code: p.c, faculty: p.f, name: p.n }));
+  const plans = A.planCtx;
   const row = (c) => {
     const x = C[c];
     const runs = ['F', 'W', 'S'].map((s, i) => `<abbr class="${x[5]?.[i] ? 'on' : ''}" title="${esc(`${SEASONS[s]}: ${x[5]?.[i] ? `ran in ${x[5][i]} of the last 4 years` : 'not lately'}`)}">${s}</abbr>`).join('');
     let pre = '';
     if (x[2]?.length) {
-      const ok = E.holds(x[2], have, { plans, equiv });
+      const cx = E.ownCtx(c, { plans, equiv });
+      const ok = E.holds(x[2], have, cx);
       if (ok === false) {
-        const w = E.why(x[2], have, { plans, equiv });
-        pre = `<span class="no">Needs ${esc([w.codes.length ? needsText(w) : '', w.plans.length ? `enrolled in ${w.plans.join(' or ')}` : ''].filter(Boolean).join('; ') || 'more than is planned')}</span>`;
+        const w = E.why(x[2], have, cx);
+        pre = `<span class="no">Needs ${esc([w.codes.length ? needsText(w) : '', w.plans.length ? `to be enrolled in ${w.plans.join(', or in ')}` : ''].filter(Boolean).join('; ') || 'more than is planned')}</span>`;
       } else pre = ok ? '<span class="ok">Prerequisites in your plan</span>' : '<span>Check its prerequisites</span>';
       const lv = levelIn(x[2]);
       if (lv) pre += ` <span class="t">· from level ${esc(lv)}</span>`;
     }
     // Stopped by a course in the grid, or overlapping one; the next course of a sequence is neither.
     const anti = [...have].filter((o) => E.antiLists(c, o, C) || (E.antiLists(o, c, C) && !E.buildsOn(c, o, C)));
+    const shut = E.closedTo(c, C, plans);
+    if (shut.length) pre += ` <span class="no">Not open to students enrolled in ${esc(shut.join('; nor in '))}</span>`;
     const counts = (needed.get(c) ?? []).map((n) => `<span><i class="pw-dot d${n.k % 8}"></i>${esc(A.plans[n.k].n.replace(/\s*\(.*$/, ''))}: ${esc(short(poolLabel(n), 56))}${esc(placeOf(n))}</span>`).join('');
     return `<li class="pw-fr"><button type="button" class="pw-add" data-fadd="${esc(c)}" aria-label="Add ${esc(fmt(c))} to your grid">Add</button><div><p class="pw-ft"><a href="/${c.toLowerCase()}/" target="_blank" rel="noopener"><b>${esc(fmt(c))}</b></a> ${esc(x[0])} <span class="t">${units(x[1])}</span></p><p class="pw-fmeta"><span class="pw-ss">${runs}</span>${pre ? ` ${pre}` : ''}${anti.length ? ` <span class="no">Antirequisite with ${anti.map(fmt).join(', ')}</span>` : ''}</p><p class="pw-fcounts">${counts}</p></div></li>`;
   };

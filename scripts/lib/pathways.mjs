@@ -12,7 +12,10 @@
 //                       add courses (the older courses their plans name) and each plan's src (its archived page).
 //   prereq, coreq: compact requisite trees (engine.js describes the shape); antireq: the codes its list names
 //     (they stop it once done or in the same term; it runs one way). A ninth entry holds the ones under
-//     "Not completed any of the following", which stop it only once done (antireqCodes).
+//     "Not completed any of the following", which stop it only once done (antireqCodes). A tenth holds who the
+//     course is closed to ("Not open to students enrolled in …": ["Faculty of Mathematics programs"]); an eleventh,
+//     antirequisites that are one group's alone ([[who, codes]]: ACTSC 221's "only for students in the Faculty of
+//     Mathematics"). Those codes are in the list too, so they hold until the plans say otherwise.
 //   seasons: [Fall, Winter, Spring] terms with sections in the last 4 academic years, plus any published term
 import { FACULTY } from './opendata.mjs';
 import { shell } from './render.mjs';
@@ -61,10 +64,13 @@ export function hints(text) {
   if ((m = /\blevel (\d[AB]) or (?:higher|above)\b/i.exec(t) ?? /\bat least level (\d[AB])\b/i.exec(t))) h.lv = m[1].toUpperCase();
   // "Students must be in level 1A": that level and no other (201 first-year and cohort courses).
   else if ((m = /^Students must be in level (\d[AB])\.?$/i.exec(t))) h.lx = m[1].toUpperCase();
-  if ((m = /^(?:Students must be )?Enrolled in (.+?)\.?$/i.exec(t))) h.en = m[1];
+  // "Enrolled in H-Planning", and "Enrolled in: Make-up Psychology" (PSYCH 391, 492, 493)
+  if ((m = /^(?:Students must be )?Enrolled in:? (.+?)\.?$/i.exec(t))) h.en = m[1];
   // "Corequisite is for H-Kinesiology students only", "…for students enrolled in Chemical Engineering only:": the
   // rules beside it apply to those students alone (compact puts it on their group).
-  if ((m = /^(?:Co|Pre)requisites? (?:is|are) (?:only )?for (?:students (?:enrolled )?in )?(.+?)(?: students)? only:?$/i.exec(t))) {
+  // "The following prerequisites are applicable to students enrolled in a Faculty of Mathematics program"
+  // (COMMST 225, 227, 228) says the same of the rules after it.
+  if ((m = /^(?:Co|Pre)requisites? (?:is|are) (?:only )?for (?:students (?:enrolled )?in )?(.+?)(?: students)? only:?$/i.exec(t) ?? /^The following (?:co|pre)requisites? (?:is|are) (?:only )?(?:applicable to|for) students (?:enrolled )?in (.+?)[.:]?$/i.exec(t))) {
     h.only = m[1];
     h.info = 1;
     return h;
@@ -220,37 +226,63 @@ export function subjectPlans(programs) {
 /**
  * The courses an antirequisite tree names, and how each stops the course: "Not completed nor concurrently enrolled
  * in any of the following" (done, or in the same term) or "Not completed any of the following" (done only).
- * → {all: every code, done: the ones named only under a completed-only rule}. A lead the calendar words some other
- * way counts as the stricter kind.
+ * → {all: every code, done: the ones named only under a completed-only rule, closed, only}. A lead the calendar
+ * words some other way counts as the stricter kind.
+ *
+ * Antirequisites also say who a course isn't for, in words (95 courses in 2026–27, 44 wordings):
+ *   closed: what follows "Not open to students enrolled in" (BIOL 461: "Faculty of Mathematics programs"; ACTSC 221:
+ *     "H-Actuarial Science, or JH-Actuarial Science"). Not the ones about ability ("Not open to students with
+ *     native, near-native, or similar advanced ability", "… fluent writers of English"), which no plan answers.
+ *   only: [[who, codes]] for a list under "The following antirequisites are only for students in the Faculty of
+ *     Mathematics." (ACTSC 221, of CIVE 392): the codes that are nowhere else in the tree.
  */
+const NOT_OPEN = /^Not open to students (?:(?:who are )?enrolled )?in (.+?)\.?$/i;
+const ANTI_ONLY = /^(?:The following )?antirequisites? (?:is|are) (?:only )?(?:applicable to|for) (?:students (?:enrolled )?in )?(.+?)(?: students)?(?: only)?[.:]?$/i;
 export function antireqCodes(tree) {
   const strict = new Set();
   const lax = new Set();
-  const walk = (nodes) => {
+  const closed = new Set();
+  const forAll = new Set();
+  const forSome = new Map();
+  const walk = (nodes, who) => {
+    // A sentence beside a list says whose it is; so do the lists inside it.
+    const here = (nodes ?? []).map((n) => (n.type === 'text' ? ANTI_ONLY.exec(norm(n.text))?.[1] : null)).find(Boolean) ?? who;
     for (const n of nodes ?? []) {
-      if (n.type === 'group') walk(n.items);
+      if (n.type === 'group') walk(n.items, here);
       else if (n.type === 'rule') {
         // "…nor concurrently enrolled in", "…nor currently enrolled in", "…or currently enrolled in" all take in the
         // same term; only a lead with no enrolment in it is completed-only.
         const onlyDone = /\bnot completed\b/i.test(n.lead ?? '') && !/enrol/i.test(n.lead ?? '');
-        for (const x of n.courses ?? []) if (x.code) (onlyDone ? lax : strict).add(x.code);
+        for (const x of n.courses ?? []) {
+          if (!x.code) continue;
+          (onlyDone ? lax : strict).add(x.code);
+          if (here) forSome.set(here, [...(forSome.get(here) ?? []), x.code]);
+          else forAll.add(x.code);
+        }
+      } else if (n.type === 'text') {
+        const m = NOT_OPEN.exec(norm(n.text));
+        if (m) closed.add(m[1]);
       }
     }
   };
-  walk(tree);
-  return { all: [...new Set([...strict, ...lax])], done: [...lax].filter((x) => !strict.has(x)) };
+  walk(tree, null);
+  const only = [...forSome].map(([who, codes]) => [who, [...new Set(codes)].filter((x) => !forAll.has(x))]).filter(([, codes]) => codes.length);
+  return { all: [...new Set([...strict, ...lax])], done: [...lax].filter((x) => !strict.has(x)), closed: [...closed], only };
 }
 
 /**
  * How the calendar's antirequisites run, for the build log: {listings, mutual, oneWay, gone, courses}. oneWay: the
  * other course is in the calendar and doesn't list it back (FR 152 lists FR 192A); gone: it isn't in the calendar;
- * courses: how many courses are in a one-way pair. The grid reads each listing one way (engine.js).
+ * courses: how many courses are in a one-way pair. The grid reads each listing one way (engine.js). closed: courses
+ * "not open to students enrolled in" some programs ([9]); only: courses with antirequisites for one group alone ([10]).
  */
 export function antireqStats(courses) {
-  const out = { listings: 0, mutual: 0, oneWay: 0, gone: 0, courses: 0 };
+  const out = { listings: 0, mutual: 0, oneWay: 0, gone: 0, courses: 0, closed: 0, only: 0 };
   const inPair = new Set();
   for (const [a, c] of Object.entries(courses)) {
     if (c[7]) continue;
+    if (c[9]?.length) out.closed++;
+    if (c[10]?.length) out.only++;
     for (const b of c[4] || []) {
       out.listings++;
       const other = courses[b];
@@ -279,7 +311,8 @@ export function compact(nodes) {
           if (!x.r && !x.g && (x.u || x.nc) && !x.info && !x.subj && !x.rg && !x.pl && !x.fa && i[j + 1]?.r === 'any') x.pl = 1;
         });
         // "Corequisite is for H-Kinesiology students only" beside a rule: the group is theirs alone.
-        const only = i.find((x) => x.only)?.only;
+        // (Its own sentence, not one inside a group within it: COMMST 228's is on the second of two choices.)
+        const only = i.find((x) => x.only && !x.g)?.only;
         return { g: k === 'n' ? 'n' : 'all', ...(k === 'n' ? { n: num } : {}), ...(only ? { only } : {}), i };
       }
       if (n.type === 'rule') {
@@ -489,11 +522,13 @@ export function pathwaysData({ programs, combos, catalog, schedules, published =
     for (const term of seen) seasons[SEASONS[term.slice(-1)]]++;
     const pre = compact(c.prereq);
     const co = compact(c.coreq);
-    const { all: anti, done } = antireqCodes(c.antireq);
+    const { all: anti, done, closed, only } = antireqCodes(c.antireq);
     const row = [c.title, c.units ?? 0.5, pre.length ? pre : 0, co.length ? co : 0, anti.length ? anti : 0, seasons];
-    if (c.crossListed?.length || done.length) row.push(c.crossListed ?? []);
-    if (done.length) row.push(0, done);
-    courses[code] = row;
+    // [6] cross-listed, [7] retired, [8] done-only antirequisites, [9] closed to, [10] one group's antirequisites:
+    // as far as the last one that has something.
+    const more = [c.crossListed ?? [], 0, done.length ? done : 0, closed.length ? closed : 0, only.length ? only : 0];
+    while (more.length && (more.at(-1) === 0 || more.at(-1).length === 0)) more.pop();
+    courses[code] = [...row, ...more];
   }
   // Courses programs name that aren't in this calendar: a title, so the grid can say what they were.
   const walk = (nodes) => {

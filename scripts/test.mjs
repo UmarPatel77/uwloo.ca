@@ -2490,11 +2490,291 @@ test('pathways: corequisites, exact levels and rules for one program’s student
 
   // "Enrolled in a program offered by Faculty of Engineering": by the plan's faculty.
   assert.equal(PE.enrolled('a program offered by Faculty of Engineering', [che]), true);
-  assert.equal(PE.enrolled('a program offered by Faculty of Engineering', [cs]), null);
+  assert.equal(PE.enrolled('a program offered by Faculty of Engineering', [cs]), false, 'a Mathematics major isn’t in one');
+  assert.equal(PE.enrolled('a program offered by Faculty of Engineering', []), null, 'no plans: no telling');
 
   // A "Not completed…" rule inside prerequisites isn't something the course builds on.
   const C = { B200: ['', 0.5, [{ r: 'not', c: ['A100'] }, { r: 'all', c: ['Z100'] }], 0, 0, [1, 1, 1]], A100: ['', 0.5, 0, 0, 0, [1, 1, 1]], Z100: ['', 0.5, 0, 0, 0, [1, 1, 1]] };
   assert.ok(PE.buildsOn('B200', 'Z100', C) && !PE.buildsOn('B200', 'A100', C));
+});
+
+test('pathways: who a course is for (majors answer a kind of program, minors only a list that names them)', () => {
+  // Plans as the calendar has them: code, faculty, full name, type.
+  const P = (code, faculty, name, type = 'Major') => ({ code, faculty, name, type });
+  const afm = P('H-Accounting & Financial Management', 'Faculty of Arts', 'Accounting and Financial Management (Bachelor of Accounting and Financial Management - Honours)');
+  const mathMinor = P('Mathematics Minor', 'Faculty of Mathematics', 'Mathematics Minor', 'Minor');
+  const actscMinor = P('Actuarial Science Minor', 'Faculty of Mathematics', 'Actuarial Science Minor', 'Minor');
+  const cs = P('H-Computer Science (BCS)', 'Faculty of Mathematics', 'Computer Science (Bachelor of Computer Science - Honours)');
+  const stat = P('H-Statistics', 'Faculty of Mathematics', 'Statistics (Bachelor of Mathematics - Honours)');
+  const math3 = P('3G-Mathematics', 'Faculty of Mathematics', 'Mathematics (Bachelor of Mathematics, Three-Year General)');
+  const jhActsc = P('JH-Actuarial Science', 'Faculty of Mathematics', 'Actuarial Science (Joint Honours)');
+  const bio = P('H-Biology', 'Faculty of Science', 'Biology (Bachelor of Science - Honours)');
+  const ce = P('H-Computer Engineering', 'Faculty of Engineering', 'Computer Engineering (Bachelor of Applied Science - Honours)');
+  const se = P('H-Software Engineering', 'Faculties of Engineering and Mathematics', 'Software Engineering (Bachelor of Software Engineering - Honours)');
+  const cfm = P('H-Computing & Financial Management', 'Faculties of Arts and Mathematics', 'Computing and Financial Management (Bachelor of Computing and Financial Management - Honours)');
+  const meBA = P('H-Mathematical Economics (BA)', 'Faculties of Arts and Mathematics', 'Mathematical Economics (Bachelor of Arts - Honours)');
+  const meBMath = P('H-Mathematical Economics (BMath)', 'Faculties of Arts and Mathematics', 'Mathematical Economics (Bachelor of Mathematics - Honours)');
+  const sfm = P('H-Sustainability & Financial Management', 'Faculties of Arts and Environment', 'Sustainability and Financial Management (Bachelor of Sustainability and Financial Management - Honours)');
+  const kin = P('H-Kinesiology', 'Faculty of Health', 'Kinesiology (Bachelor of Science - Honours)');
+  const healthSci = P('H-Health Sciences', 'Faculty of Health', 'Health Sciences (Bachelor of Science - Honours)');
+  const artsBus = P('Arts & Business', 'Faculty of Arts', 'Arts and Business');
+  const econ = P('H-Economics', 'Faculty of Arts', 'Economics (Bachelor of Arts - Honours)');
+  const pharm = P('Pharmacy', 'Faculty of Science', 'Pharmacy (Doctor of Pharmacy)');
+  const sw = P('H-Social Work', 'Renison University College', 'Social Work (Bachelor of Social Work - Honours)');
+  const sdsBsw = P('H-BA (SDS) & H-BSW Double Degree', 'Faculty of Arts with Renison University College', 'Social Development Studies and Social Work Double Degree (Bachelor of Arts - Honours and Bachelor of Social Work - Honours)');
+  const psychRI = P('PSYCH-Research Intensive Specialization', 'Faculty of Arts', 'Research Intensive Specialization (Psychology)', 'Specialization');
+  const psych = P('H-Psychology (BA)', 'Faculty of Arts', 'Psychology (Bachelor of Arts - Honours)');
+  const every = [afm, mathMinor, actscMinor, cs, stat, math3, jhActsc, bio, ce, se, cfm, meBA, meBMath, sfm, kin, healthSci, artsBus, econ, pharm, sw, sdsBsw, psychRI, psych];
+  // Every plan in the calendar, by code and by name: how a list is read as plans and nothing else.
+  const codes = [...every.flatMap((p) => [p.code, p.name.replace(/\s*\([^()]*\)\s*$/, '')]), 'H-Actuarial Science', 'H-Mathematical Physics (BSc)', 'H-Mathematical Physics (BMath)', 'H-Electrical Engineering', 'H-Recreation, Leadership & Health', 'JH-Mathematics', 'H-Science', 'H-Chemical Engineering', 'H-Applied Mathematics with Scientific Computing & Scientific Machine Learning', 'H-Applied Mathematics', 'H-Knowledge Integration', 'Knowledge Integration Minor', 'H-Psychology (BSc)'];
+  const who = (...plans) => Object.assign(plans, { codes });
+  const is = (text, plans, want, note) => assert.equal(PE.enrolled(text, who(...plans)), want, `${text} · ${plans.map((p) => p.code).join(' + ')}${note ? ` · ${note}` : ''}`);
+  const Y = true;
+  const N = false;
+  const Q = null;
+
+  // The report: STAT 231 asks for "an Honours Mathematics program". A Mathematics Minor isn't one.
+  const HM = 'an Honours Mathematics program';
+  is(HM, [afm, mathMinor], N, 'the minor doesn’t make an Accounting student a Mathematics one');
+  is(HM, [mathMinor], Q, 'no major picked yet: the degree isn’t known');
+  for (const p of [cs, stat, jhActsc, cfm, meBMath]) is(HM, [p], Y);
+  for (const p of [math3, bio, ce, kin, artsBus, pharm, afm]) is(HM, [p], N);
+  is(HM, [math3], N, 'a General degree isn’t Honours');
+  is(HM, [se], Q, 'shared with Engineering, whose degree it is: MATH 135 lists it beside Honours Mathematics');
+  is(HM, [meBA], Q, 'shared with Arts, and a BA');
+  is(HM, [sw], Q, 'a college with no faculty named');
+  is('Honours Mathematics', [cs], Y, 'the kind of program, not a plan called H-Mathematics');
+  is('an Honours Mathematics program or Mathematics/BASE', [afm, mathMinor], N);
+  is('an Honours Mathematics program or Mathematics/BASE', [stat], Y);
+  // A list that names the minor is answered by the minor.
+  is('H-Actuarial Science, JH-Actuarial Science, or Actuarial Science Minor', [afm, actscMinor], Y);
+  is('H-Actuarial Science, JH-Actuarial Science, or Actuarial Science Minor', [afm, mathMinor], N);
+  is('H-Knowledge Integration, or Knowledge Integration Minor', [bio], N);
+  is('PSYCH-Research Intensive Specialization, or H-Psychology (BSc)', [psych, psychRI], Y);
+  is('PSYCH-Research Intensive Specialization, or H-Psychology (BSc)', [psych], N);
+
+  // A faculty, by a major in it: the minor's faculty never counts.
+  is('a program offered by Faculty of Engineering', [ce], Y);
+  is('a program offered by the Faculty of Engineering', [se], Y, 'its degree is Engineering’s');
+  is('a program offered by Faculty of Engineering', [afm, mathMinor], N);
+  is('a program offered by the Faculties of Arts, Environment, or Health', [afm], Y);
+  is('a program offered by the Faculties of Arts, Environment, or Health', [kin], Y);
+  is('a program offered by the Faculties of Arts, Environment, or Health', [sfm], Y, 'both of its faculties are named');
+  is('a program offered by the Faculties of Arts, Environment, or Health', [cs], N);
+  is('a program offered by the Faculties of Arts, Environment, or Health', [bio, P('Economics Minor', 'Faculty of Arts', 'Economics Minor', 'Minor')], N);
+  is('a program offered by the Faculties of Arts, Environment, or Health', [cfm], Q);
+  is('a program offered by the Faculties of Engineering, Mathematics, or Science', [bio], Y, 'not a list of plans named Mathematics and Science');
+  is('a program offered by the Faculties of Engineering, Mathematics, or Science', [afm], N);
+  is('a program in Faculties of Mathematics or Science', [pharm], Y);
+  is('a Faculty of Science program', [bio], Y);
+  is('a Faculty of Science program', [kin], N, 'a BSc in the Faculty of Health');
+  is('an Honours Faculty of Mathematics or a Faculty of Science program', [math3], N);
+  is('an Honours Faculty of Mathematics or a Faculty of Science program', [pharm], Y);
+  is('a Faculty of Engineering program or an Honours Science program', [bio], Y);
+  is('a Faculty of Engineering program or an Honours Science program', [pharm], N);
+  is('an Honours Science plan', [bio], Y);
+  is('an Engineering program', [ce], Y);
+  is('an Engineering program', [cs], N);
+  // Honours or not.
+  is('an Honours program', [afm], Y);
+  is('an Honours program', [math3], N);
+  is('an Honours program', [pharm], N);
+  is('an Honours program', [artsBus], Q, 'it goes with an Honours major that isn’t picked yet');
+  is('an Honours program', [artsBus, econ], Y);
+  // A degree, from the major's name; a Joint Honours major takes the other major's.
+  is('a BASc program', [ce], Y);
+  is('a BASc program', [se], N);
+  is('Bachelor of Applied Science or Bachelor of Software Engineering', [se], Y);
+  is('a Bachelor of Applied Science program', [cs], N);
+  is('Bachelor of Computer Science or Bachelor of Mathematics programs', [cs], Y);
+  is('Bachelor of Computer Science or Bachelor of Mathematics programs', [math3], Y);
+  is('Bachelor of Computer Science or Bachelor of Mathematics programs', [cfm], N);
+  is('Bachelor of Computer Science or Bachelor of Mathematics programs', [jhActsc], Q);
+  is('Bachelor of Computer Science or Bachelor of Mathematics programs', [jhActsc, stat], Y);
+  is('a BASc program', [jhActsc, stat], N);
+  is('a Bachelor of Science program in the Faculty of Science', [bio], Y);
+  is('a Bachelor of Science program in the Faculty of Science', [kin], N);
+  is('an undergraduate degree program or MATH/ELAS', [afm], Y);
+  // What the grid can't see.
+  is('a co-operative program', [cs], Q);
+  is('Math/Business plans', [cs], Q);
+  // Names that aren't plans in this calendar: not yours, unless one of yours may be it under another name.
+  is('Make-up Psychology', [psych], N);
+  is('H-Biotechnology/Chartered Professional Accountancy', [afm], N);
+  is('Health Studies', [healthSci], Q, 'Health Sciences now');
+  is('Health Studies', [kin], N);
+  is('H-Applied Mathematics with Scientific Computing', [P('H-Applied Mathematics', 'Faculty of Mathematics', 'Applied Mathematics (Bachelor of Mathematics - Honours)')], Q);
+  is('H-Applied Mathematics with Scientific Computing', [cs], N);
+  // Someone following an older calendar has the plan's old name.
+  const old = P('H-Recreation & Leisure Studies', 'Faculty of Health', 'Recreation and Leisure Studies (Bachelor of Arts - Honours)');
+  is('H-Recreation, Leadership & Health', [old], Q);
+  is('H-Recreation, Leadership & Health', [kin], N);
+  // By name, and "Joint Honours X" for JH-X.
+  is('Social Development Studies and Social Work Double Degree', [sdsBsw], Y);
+  is('Social Development Studies and Social Work Double Degree', [econ], N);
+  is('Chemical Engineering', [ce], N);
+  is('Joint Honours Actuarial Science', [jhActsc], Y);
+  // The whole sentence works too.
+  is('Students enrolled in H-Statistics', [stat], Y);
+
+  // "Not open to students enrolled in …" (antirequisites): the same reading.
+  for (const t of ['Faculty of Mathematics programs', 'programs offered by Faculty of Mathematics', 'a Faculty of Mathematics program', 'the Faculty of Mathematics', 'Faculty of Mathematics program']) {
+    is(t, [cs], Y);
+    is(t, [math3], Y, 'General degrees too');
+    is(t, [afm, mathMinor], N, 'open to a minor’s student');
+    is(t, [se], Q);
+  }
+  is('Faculty of Arts or Faculty of Environment programs', [afm], Y);
+  is('Faculty of Arts or Faculty of Environment programs', [sfm], Y);
+  is('Faculty of Arts or Faculty of Environment programs', [stat], N);
+  is('programs offered by the Faculty of Science', [pharm], Y);
+  is('Pharmacy', [pharm], Y);
+  is('Arts & Business', [artsBus, econ], Y);
+  is('3G-Mathematics', [math3], Y);
+  is('3G-Mathematics', [stat], N);
+
+  // The build keeps who a course is closed to, and whose an antirequisite list is.
+  const rule = (lead, ...list) => ({ type: 'rule', lead, courses: list.map((code) => ({ code })) });
+  const text = (t) => ({ type: 'text', text: t });
+  const group = (...items) => ({ type: 'group', lead: 'Complete all of the following', items });
+  const NOT = 'Not completed nor concurrently enrolled in any of the following:';
+  // ACTSC 221, as the calendar has it.
+  const actsc221 = [group(rule(NOT, 'ACTSC231'), text('Not open to students enrolled in H-Actuarial Science, or JH-Actuarial Science'), group(text('The following antirequisites are only for students in the Faculty of Mathematics.'), rule(NOT, 'CIVE392')))];
+  assert.deepEqual(PW.antireqCodes(actsc221), { all: ['ACTSC231', 'CIVE392'], done: [], closed: ['H-Actuarial Science, or JH-Actuarial Science'], only: [['the Faculty of Mathematics', ['CIVE392']]] });
+  // From the calendar's own markup (as CS 341's "Enrolled in" is written): the sentence with its links.
+  const a = (id, t) => `<a href="#/programs/view/${id}" target="_blank">${t}</a>`;
+  const kuali = '<div><div><div><ul><li><span>Complete all of the following</span><ul>' +
+    '<li data-test="ruleView-A"><div data-test="ruleView-A-result">Not completed nor concurrently enrolled in any of the following: <div><ul style="margin-top:5px;margin-bottom:5px"><li><span><a href="#/courses/view/1" target="_blank">ACTSC231</a> <!-- -->-<!-- --> Introductory Financial Mathematics <span style="margin-left:5px">(0.50)</span></span></li></ul></div></div></li>' +
+    `<li data-test="ruleView-B"><div data-test="ruleView-B-result">Not open to students enrolled in <span>${a('68a4', 'H-Actuarial Science')}, or ${a('69b9', 'JH-Actuarial Science')}</span></div></li>` +
+    '<div><span class="rules_groupHeader_37"></span><li><span>Complete all of the following</span><ul>' +
+    '<li data-test="ruleView-C"><div data-test="ruleView-C-result">The following antirequisites are only for students in the Faculty of Mathematics.</div></li>' +
+    '<li data-test="ruleView-D"><div data-test="ruleView-D-result">Not completed nor concurrently enrolled in any of the following: <div><ul style="margin-top:5px;margin-bottom:5px"><li><span><a href="#/courses/view/2" target="_blank">CIVE392</a> <!-- -->-<!-- --> Economics and Life Cycle Cost Analysis <span style="margin-left:5px">(0.50)</span></span></li></ul></div></div></li>' +
+    '</ul></li></div></ul></li></ul></div></div></div>';
+  const parsed = PW.antireqCodes(kualiToTree(kuali));
+  assert.deepEqual(parsed, { all: ['ACTSC231', 'CIVE392'], done: [], closed: ['H-Actuarial Science, or JH-Actuarial Science'], only: [['the Faculty of Mathematics', ['CIVE392']]] });
+  // Ability isn't a plan: "Not open to students with native, near-native, or similar advanced ability", "… fluent writers of English".
+  assert.deepEqual(PW.antireqCodes([text('Not open to students with native, near-native, or similar advanced ability'), text('Not open to fluent writers of English'), text('Not open to students in a Faculty of Mathematics program'), text('Not open to students enrolled in Faculty of Mathematics programs')]).closed, ['a Faculty of Mathematics program', 'Faculty of Mathematics programs']);
+  const course = (title, antireq, prereq = null) => ({ title, units: 0.5, prereq, coreq: null, antireq });
+  const catalog = { label: '2026–27', courses: new Map([['ACTSC221', course('Introductory Financial Mathematics (Non-Specialist Level)', actsc221)], ['CIVE392', course('Economics', null)], ['ACTSC231', course('Introductory Financial Mathematics', null)], ['CS105', course('Introduction to Computer Programming 1', [text('Not open to students enrolled in programs offered by Faculty of Mathematics')])], ['X100', course('Plain', null)]]) };
+  const d = PW.pathwaysData({ programs: { list: [] }, combos: new Map(), catalog, schedules: new Map(), curTerm: '1269' });
+  assert.deepEqual(d.courses.ACTSC221.slice(4), [['ACTSC231', 'CIVE392'], [0, 0, 0], [], 0, 0, ['H-Actuarial Science, or JH-Actuarial Science'], [['the Faculty of Mathematics', ['CIVE392']]]]);
+  assert.deepEqual(d.courses.CS105.slice(4), [0, [0, 0, 0], [], 0, 0, ['programs offered by Faculty of Mathematics']]);
+  assert.equal(d.courses.X100.length, 6, 'nothing extra on a course with none of it');
+  const C = structuredClone(d.courses);
+  assert.deepEqual(PE.closedTo('CS105', C, who(cs)), ['programs offered by Faculty of Mathematics']);
+  assert.deepEqual(PE.closedTo('CS105', C, who(afm, mathMinor)), [], 'a minor’s student can take it');
+  assert.deepEqual(PE.closedTo('CS105', C, who()), []);
+  assert.deepEqual(PE.closedTo('ACTSC221', C, who(jhActsc, stat)), ['H-Actuarial Science, or JH-Actuarial Science']);
+  // ACTSC 221's CIVE 392 is an antirequisite for Mathematics students alone.
+  assert.equal(PE.antiFor(C, who(ce)), true);
+  assert.deepEqual(C.ACTSC221[4], ['ACTSC231'], 'not for an Engineering student');
+  assert.equal(PE.antiLists('ACTSC221', 'CIVE392', C), false);
+  assert.equal(PE.antiFor(C, who(ce)), false, 'nothing to change the second time');
+  assert.equal(PE.antiFor(C, who(stat)), true);
+  assert.deepEqual(C.ACTSC221[4], ['ACTSC231', 'CIVE392']);
+  PE.antiFor(C, who(ce));
+  PE.antiFor(C, who());
+  assert.deepEqual(C.ACTSC221[4], ['ACTSC231', 'CIVE392'], 'no plans: it stays');
+  PE.antiFor(C, who(se));
+  assert.deepEqual(C.ACTSC221[4], ['ACTSC231', 'CIVE392'], 'no telling: it stays');
+
+  // Requisite wordings that used to be read as notes.
+  const pre = (...nodes) => PW.compact(nodes);
+  // PSYCH 391: "Enrolled in: Make-up Psychology" (with a colon) beside the real list.
+  assert.equal(PW.hints('Enrolled in: Make-up Psychology').en, 'Make-up Psychology');
+  const psych391 = pre({ type: 'group', lead: 'Complete 1 of the following', items: [text('Enrolled in H-Psychology (BSc), or PSYCH-Research Intensive Specialization'), text('Enrolled in: Make-up Psychology')] });
+  assert.equal(PE.holds(psych391, new Set(), { plans: who(psych, psychRI) }), true);
+  assert.equal(PE.holds(psych391, new Set(), { plans: who(psych) }), false, 'used to be "can’t tell" for everyone');
+  // COMMST 225: "The following prerequisites are applicable to students enrolled in a Faculty of Mathematics program".
+  const commst225 = pre(group(text('The following prerequisites are applicable to students enrolled in a Faculty of Mathematics program'), rule('Complete 1 of the following:', 'COMMST100', 'ENGL109')));
+  assert.equal(commst225[0].only, 'a Faculty of Mathematics program');
+  assert.equal(PE.holds(commst225, new Set(), { plans: who(cs) }), false, 'a Mathematics student needs one');
+  assert.equal(PE.holds(commst225, new Set(['ENGL109']), { plans: who(cs) }), true);
+  assert.equal(PE.holds(commst225, new Set(), { plans: who(afm, mathMinor) }), true, 'nobody else does');
+  assert.equal(PE.holds(commst225, new Set(), { plans: who(se) }), null);
+  assert.equal(PE.holds(commst225, new Set(), {}), null);
+  // COMMST 228: COMMST 101, or (for Mathematics students) one of the others. Everyone else needs COMMST 101.
+  const commst228 = pre({ type: 'group', lead: 'Complete 1 of the following', items: [rule('Must have completed the following:', 'COMMST101'), group(text('The following prerequisites are applicable to students enrolled in a Faculty of Mathematics program'), rule('Complete 1 of the following:', 'COMMST100', 'ENGL109'))] });
+  assert.equal(PE.holds(commst228, new Set(['ENGL109']), { plans: who(cs) }), true);
+  assert.equal(PE.holds(commst228, new Set(['ENGL109']), { plans: who(afm) }), false, 'not a way through for an Accounting student');
+  assert.deepEqual(PE.missing(commst228, new Set(['ENGL109']), { plans: who(afm) }), ['COMMST101']);
+  assert.equal(PE.holds(commst228, new Set(['COMMST101']), { plans: who(afm) }), true);
+  assert.equal(PE.holds(commst228, new Set(['ENGL109']), { plans: who(se) }), null);
+
+  // STAT 231, as the calendar has it, and what follows from it.
+  const en = (t) => ({ t: `Enrolled in ${t}`, en: t });
+  const stat231 = [{ g: 'all', i: [{ r: 'n', n: 1, c: ['MATH128', 'MATH138'] }, { r: 'n', n: 1, c: ['STAT220', 'STAT230'] }, { g: 'n', n: 1, i: [en('H-Mathematical Physics (BSc), or H-Mathematical Physics (BMath)'), en(HM)] }] }];
+  const S = {
+    STAT231: ['Statistics', 0.5, stat231, 0, ['STAT221'], [4, 4, 4]],
+    STAT221: ['Statistics (Non-Specialist Level)', 0.5, [{ g: 'all', i: [{ r: 'n', n: 1, c: ['MATH128', 'MATH138'] }, { r: 'n', n: 1, c: ['STAT220', 'STAT230'] }] }], 0, ['STAT231'], [4, 4, 4]],
+    STAT230: ['Probability', 0.5, [{ g: 'all', i: [{ r: 'n', n: 1, c: ['MATH128', 'MATH138'] }, { g: 'n', n: 1, i: [en(HM)] }] }], 0, ['STAT220'], [4, 4, 4]],
+    STAT220: ['Probability (Non-Specialist Level)', 0.5, [{ r: 'n', n: 1, c: ['MATH128', 'MATH138'] }], 0, ['STAT230'], [4, 4, 4]],
+    STAT322: ['Sampling', 0.5, [{ r: 'n', n: 1, c: ['STAT221', 'STAT231'] }], 0, 0, [4, 4, 4]],
+    MATH128: ['Calculus 2 for the Sciences', 0.5, 0, 0, ['MATH138'], [4, 4, 4]],
+    MATH138: ['Calculus 2 for Honours Mathematics', 0.5, 0, 0, ['MATH128'], [4, 4, 4]],
+    CS105: ['Introduction to Computer Programming 1', 0.5, 0, 0, 0, [4, 4, 4], [], 0, 0, ['programs offered by Faculty of Mathematics']],
+    MATH117: ['Calculus 1 for Engineering', 0.5, [{ g: 'all', i: [en('H-Computer Engineering, H-Electrical Engineering, or H-Software Engineering')] }], 0, 0, [4, 4, 4]],
+  };
+  const have = new Set(['MATH128', 'STAT220']);
+  assert.equal(PE.holds(stat231, have, { plans: who(afm, mathMinor) }), false);
+  assert.deepEqual(PE.why(stat231, have, { plans: who(afm, mathMinor) }).plans, ['H-Mathematical Physics (BSc), or H-Mathematical Physics (BMath)', HM]);
+  assert.equal(PE.holds(stat231, have, { plans: who(stat) }), true);
+  assert.equal(PE.holds(stat231, have, { plans: who(mathMinor) }), null);
+  assert.equal(PE.barred('STAT231', S, who(afm, mathMinor)), true, 'whatever else is planned');
+  assert.equal(PE.barred('STAT231', S, who(stat)), false);
+  assert.equal(PE.barred('STAT231', S, who(mathMinor)), false, 'no telling without a major');
+  assert.equal(PE.barred('STAT221', S, who(afm, mathMinor)), false);
+  assert.deepEqual(PE.barredFor(stat231, who(afm, mathMinor)), ['H-Mathematical Physics (BSc), or H-Mathematical Physics (BMath)', HM]);
+  // The auto-fill: a minor that asks for STAT 322 gets there through the courses its student can take.
+  const minor = { s: 'm', n: 'Mathematics Minor', t: 'Minor', f: 'Faculty of Mathematics', c: 'Mathematics Minor', req: [{ h: 'Required Courses', r: [{ r: 'all', c: ['STAT322'] }, { r: 'n', n: 1, c: ['CS105', 'MATH128'] }], l: [] }] };
+  const faculty = { STAT: 'mat', MATH: 'mat', CS: 'mat' };
+  const picks = (plans) => PE.optimize([minor], new Map(), { courses: S, faculty, ctx: { plans } }).map((x) => x.code);
+  const forAfm = picks(who(afm, mathMinor));
+  assert.ok(forAfm.includes('STAT221') && forAfm.includes('STAT220') && !forAfm.includes('STAT231') && !forAfm.includes('STAT230'), `Accounting: the non-specialist pair (${forAfm})`);
+  const forStat = picks(who(stat, mathMinor));
+  assert.ok(forStat.includes('STAT231') && forStat.includes('STAT230') && !forStat.includes('STAT221'), `Statistics: the regular pair (${forStat})`);
+  assert.ok(!forStat.includes('CS105') && forStat.includes('MATH128'), `and not CS 105, which is closed to Mathematics students (${forStat})`);
+  assert.ok(!forAfm.includes('MATH138'), `the calculus for the Sciences over the one for Honours Mathematics: the minor isn’t the degree (${forAfm})`);
+  // The ready list leaves out what the plans can't enrol in.
+  const need = new Map([['STAT231', [{ k: 0, kind: 'choice', label: '' }]], ['STAT221', [{ k: 0, kind: 'choice', label: '' }]], ['CS105', [{ k: 0, kind: 'choice', label: '' }]]]);
+  const ready = (plans) => PE.readyNow({ courses: S, planned: new Map([['MATH128', { units: 0.5, row: 0 }], ['STAT220', { units: 0.5, row: 0 }]]), before: have, season: 'F', year: 2, plans, need, faculty, row: 1 }).map((x) => x.code);
+  assert.deepEqual(ready(who(afm, mathMinor)), ['STAT221', 'CS105']);
+  assert.deepEqual(ready(who(stat)), ['STAT231', 'STAT221'], 'the regular version first for a Mathematics student, and no CS 105');
+
+  // A program's own required course is its students' to take, whatever list the course gives (Biomedical
+  // Engineering requires MATH 117, which names four other programs): "can't tell", not "no".
+  const bme = P('H-Biomedical Engineering', 'Faculty of Engineering', 'Biomedical Engineering (Bachelor of Applied Science - Honours)');
+  const bmeProgram = { req: [{ h: 'Required', r: [{ g: 'all', i: [{ r: 'all', c: ['MATH117'] }, { r: 'n', n: 1, c: ['STAT231', 'STAT221'] }] }], l: [{ h: 'List', r: [{ r: 'all', c: ['CS105'] }], l: [] }] }] };
+  assert.deepEqual([...PE.namedOutright(bmeProgram)], ['MATH117', 'CS105'], 'not the ones it offers as a choice');
+  const mine = Object.assign(who(bme), { own: PE.namedOutright(bmeProgram) });
+  assert.equal(PE.barred('MATH117', S, who(bme)), true);
+  assert.equal(PE.barred('MATH117', S, mine), false);
+  assert.equal(PE.holds(S.MATH117[2], new Set(), PE.ownCtx('MATH117', { plans: mine })), null);
+  assert.equal(PE.holds(S.MATH117[2], new Set(), PE.ownCtx('MATH117', { plans: who(bme) })), false);
+  assert.equal(PE.barred('STAT231', S, mine), true, 'a choice it lists is still for Mathematics students');
+  // …unless every option of the choice is closed to them: then the program means one of them for its students.
+  const coMinor = { req: [{ h: 'Required', r: [{ r: 'n', n: 1, c: ['STAT230', 'STAT231'] }, { r: 'n', n: 1, c: ['STAT231', 'STAT221'] }], l: [] }] };
+  assert.deepEqual([...PE.namedOutright(coMinor, S, who(afm))], ['STAT230', 'STAT231']);
+  assert.deepEqual([...PE.namedOutright(coMinor, S, who(stat))], [], 'nothing closed to a Statistics student');
+});
+
+test('pathways: a choice the calendar writes one course a line is one choice', () => {
+  // STAT 331: "1 of: STAT 241; STAT 231 (60%); SYDE 212 (70%)", beside MATH 235 or 245.
+  const tree = [{ g: 'all', i: [{ r: 'n', n: 1, c: ['MATH235', 'MATH245'] }, { g: 'n', n: 1, i: [{ r: 'all', c: ['STAT241'] }, { r: 'all', c: ['STAT231'], mg: 60 }, { r: 'all', c: ['SYDE212'], mg: 70 }] }] }];
+  const w = PE.why(tree, new Set(), {});
+  assert.deepEqual(w.groups, [['MATH235', 'MATH245'], ['STAT241', 'STAT231', 'SYDE212']], 'not "STAT 241; STAT 231; SYDE 212"');
+  // A grade too low on one of them: still one choice, and the grade is reported.
+  const g = PE.why(tree, new Set(['MATH235', 'STAT231']), { grades: new Map([['STAT231', 55]]) });
+  assert.deepEqual(g.groups, [['STAT241', 'STAT231', 'SYDE212']]);
+  assert.deepEqual(g.low, [{ code: 'STAT231', need: 60, got: 55 }]);
+  // A choice between whole sets stays as it was: each set its own line.
+  const sets = [{ g: 'n', n: 1, i: [{ r: 'all', c: ['A1', 'A2'] }, { r: 'all', c: ['B1'] }] }];
+  assert.deepEqual(PE.why(sets, new Set(), {}).groups, [['A1'], ['A2'], ['B1']]);
+  // The auto-fill takes one course for it, not all three.
+  const C = { STAT331: ['Regression', 0.5, tree, 0, 0, [4, 4, 4]], MATH235: ['Linear Algebra 2', 0.5, 0, 0, 0, [4, 4, 4]], MATH245: ['Linear Algebra 2 (Advanced Level)', 0.5, 0, 0, 0, [4, 0, 0]], STAT241: ['Statistics (Advanced Level)', 0.5, 0, 0, 0, [0, 4, 0]], STAT231: ['Statistics', 0.5, 0, 0, 0, [4, 4, 4]], SYDE212: ['Probability and Statistics', 0.5, 0, 0, 0, [4, 4, 4]] };
+  const plan = { s: 'x', n: 'X', t: 'Minor', f: 'Faculty of Mathematics', req: [{ h: 'Required', r: [{ r: 'all', c: ['STAT331'] }], l: [] }] };
+  const add = PE.optimize([plan], new Map(), { courses: C }).map((x) => x.code);
+  assert.equal(add.filter((c) => ['STAT241', 'STAT231', 'SYDE212'].includes(c)).length, 1, `one of the three (${add})`);
 });
 
 test('pathways: a level named without "or above" is that level and none higher', () => {
@@ -2705,9 +2985,9 @@ test('pathways: which antirequisites count only once completed', () => {
     ] },
     { type: 'rule', lead: 'Not completed any of the following:', courses: [{ code: 'MSCI240' }, { code: 'PHYS239' }, { code: 'CS136' }] },
   ];
-  assert.deepEqual(PW.antireqCodes(tree), { all: ['CS114', 'CS136', 'NE111', 'MSCI240', 'PHYS239'], done: ['MSCI240', 'PHYS239'] }, 'listed both ways: the stricter one');
-  assert.deepEqual(PW.antireqCodes(null), { all: [], done: [] });
-  assert.deepEqual(PW.antireqCodes([{ type: 'rule', lead: 'Some other wording:', courses: [{ code: 'X100' }] }]), { all: ['X100'], done: [] });
+  assert.deepEqual(PW.antireqCodes(tree), { all: ['CS114', 'CS136', 'NE111', 'MSCI240', 'PHYS239'], done: ['MSCI240', 'PHYS239'], closed: [], only: [] }, 'listed both ways: the stricter one');
+  assert.deepEqual(PW.antireqCodes(null), { all: [], done: [], closed: [], only: [] });
+  assert.deepEqual(PW.antireqCodes([{ type: 'rule', lead: 'Some other wording:', courses: [{ code: 'X100' }] }]), { all: ['X100'], done: [], closed: [], only: [] });
   const course = (antireq, crossListed) => ({ title: 'T', units: 0.5, prereq: null, coreq: null, antireq, crossListed });
   const catalog = { label: '2026–27', courses: new Map([['CS116', course(tree)], ['FR152', course([tree[0]], ['XX152'])], ['CS100', course(null)]]) };
   const d = PW.pathwaysData({ programs: { list: [] }, combos: new Map(), catalog, schedules: new Map(), curTerm: '1269' });
@@ -2716,7 +2996,9 @@ test('pathways: which antirequisites count only once completed', () => {
   assert.equal(d.courses.CS100.length, 6);
   // The build log's count of how antirequisites run.
   const C = { A1: ['', 0.5, 0, 0, ['B1', 'C1', 'GONE1', 'OLD1'], [1, 1, 1]], B1: ['', 0.5, 0, 0, ['A1'], [1, 1, 1]], C1: ['', 0.5, 0, 0, 0, [1, 1, 1]], OLD1: ['', 0.5, 0, 0, ['A1'], [0, 0, 0], [], 1] };
-  assert.deepEqual(PW.antireqStats(C), { listings: 5, mutual: 2, oneWay: 1, gone: 2, courses: 2 });
+  assert.deepEqual(PW.antireqStats(C), { listings: 5, mutual: 2, oneWay: 1, gone: 2, courses: 2, closed: 0, only: 0 });
+  C.C1.push([], 0, 0, ['Faculty of Mathematics programs']);
+  assert.equal(PW.antireqStats(C).closed, 1);
 });
 
 test('pathways: what can go in a term next (the open nodes)', () => {

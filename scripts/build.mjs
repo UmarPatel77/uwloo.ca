@@ -420,7 +420,7 @@ async function main() {
       sitemap.push('/pathways/');
       console.log(`Pathways: ${Object.keys(pw.courses).length} courses, ${pw.programs.length} programs, ${(json.length / 1e6).toFixed(1)} MB; calendars ${years.map((y) => y.label).join(', ')}`);
       const anti = antireqStats(pw.courses);
-      console.log(`Pathways: ${anti.listings} antirequisite listings: ${anti.mutual} returned by the other course, ${anti.oneWay} one-way (${anti.courses} courses), ${anti.gone} to courses no longer in the calendar`);
+      console.log(`Pathways: ${anti.listings} antirequisite listings: ${anti.mutual} returned by the other course, ${anti.oneWay} one-way (${anti.courses} courses), ${anti.gone} to courses no longer in the calendar; ${anti.closed} courses not open to some programs, ${anti.only} with antirequisites for one faculty alone`);
     } catch (err) {
       console.warn(`! Pathways skipped: ${err.message}`);
     }

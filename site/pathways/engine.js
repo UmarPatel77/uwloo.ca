@@ -85,11 +85,17 @@ const atLeast = (vals, n) => {
 const has = (have, code, ctx) => have.has(code) || (ctx.equiv?.get(code) ?? []).some((c) => have.has(c));
 const lowGrade = (n, code, ctx) => Boolean(n.mg && ctx.grades?.has(code) && ctx.grades.get(code) < n.mg);
 
-/** "Corequisite is for H-Kinesiology students only": is one of the plans that program? (Its name, with or without H-.) */
-const onlyFor = (text, plans) => {
-  const bare = (s) => String(s ?? '').toLowerCase().replace(/^(?:jh|h|\dg)-/, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const want = bare(text);
-  return plans.some((p) => bare(p.code) === want || bare(p.name) === want) || enrolled(text, plans) === true;
+/**
+ * "Corequisite is for H-Kinesiology students only", "The following prerequisites are applicable to students enrolled
+ * in a Faculty of Mathematics program": are these plans the ones meant? → true, false, or null (no telling).
+ */
+const onlyFor = (text, plans) => (plans.length ? enrolled(text, plans) : null);
+
+/** One program's rules offered as one of the choices: a way through for its students only. mine: are these plans theirs? */
+const asChoice = (mine, value) => {
+  if (mine === false) return false;
+  const v = value();
+  return mine ? v : v === false ? false : null;
 };
 
 function holdsNode(n, have, ctx) {
@@ -97,12 +103,14 @@ function holdsNode(n, have, ctx) {
     // A group for one program's students alone: it asks nothing of anyone else. With no plans picked, there's no
     // telling whose it is.
     if (n.only) {
-      const plans = ctx.plans ?? [];
-      if (plans.length && !onlyFor(n.only, plans)) return true;
+      const mine = onlyFor(n.only, ctx.plans ?? []);
+      if (mine === false) return true;
       const v = all(n.i.filter((c) => !c.only).map((c) => holdsNode(c, have, ctx)));
-      return plans.length ? v : v === true ? true : null;
+      return mine ? v : v === true ? true : null;
     }
-    const vals = n.i.map((c) => holdsNode(c, have, ctx));
+    // Among choices, another program's rules aren't a way through (COMMST 228: COMMST 101, or for Mathematics
+    // students one of COMMST 100, ENGL 109…): elsewhere they ask nothing of you.
+    const vals = n.i.map((c) => (n.g === 'n' && c.g && c.only ? asChoice(onlyFor(c.only, ctx.plans ?? []), () => all(c.i.filter((x) => !x.only).map((x) => holdsNode(x, have, ctx)))) : holdsNode(c, have, ctx)));
     return n.g === 'n' ? atLeast(vals, n.n ?? 1) : all(vals);
   }
   if (n.r) {
@@ -117,25 +125,262 @@ function holdsNode(n, have, ctx) {
   if (n.lv) return ctx.level ? levelRank(ctx.level) >= levelRank(n.lv) : null;
   // "Students must be in level 1A": that level exactly.
   if (n.lx) return ctx.level ? ctx.level === n.lx : null;
-  if (n.en) return enrolled(n.en, ctx.plans ?? []);
+  if (n.en) {
+    // A course the plans' own program names outright is theirs to take, whatever list it gives (ownCtx).
+    const v = enrolled(n.en, ctx.plans ?? []);
+    return v === false && ctx.own ? null : v;
+  }
   return null;
 }
 
-/** "Enrolled in H-Software Engineering" / "an Honours Mathematics program" against the plans someone picked. */
-export function enrolled(text, plans) {
-  if (!plans.length) return null;
-  const t = text.toLowerCase();
-  if (plans.some((p) => p.code && t.includes(p.code.toLowerCase()))) return true;
-  // "Enrolled in a program offered by Faculty of Engineering"
-  const fac = /\bfaculty of ([a-z]+(?: [a-z]+)?)/.exec(t);
-  if (fac && plans.some((p) => (p.faculty ?? '').toLowerCase().includes(`faculty of ${fac[1]}`))) return true;
-  const m = /\b(honours|joint honours)?\s*([a-z ]+?)\s+(program|plan|major|degree)s?\b/.exec(t.replace(/^an?\s+/, ''));
-  if (m) {
-    const word = m[2].trim();
-    const faculty = plans.find((p) => (p.faculty ?? '').toLowerCase().includes(word) || (p.name ?? '').toLowerCase().includes(word));
-    if (faculty && (!m[1] || /^(h|jh)-/i.test(faculty.code ?? ''))) return true;
+// ---------------- who a course is for ----------------
+
+// "Enrolled in …" on a prerequisite, and "Not open to students enrolled in …" on an antirequisite, against the plans
+// someone picked. A census of the 2026–27 calendar (Nov 2026): 293 wordings on 1,966 prerequisites, 44 on 95
+// antirequisites. Five in six are plain lists of plans ("H-Actuarial Science, JH-Actuarial Science, or Actuarial
+// Science Minor"); the rest name a kind of program: "an Honours Mathematics program", "a program offered by the
+// Faculties of Arts, Environment, or Health", "a BASc program", "an Honours program".
+//
+// A kind of program is about the degree someone is in, so only a major answers it. A Mathematics Minor doesn't make
+// an Accounting student "enrolled in an Honours Mathematics program" (which is what STAT 231 asks), though it does
+// answer a list that names the minor (ECON 372: "… or Actuarial Science Minor").
+const FACULTIES = ['arts', 'engineering', 'environment', 'health', 'mathematics', 'science'];
+const FACULTY = FACULTIES.join('|');
+/** data.sf's keys, as the calendar words them. */
+const FACULTY_OF_KEY = { art: 'arts', eng: 'engineering', env: 'environment', hea: 'health', mat: 'mathematics', sci: 'science' };
+const DEGREE = { basc: 'bachelor of applied science', bmath: 'bachelor of mathematics', bcs: 'bachelor of computer science', bsc: 'bachelor of science', ba: 'bachelor of arts', bes: 'bachelor of environmental studies', bse: 'bachelor of software engineering' };
+// A plan two faculties offer together says "Faculties of Arts and Mathematics". Its degree says which one its
+// students sit in: Mathematical Economics comes as a BA and as a BMath. Computing and Financial Management's
+// students are Mathematics students (the plan requires MATH 135, STAT 231 and CS 245, each for "an Honours
+// Mathematics program"). The other faculty is left as "can't tell": MATH 135 lists Software Engineering beside
+// "an Honours Mathematics program", so the calendar doesn't count it as one.
+const DEGREE_FACULTY = {
+  'bachelor of applied science': 'engineering',
+  'bachelor of software engineering': 'engineering',
+  'bachelor of mathematics': 'mathematics',
+  'bachelor of computer science': 'mathematics',
+  'bachelor of computing and financial management': 'mathematics',
+  'bachelor of arts': 'arts',
+  'bachelor of science': 'science',
+  'bachelor of environmental studies': 'environment',
+};
+const DEG = `bachelor of [a-z]+(?: [a-z]+){0,3}?|${Object.keys(DEGREE).join('|')}`;
+// A list's items stand between commas, semicolons and "or".
+const LEAD = '(^|[,;]\\s*|\\bor\\s+)';
+const AFTER = '(?=\\s*(?:[,;]|$|\\bor\\b))';
+const SEP = '(?:\\s*,\\s*(?:or\\s+|and\\s+)?|\\s+(?:or|and)\\s+)';
+const PREFIX = /^(?:jh|h|3g|4g)-/i;
+
+const escapeRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const or3 = (vals) => (vals.includes(true) ? true : vals.includes(null) ? null : false);
+const and3 = (a, b) => (a === false || b === false ? false : a === null || b === null ? null : true);
+/** A plan that is someone's degree program: a major (Honours, Joint Honours, General, or one with no prefix). */
+const isProgram = (p) => (p.type ? p.type === 'Major' : PREFIX.test(p.code ?? ''));
+/** Honours? null for a major that doesn't say (Arts and Business goes with an Honours major). */
+const isHonours = (p) => (/^(?:h|jh)-/i.test(p.code ?? '') || /\bHonours\b/.test(p.name ?? '') ? true : /^(?:3g|4g)-/i.test(p.code ?? '') || /\bGeneral\b|\bDoctor of\b/.test(p.name ?? '') ? false : null);
+/** The degrees in a plan's name: "Computer Science (Bachelor of Computer Science - Honours)" → ['bachelor of computer science']. */
+const degreesOf = (p) => [...String(p.name ?? '').matchAll(/\b((?:Bachelor|Doctor) of [A-Za-z ]+?)(?=\s*(?:[-,)]|$| and Bachelor\b))/g)].map((m) => m[1].toLowerCase());
+/** Do these majors lead to one of the degrees? A major with none in its name ("Actuarial Science (Joint Honours)", Arts and Business) takes the other major's; alone, there's no telling. */
+const haveDegree = (majors, wanted) => {
+  const named = majors.map(degreesOf).filter((d) => d.length);
+  return named.length ? named.some((mine) => mine.some((d) => wanted.includes(d))) : null;
+};
+/** Is a plan in one of these faculties? null when its faculty isn't named, or it's shared and the degree doesn't settle it. */
+const inFaculty = (p, wanted) => {
+  const named = FACULTIES.filter((w) => new RegExp(`\\b${w}\\b`, 'i').test(p.faculty ?? ''));
+  if (!named.length) return null;
+  if (named.length === 1 || named.every((w) => wanted.includes(w))) return wanted.includes(named[0]);
+  if (!named.some((w) => wanted.includes(w))) return false;
+  return degreesOf(p).some((d) => wanted.includes(DEGREE_FACULTY[d])) ? true : null;
+};
+const wordsIn = (text, re) => [...text.matchAll(new RegExp(`\\b(${re})\\b`, 'gi'))].map((m) => m[1].toLowerCase());
+const degreesIn = (text) => text.split(new RegExp(SEP, 'i')).map((x) => x.trim().toLowerCase()).filter(Boolean).map((x) => DEGREE[x] ?? x);
+/** A plan's name without its prefix, degree or punctuation: "H-Chemical Engineering" → "chemical engineering". */
+const bareName = (x) => String(x ?? '').toLowerCase().replace(/\s*\([^()]*\)\s*$/, '').replace(/^(?:jh|h|3g|4g)-|^(?:joint )?honours /, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const bareCode = (x) => String(x ?? '').toLowerCase().replace(/^(?:jh|h|3g|4g)-|^(?:joint )?honours /, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const firstWord = (x) => bareName(x).split(' ')[0] ?? '';
+const kindOfPlan = (x) => /\b(minor|option|specialization|diploma|certificate)\s*$/i.exec(String(x ?? '').replace(/\s*\([^()]*\)\s*$/, ''))?.[1].toLowerCase() ?? 'major';
+
+// The kinds of program, each with how to answer it from someone's majors: true, false, or null (can't tell).
+const some3 = (majors, test) => or3(majors.map(test));
+const KINDS = [
+  // "a Bachelor of Science program in the Faculty of Science"
+  [`(?:an?\\s+)?(${DEG})\\s+programs?\\s+in\\s+(?:the\\s+)?faculty\\s+of\\s+(${FACULTY})`, (m, majors) => and3(haveDegree(majors, degreesIn(m[0])), some3(majors, (p) => inFaculty(p, [m[1].toLowerCase()])))],
+  // "a program offered by Faculty of Engineering", "… the Faculties of Arts, Environment, or Health", "a program in
+  // Faculties of Mathematics or Science", "a Faculty of Science program", "Faculty of Mathematics programs",
+  // "Faculty of Arts or Faculty of Environment programs", "the Faculty of Mathematics", "an Honours Faculty of
+  // Mathematics" (the last, Honours ones only)
+  [`(?:an?\\s+)?(honours\\s+)?(?:programs?\\s+(?:offered\\s+by|in)\\s+)?(?:the\\s+)?facult(?:y|ies)\\s+of\\s+((?:${FACULTY})(?:${SEP}(?:(?:the\\s+)?faculty\\s+of\\s+)?(?:${FACULTY}))*)(?:\\s+programs?)?`, (m, majors) => some3(majors, (p) => and3(m[0] ? isHonours(p) : true, inFaculty(p, wordsIn(m[1], FACULTY))))],
+  // "an Honours Mathematics program", "an Honours Science plan", "Honours Mathematics"
+  [`(?:an?\\s+)?honours\\s+(${FACULTY})(?:\\s+(?:programs?|plans?))?`, (m, majors) => some3(majors, (p) => and3(isHonours(p), inFaculty(p, [m[0].toLowerCase()])))],
+  // "an Honours program"
+  ['an?\\s+honours\\s+(?:programs?|plans?)', (m, majors) => some3(majors, isHonours)],
+  // "an Engineering program"
+  [`an?\\s+(${FACULTY})\\s+programs?`, (m, majors) => some3(majors, (p) => inFaculty(p, [m[0].toLowerCase()]))],
+  // "a BASc program", "Bachelor of Applied Science or Bachelor of Software Engineering", "Bachelor of Computer
+  // Science or Bachelor of Mathematics programs"
+  [`(?:an?\\s+)?((?:${DEG})(?:${SEP}(?:${DEG}))*)(?:\\s+programs?)?`, (m, majors) => haveDegree(majors, degreesIn(m[0]))],
+  // "an undergraduate degree program"
+  ['an?\\s+undergraduate\\s+degree\\s+programs?', () => true],
+].map(([re, test]) => [new RegExp(`${LEAD}${re}${AFTER}`, 'gi'), test]);
+
+const enrolMemo = new WeakMap();
+
+/**
+ * Is someone with these plans "enrolled in <text>"? → true, false, or null when there's no telling.
+ *   plans: [{code, faculty, name, type}], with plans.codes (or codes): every plan in the calendar, by code and by
+ *   name, which is how a list is read as plans and nothing else.
+ * false needs a major among the plans: with only a minor picked, the degree isn't known yet. null is for what the
+ * grid can't see ("a co-operative program", "Math/Business plans") and for a plan that may be one of yours under
+ * another name (the calendar renames plans; someone following an older year has the old name).
+ */
+export function enrolled(text, plans, codes = plans?.codes) {
+  if (!plans?.length || !text) return null;
+  let memo = enrolMemo.get(plans);
+  if (!memo) enrolMemo.set(plans, (memo = new Map()));
+  if (memo.has(text)) return memo.get(text);
+  const majors = plans.filter(isProgram);
+  const plain = (x) => String(x ?? '').replace(/\s*\([^()]*\)\s*$/, '').toLowerCase();
+  const mine = new Set(plans.flatMap((p) => [String(p.code ?? '').toLowerCase(), plain(p.name)]).filter(Boolean));
+  const current = new Set((codes ?? []).map((c) => String(c).toLowerCase()));
+  let rest = String(text).replace(/\s+/g, ' ').trim().replace(/^(?:students? (?:(?:who are )?enrolled )?in|enrolled in):? /i, '').replace(/\.$/, '');
+  let yes = false;
+  let unsure = false;
+  // A listed plan that isn't one of yours may still be: when the two aren't both in this calendar and share a kind
+  // and a first word ("Health Studies" is Health Sciences now).
+  const maybeMine = (name, known) => plans.some((p) => !(known && current.has(String(p.code ?? '').toLowerCase())) && kindOfPlan(p.code) === kindOfPlan(name) && firstWord(p.code) && firstWord(p.code) === firstWord(name));
+  // Kinds of program first, from the majors: a plan can be named "Mathematics" or "Science", and "the Faculties of
+  // Engineering, Mathematics, or Science" isn't a list of those.
+  for (const [re, test] of KINDS) {
+    rest = rest.replace(re, (all, lead, ...m) => {
+      const v = majors.length ? test(m, majors) : null;
+      if (v === true) yes = true;
+      else if (v === null) unsure = true;
+      return `${lead}§`;
+    });
   }
-  return null;
+  // Plans by name, longest first, each only where it stands as a whole item of the list ("H-Applied Mathematics"
+  // isn't in "H-Applied Mathematics with Scientific Computing"). "Honours X" and "Joint Honours X" are H-X and JH-X.
+  const low = rest.toLowerCase();
+  // ("Honours Mathematics" is the kind of program, never the plan H-Mathematics.)
+  const kind = new RegExp(`^honours (?:${FACULTY})$`);
+  const spelt = (c) => [c, c.replace(/^h-/, 'honours '), c.replace(/^jh-/, 'joint honours ')].filter((x, k, a) => a.indexOf(x) === k && !kind.test(x));
+  const known = [...new Set([...current, ...mine])].flatMap((c) => spelt(c).map((w) => [w, c])).filter(([w]) => low.includes(w)).sort((a, b) => b[0].length - a[0].length);
+  for (const [word, code] of known) {
+    rest = rest.replace(new RegExp(`${LEAD}${escapeRe(word)}${AFTER}`, 'gi'), (all, lead) => {
+      if (mine.has(code)) yes = true;
+      else if (maybeMine(code, true)) unsure = true;
+      return `${lead}§`;
+    });
+  }
+  // What's left: names that aren't plans in this calendar (retired, renamed, or not a degree plan: "Make-up
+  // Psychology", "Mathematics/BASE"), and wordings nothing above reads.
+  for (const part of rest.split(/\s*[,;]\s*(?:or\s+)?|\s+or\s+/).map((x) => x.replace(/§/g, '').trim()).filter(Boolean)) {
+    // A plan by its bare name: "Chemical Engineering" for H-Chemical Engineering. A code keeps its degree:
+    // H-Psychology (BA) isn't "H-Psychology (BSc)".
+    if (plans.some((p) => bareCode(p.code) === bareCode(part) || bareName(p.name) === bareCode(part))) yes = true;
+    else if (/^(?:an?|the|any|all)\s|\b(?:programs?|plans?|students?|degrees?)\b/i.test(part) || maybeMine(part, false)) unsure = true;
+  }
+  const out = yes ? true : unsure || !majors.length ? null : false;
+  memo.set(text, out);
+  return out;
+}
+
+// A requisite tree, read for who it lets in and nothing else: courses, levels and words all count as met.
+const whoNode = (n, plans) => {
+  if (n.g) {
+    const mine = n.only ? onlyFor(n.only, plans) : true;
+    if (mine === false) return true;
+    const vals = n.i.filter((c) => !c.only).map((c) => (n.g === 'n' && c.g && c.only ? asChoice(onlyFor(c.only, plans), () => all(c.i.filter((x) => !x.only).map((x) => whoNode(x, plans)))) : whoNode(c, plans)));
+    const v = n.g === 'n' ? atLeast(vals, n.n ?? 1) : all(vals);
+    return mine ? v : v === true ? true : null;
+  }
+  return n.en ? enrolled(n.en, plans) : true;
+};
+// The calendar's program pages and course pages are written apart, and now and then disagree: of the 2,413 courses
+// 2026–27's 197 majors require by name (counted per major), 10 list other programs under "Enrolled in" (Biomedical Engineering requires
+// MATH 117, which is for "H-Computer Engineering, H-Electrical Engineering, H-Nanotechnology Engineering, or
+// H-Software Engineering"; Joint Honours Chemistry requires CHEM 121, which names the Honours plans). A program's
+// students take what it requires, so for those courses a "no" becomes "can't tell" (plans.own: the courses the
+// plans name outright; the page sets it). Specializations and minors have a few too: the Digital Hardware
+// Specialization in Computer Science requires ECE 423, which is for Software Engineering or "a BASc program".
+const isOwn = (code, plans) => Boolean(plans?.own?.has(code));
+/** The ctx to read one course's requisites with. */
+export const ownCtx = (code, ctx) => (isOwn(code, ctx.plans) ? { ...ctx, own: true } : ctx);
+/**
+ * The courses a program's requirements name outright: on a list that asks for all of it, not as one of a choice.
+ * With courses and plans, also the options of a choice when every one of them is closed to these plans (the
+ * Combinatorics and Optimization Minor's "MATH 135 or MATH 145", for an Accounting student): the program asks
+ * for one, so one of them has to be open to its students.
+ */
+export function namedOutright(program, courses = null, plans = null) {
+  const out = new Set();
+  const shut = (c) => barred(c, courses, plans) || closedTo(c, courses, plans).length > 0;
+  const choice = (codes) => {
+    const real = codes.filter((c) => courses[c] && !courses[c][7]);
+    if (real.length && real.every(shut)) for (const c of real) out.add(c);
+  };
+  const node = (n) => {
+    if (n.g === 'all') n.i.forEach(node);
+    else if (n.r === 'all') for (const c of n.c) out.add(c);
+    else if (courses && plans?.length && n.r === 'n') choice(n.c);
+    else if (courses && plans?.length && n.g === 'n') choice(n.i.flatMap(nodeCodes));
+  };
+  const section = (x) => {
+    if (x.skip) return;
+    (x.r ?? []).forEach(node);
+    (x.l ?? []).forEach(section);
+  };
+  (program?.req ?? []).forEach(section);
+  return out;
+}
+/**
+ * Do a course's requisites keep these plans out whatever else is planned: is it for other programs' students?
+ * (STAT 231, for someone in Accounting with a Mathematics Minor: "Enrolled in an Honours Mathematics program".)
+ */
+export const barred = (code, courses, plans) => Boolean(plans?.length) && !isOwn(code, plans) && all((Array.isArray(courses[code]?.[2]) ? courses[code][2] : []).map((n) => whoNode(n, plans))) === false;
+/** The programs a requisite tree keeps a course for, as the calendar words them, when these plans aren't among them. */
+export function barredFor(nodes, plans) {
+  const out = new Set();
+  const walk = (list) => {
+    for (const n of list ?? []) {
+      if (whoNode(n, plans) !== false) continue;
+      if (n.g) walk(n.i.filter((c) => !c.only));
+      else if (n.en) out.add(n.en);
+    }
+  };
+  walk(Array.isArray(nodes) ? nodes : []);
+  return [...out];
+}
+
+/** The "Not open to students enrolled in …" notes on a course ([9]) that these plans fall under. */
+export function closedTo(code, courses, plans) {
+  const notes = courses[code]?.[9];
+  return notes?.length && plans?.length && !isOwn(code, plans) ? notes.filter((t) => enrolled(t, plans) === true) : [];
+}
+
+/**
+ * Antirequisites the calendar gives to one group of students alone ([10]: [[who, codes]]; ACTSC 221's "The following
+ * antirequisites are only for students in the Faculty of Mathematics"). Puts them on each course's list ([4]) for
+ * the plans picked, and takes them off for plans they don't apply to. With no plans, or no telling, they stay.
+ * → true when a list changed.
+ */
+const antiBase = new WeakMap();
+export function antiFor(courses, plans) {
+  let changed = false;
+  for (const row of Object.values(courses)) {
+    if (!row?.[10]?.length) continue;
+    // The list without them, once: the data has them in it.
+    if (!antiBase.has(row)) antiBase.set(row, (row[4] || []).filter((x) => !row[10].some(([, list]) => list.includes(x))));
+    const extra = row[10].filter(([who]) => enrolled(who, plans ?? []) !== false).flatMap(([, list]) => list);
+    const next = [...new Set([...antiBase.get(row), ...extra])];
+    if (next.length !== (row[4] || []).length || next.some((x) => !(row[4] || []).includes(x))) {
+      row[4] = next.length ? next : 0;
+      changed = true;
+    }
+  }
+  if (changed) overlapIndex.delete(courses);
+  return changed;
 }
 
 /** Courses a requisite tree asks for (not the ones a "Not completed…" rule inside it rules out). */
@@ -156,10 +401,19 @@ export function why(nodes, have, ctx = {}) {
   let level = null;
   const exact = new Set();
   const plans = new Set();
+  // "1 of: STAT 241; STAT 231 with 60%; SYDE 212 with 70%" is one choice, not three courses to take. The calendar
+  // writes a choice one line per course to give each its own grade: 338 choices on 289 courses in 2026–27 (MATH
+  // 136, STAT 230, STAT 331…), which used to read "needs STAT 241; STAT 231; SYDE 212".
+  const oneEach = (n) => n.g === 'n' && (n.n ?? 1) === 1 && n.i.length > 1 && n.i.every((c) => c.r && ((c.r === 'all' && c.c.length === 1) || (c.r === 'n' && (c.n ?? 1) === 1)));
   const walk = (list) => {
     for (const n of list ?? []) {
       if (holdsNode(n, have, ctx) !== false) continue;
-      if (n.g) walk(n.only ? n.i.filter((c) => !c.only) : n.i);
+      if (oneEach(n)) {
+        const miss = [...new Set(n.i.flatMap((c) => c.c))];
+        for (const c of miss) codes.add(c);
+        groups.push([miss]);
+        for (const r of n.i) for (const c of r.c) if (lowGrade(r, c, ctx)) low.push({ code: c, need: r.mg, got: ctx.grades.get(c) });
+      } else if (n.g) walk(n.only ? n.i.filter((c) => !c.only) : n.i);
       else if (n.r && n.r !== 'not') {
         // Each unmet list on its own: "one of MATH 128, 138, 148" and "one of MATH 136, 146" are both needed.
         const got = (c) => has(have, c, ctx) || Boolean(n.cc && ctx.same && has(ctx.same, c, ctx));
@@ -443,7 +697,7 @@ export function typicalFor(wanted, have, courses) {
  * what the terms before have opened that no plan asks for; within each, the ones the term before just opened and
  * the ones that open the most of what's still needed, at the term's level.
  */
-export function readyNow({ courses, planned, before, season, year = 1, level = null, plans = [], equiv, grades, need = new Map(), leads = () => [], fresh = new Set(), limit = 24, row = null }) {
+export function readyNow({ courses, planned, before, season, year = 1, level = null, plans = [], equiv, grades, faculty = {}, need = new Map(), leads = () => [], fresh = new Set(), limit = 24, row = null }) {
   const idx = 'FWS'.indexOf(season);
   const ctx = { level, plans, equiv, grades };
   const inGrid = (c) => planned.has(c) || (equiv?.get(c) ?? []).some((x) => planned.has(x));
@@ -464,7 +718,7 @@ export function readyNow({ courses, planned, before, season, year = 1, level = n
   const KIND = { required: 3, choice: 2, words: 1 };
   // The regular version before the advanced one, the one meant for your faculty before another's ("Calculus 2
   // for Honours Mathematics" before "… for the Sciences"), and arranged courses (a thesis, a reading course) last.
-  const homes = new Set(plans.map((p) => String(p.faculty ?? '').replace(/^Facult(?:y|ies) of /, '').split(/ (?:and|with) /)[0]));
+  const homes = homeFaculties(plans.map((p) => ({ faculty: p.faculty, type: p.type, code: p.code })));
   const fit = (title) => {
     const m = AUDIENCE.exec(title);
     return m && homes.size ? (homes.has(AUDIENCE_FACULTY[m[1].toLowerCase()]) ? 1 : -1) : 0;
@@ -475,8 +729,8 @@ export function readyNow({ courses, planned, before, season, year = 1, level = n
     if (!c || c[7] || inGrid(code) || WORK_COURSE.test(code) || isPlaceholder(code)) continue;
     const sn = c[5] ?? [0, 0, 0];
     if (!(sn[0] + sn[1] + sn[2]) || (idx >= 0 && !sn[idx])) continue;
-    if (clashes(code)) continue;
-    const ok = holds(c[2], before, ctx);
+    if (clashes(code) || closedTo(code, courses, plans).length) continue;
+    const ok = holds(c[2], before, ownCtx(code, ctx));
     if (ok === false) continue;
     const wants = need.get(code) ?? [];
     const top = [...wants].sort((a, b) => (KIND[b.kind] ?? 0) - (KIND[a.kind] ?? 0))[0];
@@ -493,7 +747,7 @@ export function readyNow({ courses, planned, before, season, year = 1, level = n
       14 * Math.max(0, cy - year) -
       5 * Math.max(0, year - cy) -
       (ok === null ? 6 : 0) -
-      (ADVANCED.test(c[0] ?? '') ? 30 : 0) -
+      (secondChoice(code, courses, plans, faculty) ? 30 : 0) -
       (ARRANGED.test(c[0] ?? '') ? 40 : 0) +
       10 * fit(c[0] ?? '');
     out.push({ code, kind, k: top?.k ?? null, label: top?.label ?? '', opens, by: built, sure: ok === true, score });
@@ -1086,7 +1340,7 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
   // goes in its year, at the level its requisites name, and the grid flags it.
   const wanted = new Set(want.map((w) => w.code));
   const everything = new Set([...cells.flat(), ...wanted]);
-  const meetable = (tree) => !tree?.length || holds(tree, everything, { plans, equiv }) !== false;
+  const meetable = (tree, code) => !tree?.length || holds(tree, everything, ownCtx(code, { plans, equiv })) !== false;
   const levelNeeded = (tree) => {
     let best = null;
     // "Students must be in level 1A" (or 1A or 1B): the first of the levels it names.
@@ -1105,13 +1359,13 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
   const ok = (code, i) => {
     const c = courses[code];
     if (!runs(code, i)) return false;
-    const ctx = { level: lv[i], plans, equiv };
+    const ctx = ownCtx(code, { level: lv[i], plans, equiv });
     for (const [tree, have] of [
       [c?.[2], () => before(i)],
       [c?.[3], () => new Set([...before(i), ...cells[i]])],
     ]) {
       if (!tree?.length) continue;
-      if (meetable(tree)) {
+      if (meetable(tree, code)) {
         if (holds(tree, have(), ctx) === false) return false;
       } else {
         const need = levelNeeded(tree);
@@ -1163,7 +1417,7 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
           // At most a year early, and only where its prerequisites are already in the terms before.
           const y = yearOf(w.code);
           const pre = courses[w.code]?.[2];
-          const i = WORK_COURSE.test(w.code) ? null : study.find((x) => year(x) >= y - 1 && cells[x].length < load && ok(w.code, x) && (!pre?.length || holds(pre, before(x), { level: lv[x], plans, equiv }) !== false));
+          const i = WORK_COURSE.test(w.code) ? null : study.find((x) => year(x) >= y - 1 && cells[x].length < load && ok(w.code, x) && (!pre?.length || holds(pre, before(x), ownCtx(w.code, { level: lv[x], plans, equiv })) !== false));
           if (i != null) put(w, i);
           else next.push(w);
           continue;
@@ -1208,9 +1462,30 @@ const ARRANGED = /\b(independent stud|directed stud|special stud|reading course|
 // Subjects a program keeps for its own students (engineering, pharmacy, optometry, architecture): not picked as
 // electives for anyone whose plans don't name them.
 const OWN_SUBJECTS = new Set(['AE', 'ARCH', 'BME', 'CHE', 'CIVE', 'ECE', 'ENVE', 'GENE', 'GEOE', 'ME', 'MSE', 'MTE', 'NE', 'SE', 'SYDE', 'TRON', 'PHARM', 'OPTOM']);
-// Advanced and enriched versions need high marks or permission, and non-specialist ones are for students outside
-// the subject: the regular one first, when both would do.
-const ADVANCED = /\(Advanced Level\)|\bEnriched\b|\bNon-?Specialist\b|\bfor Non-(?:Majors|Math)/i;
+// Advanced and enriched versions need high marks or permission: the regular one first, when both would do.
+const ADVANCED = /\(Advanced Level\)|\bEnriched\b/i;
+// "(Non-Specialist Level)", "for Non-Majors": the version for students outside the faculty that teaches it, so second
+// choice only for that faculty's own students (STAT 221 for an Accounting student, STAT 231 for a Statistics one).
+const NON_SPECIALIST = /\bNon-?Specialist\b|\bfor Non-(?:Majors|Math)/i;
+/** Is this the version to pick second? faculty: subject → 'mat', 'art'… (data.sf); without it, or without a major, a non-specialist course counts as second choice, as it would for most of its subject's students. */
+function secondChoice(code, courses, plans, faculty) {
+  const title = courses[code]?.[0] ?? '';
+  if (ADVANCED.test(title)) return true;
+  if (!NON_SPECIALIST.test(title)) return false;
+  const home = FACULTY_OF_KEY[faculty?.[numbered(code)?.[0]]];
+  const majors = (plans ?? []).filter(isProgram);
+  return !home || !majors.length || majors.some((p) => inFaculty(p, [home]) !== false);
+}
+/**
+ * The faculties a course "for …" is weighed against ("Arts", "Mathematics"): the majors', when there is one. A minor
+ * doesn't make someone a student of its faculty: Calculus 2 for Honours Mathematics isn't the Accounting student's
+ * with a Mathematics Minor.
+ */
+function homeFaculties(plans) {
+  const majors = plans.filter(isProgram);
+  const from = majors.length ? majors : plans;
+  return new Set(from.flatMap((p) => FACULTIES.filter((w) => new RegExp(`\\b${w}\\b`, 'i').test(p.faculty ?? '')).map((w) => w[0].toUpperCase() + w.slice(1))));
+}
 // "Calculus 1 for Honours Mathematics", "… for the Sciences": who a course is for, against the plans' faculties.
 const AUDIENCE = /\bfor (?:the )?(?:honours |life |physical )?(mathematics|math|sciences?|engineering|engineers|arts|environment|health)\b/i;
 const AUDIENCE_FACULTY = { mathematics: 'Mathematics', math: 'Mathematics', sciences: 'Science', science: 'Science', engineering: 'Engineering', engineers: 'Engineering', arts: 'Arts', environment: 'Environment', health: 'Health' };
@@ -1218,8 +1493,10 @@ const AUDIENCE_FACULTY = { mathematics: 'Mathematics', math: 'Mathematics', scie
 export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ctx = {}, exclude = new Set(), limit = 80, complete = [], goal = null, total = null } = {}) {
   const have = new Map(planned);
   const odd = (c) => ARRANGED.test(courses[c]?.[0] ?? '');
-  const advanced = (c) => ADVANCED.test(courses[c]?.[0] ?? '');
-  const homes = new Set(plans.map((p) => String(p.f ?? '').replace(/^Facult(?:y|ies) of /, '').split(/ (?:and|with) /)[0]));
+  const advanced = (c) => secondChoice(c, courses, ctx.plans, faculty);
+  // Against all of someone's plans (ctx.plans), not just the ones being filled in: filling in a minor alone, the
+  // major still decides.
+  const homes = homeFaculties(ctx.plans?.length ? ctx.plans : plans.map((p) => ({ faculty: p.f, type: p.t, code: p.c })));
   // 1 for a course meant for the plans' faculty, -1 for one meant for another, 0 for one that doesn't say.
   const fit = (c) => {
     const m = AUDIENCE.exec(courses[c]?.[0] ?? '');
@@ -1236,9 +1513,17 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
     return s ? s[0] + s[1] + s[2] : 0;
   };
   const anyRuns = Object.values(courses).some((x) => x?.[5] && x[5][0] + x[5][1] + x[5][2] > 0);
+  const shutMemo = new Map();
+  const shut = (c) => {
+    if (!shutMemo.has(c)) shutMemo.set(c, barred(c, courses, ctx.plans) || closedTo(c, courses, ctx.plans).length > 0);
+    return shutMemo.get(c);
+  };
   const usable = (c, h) => {
     const x = courses[c];
     if (!x || x[7] || exclude.has(c) || isPlaceholder(c) || WORK_COURSE.test(c) || has(h, c, hctx)) return false;
+    // Not a course for another program's students ("Enrolled in an Honours Mathematics program"), nor one closed
+    // to these plans ("Not open to students enrolled in Faculty of Mathematics programs").
+    if (shut(c)) return false;
     // Antirequisites: nothing a held course stops or overlaps. The next course of a sequence is fine (FR 192A when
     // FR 152 is held: only FR 152 lists the other, and FR 192A builds on it, so it lands after).
     for (const o of h.keys()) if (antiLists(c, o, courses) || (antiLists(o, c, courses) && !buildsOn(c, o, courses))) return false;
@@ -1248,12 +1533,13 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
   // least, counting its own prerequisites, two deep); null when nothing can meet them.
   const prereqs = (c, base, needed, depth = 0) => {
     const tree = courses[c]?.[2];
-    if (!tree?.length || holds(tree, base, hctx) !== false) return [];
+    const cx = ownCtx(c, hctx);
+    if (!tree?.length || holds(tree, base, cx) !== false) return [];
     if (depth > 2) return null;
     const h = new Map(base);
     const out = [];
-    for (let round = 0; round < 3 && holds(tree, h, hctx) === false; round++) {
-      const groups = why(tree, h, hctx).groups.filter((g) => !g.some((x) => has(h, x, hctx)));
+    for (let round = 0; round < 3 && holds(tree, h, cx) === false; round++) {
+      const groups = why(tree, h, cx).groups.filter((g) => !g.some((x) => has(h, x, hctx)));
       if (!groups.length) return null;
       for (const g of groups) {
         if (g.some((x) => has(h, x, hctx))) continue;
@@ -1274,7 +1560,7 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
         }
       }
     }
-    return holds(tree, h, hctx) === false ? null : out;
+    return holds(tree, h, cx) === false ? null : out;
   };
   const out = [];
   // Each course that would count toward something still open, and the plans it would count toward; a cross-listed
