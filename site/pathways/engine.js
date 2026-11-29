@@ -65,6 +65,94 @@ export function levels(rows) {
 }
 const levelRank = (l) => (l ? (Number(l.slice(0, -1)) - 1) * 2 + (l.endsWith('B') ? 1 : 0) : -1);
 
+/**
+ * The grid with a new pattern of terms. rows: its rows ({k, c, g?, o?, lo?, stash?}); kinds: each term's new kind
+ * ('s' study, 'c' co-op work term, 'o' off), one per term the grid is to have; start: the first row's term.
+ * Terms before `fixed` (done) keep their own courses: one that stops being a study term sets them aside in its
+ * stash, and gets them back when it's one again. From `fixed` on, study terms keep their courses in order (what was
+ * planned for the k-th study term goes to the k-th) and work terms theirs (the second work term's PD course stays
+ * with the second), with study terms added at the end so nothing planned is lost. same: as many study terms as
+ * before (a study term made a work term adds one at the end, a work term made a study term takes an empty one off
+ * it, never row `keep`). Added terms follow the pattern: no Spring study term when the terms to come have none.
+ * → {rows, left, moved, aside}: left, courses with no term of their kind (work-term courses when there are fewer
+ * work terms, ones an older grid had set aside) for the grid to place; moved, [{from, to}] for each study term's
+ * courses that changed rows; aside, the done terms that set theirs aside.
+ */
+export function relayout(rows, kinds, { fixed = 0, same = false, start = null, keep = -1 } = {}) {
+  const take = (r) => ({ c: [...(r?.c ?? [])], ...(r?.g ? { g: { ...r.g } } : {}), ...(r?.o ? { o: { ...r.o } } : {}), ...(r?.lo ? { lo: 1 } : {}) });
+  const planned = (x) => Boolean(x?.c?.some(Boolean));
+  const left = [];
+  const out = (x) => x.c.forEach((code, j) => code && left.push({ code, ...(x.g?.[j] != null ? { g: x.g[j] } : {}), ...(x.o?.[j] ? { o: x.o[j] } : {}) }));
+  const aside = [];
+  const head = rows.slice(0, fixed).map((r, i) => {
+    const k = kinds[i] ?? r.k;
+    const stash = { ...(r.stash ?? {}) };
+    if (k !== r.k) {
+      if (planned(r)) {
+        const { lo: _lo, ...kept } = take(r);
+        stash[r.k] = kept;
+        aside.push(i);
+      }
+      const back = stash[k];
+      delete stash[k];
+      return { k, ...(back ? take(back) : { c: [] }), ...(Object.keys(stash).length ? { stash } : {}) };
+    }
+    return { k, ...take(r), ...(Object.keys(stash).length ? { stash } : {}) };
+  });
+  const rest = rows.slice(fixed);
+  const from = rest.flatMap((r, i) => (r.k === 's' ? [fixed + i] : []));
+  const studies = rest.filter((r) => r.k === 's').map(take);
+  const works = rest.filter((r) => r.k === 'c').map(take);
+  // Courses an older grid set aside on a term still to come would stay hidden: they go back into the plan.
+  for (const r of rest) for (const x of Object.values(r.stash ?? {})) if (planned(x)) out(x);
+  let last = studies.length;
+  while (last && !planned(studies[last - 1])) last--;
+  const want = same ? Math.max(last, studies.length) : last;
+  const K = kinds.slice(fixed);
+  let n = K.filter((k) => k === 's').length;
+  const termAt = (i) => {
+    let t = start;
+    for (let k = 0; k < i; k++) t = nextTerm(t);
+    return t;
+  };
+  const noSpring = start != null && K.includes('s') && !K.some((k, i) => k === 's' && seasonOf(termAt(fixed + i)) === 'S');
+  while (n < want) {
+    if (noSpring && seasonOf(termAt(fixed + K.length)) === 'S') K.push('o');
+    else {
+      K.push('s');
+      n++;
+    }
+  }
+  if (same) {
+    let cut = false;
+    while (K.length && fixed + K.length - 1 > keep && ((K.at(-1) === 's' && n > want) || (K.at(-1) === 'o' && cut))) {
+      if (K.pop() === 's') {
+        n--;
+        cut = true;
+      }
+    }
+  }
+  let s = 0;
+  let w = 0;
+  const moved = [];
+  const made = K.map((k, i) => {
+    if (k === 's') {
+      const x = studies[s];
+      if (planned(x) && from[s] !== fixed + i) moved.push({ from: from[s], to: fixed + i });
+      s++;
+      return x ? { k, ...x } : { k, c: [] };
+    }
+    if (k === 'c' && works[w]) {
+      const { lo: _lo, ...x } = works[w++];
+      return { k, ...x };
+    }
+    if (k === 'c') w++;
+    return { k, c: [] };
+  });
+  works.slice(w).forEach(out);
+  return { rows: [...head, ...made], left, moved, aside };
+}
+
 // ---------------- requisites ----------------
 
 /**
@@ -568,6 +656,10 @@ export function cleanState(s, { slots = 7, types = [] } = {}) {
   if (text(s.exfac)) out.exfac = text(s.exfac);
   if (text(s.goal, 200)) out.goal = text(s.goal, 200);
   if (s.live === 0) out.live = 0;
+  // Streams switched on (an AFM student's Analytics Stream), and "CS and STAT where there's a choice".
+  const streams = [...new Set((Array.isArray(s.streams) ? s.streams : []).filter((x) => typeof x === 'string' && /^[a-z0-9-]{1,40}$/.test(x)))].slice(0, 8);
+  if (streams.length) out.streams = streams;
+  if (s.lean === 1) out.lean = 1;
   return out;
 }
 

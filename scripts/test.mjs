@@ -3031,6 +3031,80 @@ test('pathways: going deep in a field (destinations, what they take first, walls
   assert.deepEqual(PE.route({ courses: C, plans: arts, have, fit }), r);
 });
 
+test('pathways: changing which terms are work terms (an 8-month work term, a switch, terms already done)', () => {
+  const kinds = (rows) => rows.map((r) => r.k).join('');
+  const at = (rows) => rows.map((r) => r.c.join('+') || '-').join(' ');
+  // Sequence-like: F25 W26 [S26 work] F26 [W27 work] S27 [F27 work] W28 [S28 work] F28 [W29 work] S29 F29.
+  const seq = 'sscscscscscss'.split('');
+  const plan = ['A', 'B', 'PD1', 'C', '', 'D', '', 'E', '', 'F', '', 'G', 'H'];
+  const rows = seq.map((k, i) => ({ k, c: plan[i] ? [plan[i]] : [] }));
+  rows[7].g = { 0: 88 };
+  // An 8-month work term: Winter 2028 too. The study terms after it move back one, each with its courses (and
+  // grade), and one is added at the end so the degree still has its eight.
+  const ks = seq.slice();
+  ks[7] = 'c';
+  const a = PE.relayout(rows, ks, { same: true, start: '1259' });
+  assert.equal(kinds(a.rows), 'sscscscccscsss');
+  assert.equal(at(a.rows), 'A B PD1 C - D - - - E - F G H');
+  assert.deepEqual(a.rows[9].g, { 0: 88 }, 'the grade goes with its course');
+  assert.deepEqual(a.moved, [{ from: 7, to: 9 }, { from: 9, to: 11 }, { from: 11, to: 12 }, { from: 12, to: 13 }]);
+  // Then Spring 2028 a study term instead: E comes back to it, and the term added at the end goes.
+  const ks2 = a.rows.map((r) => r.k);
+  ks2[8] = 's';
+  const b = PE.relayout(a.rows, ks2, { same: true, start: '1259', keep: 8 });
+  assert.equal(kinds(b.rows), 'sscscsccsscss');
+  assert.equal(at(b.rows), 'A B PD1 C - D - - E F - G H');
+  // Terms already done keep their own courses: Spring 2026 made a work term sets its courses aside (nothing after
+  // it moves), and gets them back as a study term.
+  const past = [{ k: 's', c: ['A'] }, { k: 's', c: ['B'] }, { k: 's', c: ['X1', 'X2'], g: { 1: 75 } }, { k: 's', c: ['C'] }];
+  const c = PE.relayout(past, ['s', 's', 'c', 's'], { fixed: 3, same: true });
+  assert.equal(at(c.rows), 'A B - C');
+  assert.deepEqual(c.rows[2].stash, { s: { c: ['X1', 'X2'], g: { 1: 75 } } });
+  assert.deepEqual(c.aside, [2]);
+  const d = PE.relayout(c.rows, ['s', 's', 's', 's'], { fixed: 3, same: true });
+  assert.deepEqual(d.rows[2], { k: 's', c: ['X1', 'X2'], g: { 1: 75 } });
+  // Work terms keep theirs in order; with fewer of them, the rest go back to be placed.
+  const w = [{ k: 's', c: ['A'] }, { k: 'c', c: ['PD1'] }, { k: 's', c: ['B'] }, { k: 'c', c: ['PD2'] }, { k: 's', c: ['C'] }];
+  const e = PE.relayout(w, ['s', 'c', 'c', 's', 's', 's'], {});
+  assert.equal(at(e.rows), 'A PD1 PD2 B C -');
+  const f = PE.relayout(w, ['s', 'c', 's', 's', 's'], {});
+  assert.equal(at(f.rows), 'A PD1 B C -');
+  assert.deepEqual(f.left, [{ code: 'PD2' }]);
+  // A regular degree (no Spring study term): a Fall made off adds a study term at the end, past the Spring.
+  const reg = [{ k: 's', c: ['A'] }, { k: 's', c: ['B'] }, { k: 'o', c: [] }, { k: 's', c: ['C'] }, { k: 's', c: ['D'] }];
+  const g = PE.relayout(reg, ['o', 's', 'o', 's', 's'], { same: true, start: '1269' });
+  assert.equal(kinds(g.rows), 'osossos');
+  assert.equal(at(g.rows), '- A - B C - D');
+  // Courses an older grid set aside on a term still to come go back to be placed.
+  const h = PE.relayout([{ k: 's', c: ['A'] }, { k: 'c', c: [], stash: { s: { c: ['Z'] } } }], ['s', 'c'], {});
+  assert.deepEqual(h.left, [{ code: 'Z' }]);
+  assert.equal(h.rows[1].stash, undefined);
+});
+
+test('pathways: streams a school recommends that aren’t plans (AFM’s Analytics Stream), by start year', async () => {
+  const { STREAMS, streamsFor } = await import('../site/pathways/streams.js');
+  const afm = [{ s: 'h-accounting-and-financial-management' }];
+  // Class of 2030 (a Fall 2025 start): CS 115 or 135 as a 1A elective, ECON 101 and 102 a year later.
+  const [now] = streamsFor(afm, 2025);
+  assert.equal(now.id, 'afm-analytics');
+  assert.equal(now.late, false);
+  assert.deepEqual(now.terms.map((x) => `${x.at}:${x.one.join('/')}`), ['1A:CS115/CS135', '1B:AFM127', '2A:AFM272', '2A:ECON101', '2B:ECON102']);
+  // Class of 2028: CS 115 or 135 counts as AFM 112.
+  const [old] = streamsFor(afm, 2023);
+  assert.equal(old.terms[0].sub, 'AFM112');
+  // A start SAF hasn't posted for: the last version, marked so; before the stream: none; other programs: none.
+  assert.equal(streamsFor(afm, 2026)[0].late, true);
+  assert.deepEqual(streamsFor(afm, 2022), []);
+  assert.deepEqual(streamsFor([{ s: 'h-economics' }], 2025), []);
+  // Every course a stream names is a real code, and each line is a term.
+  for (const st of STREAMS) for (const x of st.terms) assert.ok(/^[1-4][AB]$/.test(x.at) && x.one.every((c) => /^[A-Z]{2,8}\d{3}[A-Z]?$/.test(c)), JSON.stringify(x));
+  // Kept with the plan: switched-on streams and "CS and STAT where there's a choice".
+  const clean = (o) => PE.cleanState({ v: 1, rows: [], ...o }, { slots: 7, types: [] });
+  assert.deepEqual(clean({ streams: ['afm-analytics', 'afm-analytics', '<x>', 5], lean: 1 }).streams, ['afm-analytics']);
+  assert.equal(clean({ lean: 1 }).lean, 1);
+  assert.equal(clean({ lean: 'yes', streams: 'x' }).lean, undefined);
+});
+
 test('pathways: a course under three subjects is one destination, and a wall at the edge of the goal isn’t one', () => {
   const arts = [{ code: 'H-History', faculty: 'Faculty of Arts', name: 'History (Bachelor of Arts - Honours)', type: 'Major' }];
   const row = (title, pre = 0, more = []) => [title, 0.5, pre, 0, 0, [4, 4, 4], ...more];

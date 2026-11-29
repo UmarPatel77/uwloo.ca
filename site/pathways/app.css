@@ -575,3 +575,54 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
   .pw-deepbody { max-height: calc(92vh - 12rem); padding: 0.6rem 0.8rem; }
   .pw-deeppace button { flex-basis: 100%; }
 }
+
+/* Your terms, one by one: a chart like the calendar's co-op sequences. */
+.pw-termsbtn { border: 1px solid var(--rule); background: none; border-radius: 8px; padding: 0.3rem 0.7rem; cursor: pointer; font: inherit; }
+.pw-termsbtn:hover { background: var(--soft); }
+.pw-terms { width: min(44rem, 96vw); }
+.pw-termsbody { overflow: auto; padding: 0.7rem 1.1rem 0.8rem; min-height: 0; flex: 1 1 auto; max-height: calc(92vh - 10rem); }
+.pw-tpat { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; margin: 0 0 0.6rem; font-size: 0.92rem; }
+.pw-tpat label { display: flex; gap: 0.35rem; align-items: center; min-width: 0; max-width: 100%; }
+.pw-tpat select { min-width: 0; max-width: 100%; }
+.pw-tchart { border-collapse: separate; border-spacing: 0.35rem; width: 100%; table-layout: fixed; margin: 0 -0.35rem; }
+.pw-tchart thead th { font-size: 0.82rem; color: var(--muted); font-weight: 600; text-align: left; padding: 0 0.2rem; }
+.pw-tchart tbody th { width: 4.2rem; font-size: 0.82rem; color: var(--muted); font-weight: 600; text-align: left; vertical-align: top; padding-top: 0.45rem; white-space: nowrap; }
+.pw-tchart thead td { width: 4.2rem; }
+.pw-tc { border: 1px solid var(--rule); border-radius: 8px; padding: 0.3rem 0.35rem 0.35rem; vertical-align: top; background: var(--paper); }
+.pw-tc.c { background: repeating-linear-gradient(135deg, var(--soft) 0 8px, var(--paper) 8px 16px); }
+.pw-tc.o { background: color-mix(in srgb, var(--soft) 45%, var(--paper)); color: var(--muted); }
+.pw-tc.added { border-style: dashed; }
+.pw-tdone { font-weight: 500; color: var(--muted); }
+.pw-tnarrow { display: none; }
+.pw-tlab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.3rem; align-items: baseline; font-size: 0.82rem; }
+.pw-tlab b { font-stretch: 87.5%; font-size: 0.92rem; }
+.pw-tnotes { font-size: 0.75rem; line-height: 1.25; margin-top: 0.1rem; }
+.pw-tseg { display: flex; margin-top: 0.3rem; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--paper); }
+.pw-tseg button { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0.18rem 0; font-size: 0.75rem; cursor: pointer; color: var(--ink); }
+.pw-tseg button + button { border-left: 1px solid var(--rule); }
+.pw-tseg button:hover { background: var(--soft); }
+.pw-tseg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); font-weight: 650; }
+.pw-tnone { border: 0; }
+.pw-tsum { margin: 0.7rem 0 0; font-size: 0.92rem; }
+.pw-tmore { margin: 0.4rem 0 0; font-size: 0.9rem; }
+@media (max-width: 34rem) {
+  .pw-tchart { border-spacing: 0.2rem; margin: 0 -0.2rem; }
+  .pw-tchart tbody th, .pw-tchart thead td { width: 2.6rem; white-space: normal; }
+  .pw-tc { padding: 0.25rem; }
+  .pw-tseg { flex-direction: column; }
+  .pw-twide { display: none; }
+  .pw-tnarrow { display: inline; }
+  .pw-tseg button + button { border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media print { .pw-termsbtn { display: none !important; } }
+
+/* Streams under a program (AFM's Analytics Stream): a switch, and its notes when on. */
+.pw-stream { margin: 0.5rem 0 0; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); border-radius: 8px; font-size: 0.9rem; max-width: 44rem; }
+.pw-stream.on { background: color-mix(in srgb, var(--soft) 50%, var(--paper)); }
+.pw-stream p { margin: 0; }
+.pw-stream p + p { margin-top: 0.3rem; }
+.pw-stream ul { margin: 0.35rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
+.pw-switch { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid var(--rule); background: var(--paper); border-radius: 999px; padding: 0.12rem 0.6rem 0.12rem 0.25rem; cursor: pointer; font: inherit; font-weight: 650; }
+.pw-switch::before { content: ''; width: 1.6rem; height: 0.95rem; border-radius: 999px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--rule); transition: background 0.15s; background-image: radial-gradient(circle at 0.48rem 50%, var(--paper) 0.33rem, transparent 0.36rem); }
+.pw-switch[aria-checked="true"]::before { background-color: var(--ink); background-image: radial-gradient(circle at 1.12rem 50%, var(--paper) 0.33rem, transparent 0.36rem); }
+.pw-autopick { font-size: 0.75rem; font-weight: 600; padding: 0.02rem 0.35rem; border-radius: 4px; background: var(--soft); color: var(--muted); }
