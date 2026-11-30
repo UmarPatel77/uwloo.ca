@@ -21,6 +21,14 @@ export const UNIT = 0.5; // a usual course, for turning units into a number of c
 // later copies of one are keyed "PMATH4XX#2", "PMATH4XX#3"…
 export const isPlaceholder = (code) => /^[A-Z]{2,8}(?:\dXX|XXX)$/.test(code) || code === 'ELECTIVE';
 export const baseCode = (key) => String(key).replace(/#\d+$/, '');
+/** Whether a placeholder could be this course: an ELECTIVE any course, "MUSIC2XX" a MUSIC course at the 200
+ *  level, "MUSICXXX" any MUSIC course. */
+export function standsFor(ph, code) {
+  if (!isPlaceholder(ph) || isPlaceholder(code)) return false;
+  if (ph === 'ELECTIVE') return true;
+  const c = /^([A-Z]{2,8})(\d)\d\d[A-Z]?$/.exec(code);
+  return Boolean(c) && ph.slice(0, -3) === c[1] && (ph.at(-3) === 'X' || ph.at(-3) === c[2]);
+}
 /** Adds a placeholder (or a course) to a Map of planned courses under a free key. */
 export function addPlanned(map, code, value = { units: UNIT }) {
   let key = code;
@@ -656,6 +664,15 @@ export function cleanState(s, { slots = 7, types = [] } = {}) {
   if (text(s.exfac)) out.exfac = text(s.exfac);
   if (text(s.goal, 200)) out.goal = text(s.goal, 200);
   if (s.live === 0) out.live = 0;
+  // Credits coming in, held before 1A: a result Waterloo gives credit for ({x: 'AP:calculus-bc'}, read by
+  // credits.js as the program takes it) or a course ({c: 'MATH137'}, credit from another school).
+  const seen = new Set();
+  const pre = (Array.isArray(s.pre) ? s.pre : [])
+    .filter(isObj)
+    .map((e) => (typeof e.x === 'string' && /^[A-Z]{2,4}:[a-z0-9-]{1,60}$/.test(e.x) ? { x: e.x } : cleanCode(e.c) ? { c: e.c } : null))
+    .filter((e) => e && !seen.has(e.x ?? e.c) && seen.add(e.x ?? e.c))
+    .slice(0, 40);
+  if (pre.length) out.pre = pre;
   // Streams switched on (an AFM student's Analytics Stream), and "CS and STAT where there's a choice".
   const streams = [...new Set((Array.isArray(s.streams) ? s.streams : []).filter((x) => typeof x === 'string' && /^[a-z0-9-]{1,40}$/.test(x)))].slice(0, 8);
   if (streams.length) out.streams = streams;
@@ -1413,8 +1430,11 @@ export const WT_SLOTS = 2;
  * nothing planned can meet still go in their year, for the grid to flag.
  * rows: [{kind: 'study'|'coop'|'off', season: 'F'|'W'|'S', codes: [...]}]; want: [{code, at}]; from: the first
  * row to put courses in (earlier ones are done). → {placed: [{code, row}], left: [codes with no room]}
+ * A term's load is its courses of half a unit or more: a lab or a quarter course rides along with them ("five
+ * lecture courses and their labs"), up to `max` cells. caps: Map row → the most such courses that term, whatever
+ * `load` says (no overload in 1A). had: codes held before the first row (credits coming in).
  */
-export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0, equiv, plans = [], early = false } = {}) {
+export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0, equiv, plans = [], early = false, had = [], caps = null } = {}) {
   const lv = levels(rows);
   const study = rows.map((r, i) => (r.kind === 'study' && i >= from ? i : -1)).filter((i) => i >= 0);
   // PD courses and work-term reports are taken on work terms (two courses there at most).
@@ -1435,11 +1455,14 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
     if (!s || !(s[0] + s[1] + s[2])) return true;
     return s['FWS'.indexOf(rows[i].season)] > 0;
   };
-  const before = (i) => new Set(cells.slice(0, i).flat());
+  const held = [...had].map(baseCode);
+  const before = (i) => new Set([...held, ...cells.slice(0, i).flat()]);
+  const full = (c) => isPlaceholder(c) || (courses[c]?.[1] ?? UNIT) >= UNIT;
+  const room = (i, code) => cells[i].length < max && (!full(code) || cells[i].filter(full).length < Math.min(load, caps?.get(i) ?? Infinity));
   // Requisites nothing in the plan can meet (a prerequisite not picked yet) don't hold a course back: it
   // goes in its year, at the level its requisites name, and the grid flags it.
   const wanted = new Set(want.map((w) => w.code));
-  const everything = new Set([...cells.flat(), ...wanted]);
+  const everything = new Set([...held, ...cells.flat(), ...wanted]);
   const meetable = (tree, code) => !tree?.length || holds(tree, everything, ownCtx(code, { plans, equiv })) !== false;
   const levelNeeded = (tree) => {
     let best = null;
@@ -1517,7 +1540,7 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
           // At most a year early, and only where its prerequisites are already in the terms before.
           const y = yearOf(w.code);
           const pre = courses[w.code]?.[2];
-          const i = WORK_COURSE.test(w.code) ? null : study.find((x) => year(x) >= y - 1 && cells[x].length < load && ok(w.code, x) && (!pre?.length || holds(pre, before(x), ownCtx(w.code, { level: lv[x], plans, equiv })) !== false));
+          const i = WORK_COURSE.test(w.code) ? null : study.find((x) => year(x) >= y - 1 && room(x, w.code) && ok(w.code, x) && (!pre?.length || holds(pre, before(x), ownCtx(w.code, { level: lv[x], plans, equiv })) !== false));
           if (i != null) put(w, i);
           else next.push(w);
           continue;
@@ -1532,7 +1555,7 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
         const onWork = WORK_COURSE.test(w.code) && work.length;
         const i = onWork
           ? work.find((x) => cells[x].length < WT_SLOTS && !cells[x].some((c) => numbered(c)?.[0] === kin)) ?? work.find((x) => cells[x].length < WT_SLOTS)
-          : study.find((x) => x >= w.t.i && cells[x].length < load && (!strict || ok(w.code, x)));
+          : study.find((x) => x >= w.t.i && room(x, w.code) && (!strict || ok(w.code, x)));
         if (i != null) put(w, i);
         else next.push(w);
       }
@@ -1857,9 +1880,80 @@ export function facultyOf(p) {
   if (joint) return { group: joint.replace(/,? and /g, ' and '), college: null };
   return { group: college ? 'Arts' : '', college };
 }
+/** The one faculty whose regulations a major's students go by: a joint program's is the one that runs it (Software
+ *  Engineering: Engineering; Computing and Financial Management and BMath plans: Mathematics; else the first). */
+export function homeFaculty(p) {
+  if (!p) return '';
+  const g = facultyOf(p).group;
+  if (FACULTY_ORDER.includes(g)) return g;
+  const n = String(p.n ?? '');
+  if (/Software Engineering/.test(n)) return 'Engineering';
+  if (g.includes('Mathematics') && /Computing and Financial Management|Bachelor of (?:Mathematics|Computer Science)/.test(n)) return 'Mathematics';
+  return FACULTY_ORDER.find((f) => g.includes(f)) ?? '';
+}
 /** Faculties in the calendar's order, then joint ones A to Z, then plans in none. */
 export const FACULTY_ORDER = ['Arts', 'Engineering', 'Environment', 'Health', 'Mathematics', 'Science'];
 export const facultyRank = (g) => (FACULTY_ORDER.includes(g) ? FACULTY_ORDER.indexOf(g) : g ? 50 : 99);
+
+// ---------------- loads and overloads ----------------
+
+// What a term holds before it's an overload, and who may take one, faculty by faculty: each faculty's regulations
+// in the 2023–24 calendar (academic-calendar-archive.uwaterloo.ca: ARTS-Course-Load, SCI-Term-Unit-Load,
+// MATH-Math-Faculty-Policies, ENV-Courses-Enrolment-and-Grades, HEA-Course-Load) and Engineering's advising pages
+// (an extra course from 2A; none in 1A). No faculty gives one in 1A: each rule rests on an average or on courses
+// already completed. In 1B only Mathematics and Science do, on an 80% average from 1A; Engineering leaves 1B to its
+// First-Year Office. from: the first level its own rule can apply; avg: the average it asks for; units: the most
+// units a term before permission, where the calendar counts in units.
+export const LOAD_RULES = {
+  Arts: { say: 'a sixth course takes your advisor’s permission and an overall average of 75% on at least 10 completed courses', from: '2A', avg: 75 },
+  Engineering: { say: 'an extra course is for 2A and up, with 75% in your last study term and your advisor’s approval (3.5 units at most); in 1B it’s the First-Year Engineering Office’s call', from: '2A', avg: 75 },
+  Environment: { say: 'more than 2.5 units takes your advisor’s approval for exceptional circumstances (3.0 or 3.25 units; 3.5 by petition)', from: null },
+  Health: { say: 'five courses (2.5 units) is the load its calendar gives; more is your advisor’s call', from: null },
+  Mathematics: { say: 'up to 2.75 units without asking; Excellent standing (a cumulative average of 80% or more) raises that to 3.25', from: '1B', avg: 80, units: 2.75 },
+  Science: { say: 'five lecture courses and their labs, 3.25 units at most; a sixth lecture course normally takes a cumulative average above 80% (a seventh, 90% and a petition)', from: '1B', avg: 80, units: 3.25 },
+};
+/** The faculty a rule goes by: "Mathematics and Arts" → Mathematics (the first the calendar's order names). */
+const loadFaculty = (faculty) => FACULTY_ORDER.find((f) => String(faculty ?? '').includes(f)) ?? '';
+/** A term's load: its courses (n), the ones of half a unit or more (lec: a lab or a quarter course rides along with
+ *  them), and its units. PD courses and work-term reports aren't in it. */
+export function termLoad(codes, courses = {}) {
+  let n = 0;
+  let lec = 0;
+  let units = 0;
+  for (const raw of codes ?? []) {
+    const c = baseCode(raw ?? '');
+    if (!c || WORK_COURSE.test(c)) continue;
+    const u = isPlaceholder(c) ? UNIT : courses[c]?.[1] ?? UNIT;
+    n++;
+    units += u;
+    if (u >= UNIT) lec++;
+  }
+  return { n, lec, units };
+}
+/** How far over a usual load a term is: 0 not, 1 an overload, 2 two courses or more over. normal: courses a term
+ *  (5); fixed: it's a term-by-term program's own number, which counts every course, labs too. Mathematics and
+ *  Science also count in units (2.75 and 3.25). */
+export function overload(load, { normal = 5, faculty = '', fixed = false } = {}) {
+  if (fixed) return load.n > normal + 1 ? 2 : load.n > normal ? 1 : 0;
+  const cap = LOAD_RULES[loadFaculty(faculty)]?.units;
+  return load.lec > normal + 1 ? 2 : load.lec > normal || (cap != null && load.units > cap + 1e-9) ? 1 : 0;
+}
+/** Whether a faculty gives an overload at a level. → {can: false | 'avg' | 'ask', avg, text}: no; yes with an
+ *  average (avg); or only by asking (no rule of its own to plan on). */
+export function overloadRule(faculty, level) {
+  const f = loadFaculty(faculty);
+  const r = LOAD_RULES[f];
+  const first = level === '1A' || level === '1B';
+  if (!r) return { can: level === '1A' ? false : 'ask', avg: null, text: level === '1A' ? 'No faculty gives a first-term student an overload: each one’s rule rests on an average or on courses already completed.' : 'An overload takes your faculty’s permission, usually on an average of 75 or 80%.' };
+  const rule = `${f}: ${r.say}.`;
+  if (level === '1A') return { can: false, avg: null, text: `No overload in 1A. ${rule}` };
+  if (level === '1B') {
+    if (r.from === '1B') return { can: 'avg', avg: r.avg, text: `In 1B it takes an average of ${r.avg}% in 1A. ${rule}` };
+    if (r.from === '2A' && f === 'Arts') return { can: false, avg: null, text: `No overload in first year. ${rule}` };
+    return { can: 'ask', avg: null, text: `Not in 1B without asking. ${rule}` };
+  }
+  return { can: r.avg && !first ? 'avg' : 'ask', avg: r.avg ?? null, text: `${rule[0].toUpperCase()}${rule.slice(1)}` };
+}
 
 // ---------------- going deep in a field ----------------
 
@@ -1954,16 +2048,28 @@ export const averageOf = (w) => {
  * course has the last Fall; AMATH 250, which AMATH 445 needs and AMATH 445 runs only in Winter, has the term
  * before the last Winter). Then the ones more of the rest wait on, then the better destination.
  *   rows: [{kind: 'study'|'coop'|'off', term, codes}]; want: codes, prerequisites first; per: the most of them a
- *   term; max: the most courses a term in all (what's there counts); from: the first row to use; ran: data.ran;
- *   weight: Map code → how much it matters, for two that want the same last seat (the better destination wins).
- * → {placed: [{code, row, last, maybe}], left: [codes], late: [codes]}. last: its last chance in these terms;
- *   maybe: the term isn't confirmed (a new course); late: ones that can't fit these terms however they're laid out.
+ *   term; max: the most courses a term in all (what's there counts, a course under half a unit, a lab, riding
+ *   along with its lecture); slots: the cells a term has; from: the first row to use; ran: data.ran;
+ *   weight: Map code → how much it matters, for two that want the same last seat (the better destination wins);
+ *   had: codes held before the first row (credits coming in); swap: a course may take the place of a course the
+ *   plan left open in a term (standsFor: an Elective, or a placeholder of its own subject and level).
+ * → {placed: [{code, row, last, maybe, takes}], left: [codes], late: [codes], free, open}. last: its last chance in
+ *   these terms; maybe: the term isn't confirmed (a new course); takes: the placeholder it took the place of; late:
+ *   ones that can't fit these terms however they're laid out; free, open: Map row → seats left afterwards (empty
+ *   ones; and those plus the open placeholders).
  */
-export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0, equiv, plans = [], ran = null, weight = null } = {}) {
+export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0, equiv, plans = [], ran = null, weight = null, had = [], swap = false, slots = 7 } = {}) {
   const lv = levels(rows);
   const cells = rows.map((r) => (r.kind !== 'off' ? (r.codes ?? []).filter(Boolean).map(baseCode) : []));
+  // A load counts courses of half a unit or more (a lab rides along with its lecture), as arrange does.
+  const weighs = (c) => isPlaceholder(c) || (courses[c]?.[1] ?? UNIT) >= UNIT;
+  // swap: an open placeholder in these terms is a seat too, for a course it could be (standsFor): an Elective for
+  // any of them, "MUSIC 2XX" for a MUSIC course at that level. What takes one is placed with {takes}, and the
+  // placeholder is gone from the term, so the term holds as many courses as it did.
+  const openAt = rows.map((r, i) => (swap && r.kind === 'study' && i >= from ? cells[i].filter(isPlaceholder) : []));
+  const held = [...had].map(baseCode);
   const study = rows.map((r, i) => (r.kind === 'study' && i >= from ? i : -1)).filter((i) => i >= 0);
-  const wanted = [...new Set(want)].filter((c) => !cells.some((x) => x.includes(c)));
+  const wanted = [...new Set(want)].filter((c) => !held.includes(c) && !cells.some((x) => x.includes(c)));
   const set = new Set(wanted);
   const idx = new Map(wanted.map((c, k) => [c, k]));
   const exp = new Map();
@@ -2024,15 +2130,16 @@ export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0,
   }
   const deadline = (c) => dl.get(c) ?? -1;
   const fits = (c) => rel.get(c) <= deadline(c);
-  const done = (i) => new Set(cells.slice(0, i).flat());
+  const done = (i) => new Set([...held, ...cells.slice(0, i).flat()]);
   const ctxAt = (c, i) => ownCtx(c, { level: lv[i], plans, equiv });
   const placed = [];
   const pending = new Set(wanted);
   for (const i of study) {
     if (!pending.size) break;
     const before = done(i);
-    const room = () => Math.min(per - placed.filter((p) => p.row === i).length, max - cells[i].length);
-    if (room() <= 0) continue;
+    const mine = placed.filter((p) => p.row === i).length;
+    const empty = Math.max(0, Math.min(max - cells[i].filter(weighs).length, slots - cells[i].length));
+    if (per - mine <= 0 || (empty <= 0 && !openAt[i].length)) continue;
     const ready = [...pending].filter((c) => runsIn(c, i) !== 'no' && holds(courses[c]?.[2], before, ctxAt(c, i)) !== false);
     // Scarcity: how many of the terms left it could still go in.
     const chances = (c) => study.filter((x) => x >= i && runsIn(c, x) === 'yes').length;
@@ -2046,10 +2153,23 @@ export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0,
     };
     ready.sort(cmp);
     let pick = [];
+    let took = new Map();
     for (let round = 0; round < 4; round++) {
       pick = [];
+      took = new Map();
+      const open = [...openAt[i]];
+      let free = empty;
+      let room = slots - cells[i].length;
       for (const c of ready) {
-        if (pick.length >= room()) break;
+        if (pick.length >= per - mine) break;
+        // Its own kind of seat first (a MUSIC 2XX for MUSIC 270), then an elective's, then an empty one.
+        let k = open.findIndex((ph) => ph !== 'ELECTIVE' && standsFor(ph, c));
+        if (k < 0) k = open.findIndex((ph) => standsFor(ph, c));
+        if (k >= 0) took.set(c, open.splice(k, 1)[0]);
+        else if (room > 0 && (free > 0 || !weighs(c))) {
+          room--;
+          if (weighs(c)) free--;
+        } else continue;
         pick.push(c);
       }
       // A corequisite has to be in this term or before: drop what's missing one, and fill again.
@@ -2059,12 +2179,20 @@ export function schedule(rows, want, { courses = {}, per = 5, max = 6, from = 0,
       for (const c of bad) ready.splice(ready.indexOf(c), 1);
     }
     for (const c of pick) {
+      const takes = took.get(c);
+      if (takes) {
+        cells[i].splice(cells[i].indexOf(takes), 1);
+        openAt[i].splice(openAt[i].indexOf(takes), 1);
+      }
       cells[i].push(c);
       pending.delete(c);
-      placed.push({ code: c, row: i, last: runsIn(c, i) !== 'maybe' && chances(c) <= 1 && study.filter((x) => x > i).length > 0, maybe: runsIn(c, i) === 'maybe' });
+      placed.push({ code: c, row: i, last: runsIn(c, i) !== 'maybe' && chances(c) <= 1 && study.filter((x) => x > i).length > 0, maybe: runsIn(c, i) === 'maybe', ...(takes ? { takes } : {}) });
     }
   }
-  return { placed, left: wanted.filter((c) => pending.has(c)), late: wanted.filter((c) => !fits(c)) };
+  // The seats each term still has: free: empty ones; open: those and, with swap, its open placeholders.
+  const free = new Map(study.map((i) => [i, Math.max(0, Math.min(max - cells[i].filter(weighs).length, slots - cells[i].length))]));
+  const open = new Map(study.map((i) => [i, free.get(i) + openAt[i].length]));
+  return { placed, left: wanted.filter((c) => pending.has(c)), late: wanted.filter((c) => !fits(c)), open, free };
 }
 
 /** The lowest grade a tree asks of one course it names (0: none). */
@@ -2382,12 +2510,12 @@ export function route({ courses = {}, plans = [], have = new Map(), fit = new Ma
  * A route that fits in the terms given: route() picks, schedule() lays out, and a destination that doesn't fit
  * (its chain is too long for the terms, or it doesn't run in them) is set aside and the room goes to others.
  * Nothing stays in that isn't a destination placed or needed by one. opts: route()'s, and rows, from, per, max,
- * ran for schedule(); pack: fill seats left with more destinations (false: just the route); packTo: only seats
- * before this row (not terms added only for room). → route()'s result for what's placed, plus placed (schedule()'s), later: destinations that
- * didn't fit (for a term or two more).
+ * slots, ran, had, swap for schedule(); pack: fill the empty seats left with more destinations (false: just the
+ * route); packTo: only seats before this row (not terms added only for room). → route()'s result for what's
+ * placed, plus placed (schedule()'s), later: destinations that didn't fit (for a term or two more).
  */
 export function deepPlan(opts) {
-  const { rows, from = 0, per = 5, max = 6, ran = null, courses = {}, plans = [], equiv, pack = true, packTo = rows.length } = opts;
+  const { rows, from = 0, per = 5, max = 6, ran = null, courses = {}, plans = [], equiv, pack = true, packTo = rows.length, had = [], swap = false, slots = 7 } = opts;
   const exclude = new Set(opts.exclude ?? []);
   const later = [];
   const scores = new Map();
@@ -2399,7 +2527,7 @@ export function deepPlan(opts) {
     // A destination weighs its score; what it takes first, the most of the destinations it's for.
     const weight = new Map(r.summits.map((x) => [x.code, x.score]));
     for (const x of r.spine) weight.set(x.code, Math.max(0, ...x.for.map((c) => weight.get(c) ?? 0)));
-    s = schedule(rows, r.order, { courses, per, max, from, equiv, plans, ran, weight });
+    s = schedule(rows, r.order, { courses, per, max, from, equiv, plans, ran, weight, had, swap, slots });
     const placed = new Set(s.placed.map((p) => p.code));
     const lost = r.summits.filter((x) => !placed.has(x.code));
     if (!lost.length) break;
@@ -2415,22 +2543,14 @@ export function deepPlan(opts) {
   }
   // Seats left (a chain that has to wait for MATH 137 leaves the first terms light): more destinations that fit in
   // them without moving anything already placed, the best first.
-  const seats = () => rows.reduce((t, row, i) => {
-    if (row.kind !== 'study' || i < from || i >= packTo) return t;
-    const mine = s.placed.filter((p) => p.row === i).length;
-    const there = (row.codes ?? []).filter(Boolean).length;
-    return t + Math.max(0, Math.min(per - mine, max - there - mine));
-  }, 0);
+  // (Extra destinations go only as far as the empty seats: an open elective isn't theirs to take unasked.)
+  const seatsAt = (i) => Math.max(0, Math.min(per - s.placed.filter((p) => p.row === i).length, s.free.get(i) ?? 0));
+  const seats = () => rows.reduce((t, row, i) => (row.kind !== 'study' || i < from || i >= packTo ? t : t + seatsAt(i)), 0);
   let tries = 0;
   const close = r.close;
   const fitOf = r.fitOf;
   // Only the terms with a seat matter: a candidate that runs in none of their seasons isn't worth a try.
-  const openSeasons = () => new Set(rows.flatMap((row, i) => {
-    if (row.kind !== 'study' || i < from || i >= packTo) return [];
-    const mine = s.placed.filter((p) => p.row === i).length;
-    const there = (row.codes ?? []).filter(Boolean).length;
-    return Math.min(per - mine, max - there - mine) > 0 ? ['FWS'.indexOf(termSeason(row.term))] : [];
-  }));
+  const openSeasons = () => new Set(rows.flatMap((row, i) => (row.kind !== 'study' || i < from || i >= packTo || seatsAt(i) <= 0 ? [] : ['FWS'.indexOf(termSeason(row.term))])));
   for (const [cand] of pack ? [...scores].sort((a, b) => b[1] - a[1]) : []) {
     if (seats() <= 0 || tries >= 40) break;
     const now = new Set(s.placed.map((p) => p.code));
@@ -2443,7 +2563,7 @@ export function deepPlan(opts) {
     tries++;
     const order = [...r.order, ...add];
     const weight = new Map([...r.summits.map((x) => [x.code, x.score]), [cand, scores.get(cand) ?? 0]]);
-    const s2 = schedule(rows, order, { courses, per, max, from, equiv, plans, ran, weight });
+    const s2 = schedule(rows, order, { courses, per, max, from, equiv, plans, ran, weight, had, swap, slots });
     const p2 = new Set(s2.placed.map((p) => p.code));
     if (![...now].every((x) => p2.has(x)) || !add.every((x) => p2.has(x)) || s2.placed.some((p) => add.includes(p.code) && p.row >= packTo)) continue;
     s = s2;
@@ -2472,46 +2592,156 @@ export function deepPlan(opts) {
 }
 
 /**
- * Pausing a program for a route: the courses of the program that can move up into the terms put in, where the
- * route leaves seats (its chains wait on a prerequisite, so it can't fill every seat at once). Each move keeps its
- * prerequisites before it, its corequisites with or before it, its season, and clear of antirequisites. Program
- * order is kept: the earliest courses move first, real courses before placeholders.
- *   rows: [{kind, term, codes}] with the route already in; into: the rows put in; room: Map row → seats to fill.
- * → [{code, from, to}]
+ * Moving courses up to earlier terms, one term at a time. Each move keeps a course's prerequisites before it, its
+ * corequisites with or before it, its season, and clear of antirequisites; a course that has to be taken with
+ * another in its term (a lab and its lecture) moves with it or not at all. Order is kept: the earliest courses
+ * move first, real courses before placeholders. had: codes held before the first row (credits coming in).
+ * → {cells, moves, fill(i, free, first)}: fill puts up to `free` courses into row i from the study rows `first` on.
  */
-export function pullForward(rows, { into = [], room = new Map(), courses = {}, plans = [], equiv, ran = null, skip = new Set() } = {}) {
+function mover(rows, { courses = {}, plans = [], equiv, ran = null, skip = new Set(), had = [] } = {}) {
   const lv = levels(rows);
   const cells = rows.map((r) => (r.kind !== 'off' ? (r.codes ?? []).filter(Boolean).map(baseCode) : []));
+  const held = [...had].map(baseCode);
   const moves = [];
-  const end = Math.max(-1, ...into);
-  for (const i of [...into].sort((a, b) => a - b)) {
-    let free = room.get(i) ?? 0;
-    for (let j = end + 1; j < rows.length && free > 0; j++) {
+  // c, from row j up to row i; group: what moves with it.
+  const can = (c, i, j, group = []) => {
+    if (isPlaceholder(c)) return true;
+    const x = courses[c];
+    if (!x || expected(c, rows[i].term, courses, ran).v === 'no') return false;
+    const before = new Set([...held, ...cells.slice(0, i).flat()]);
+    const ctx = ownCtx(c, { level: lv[i], plans, equiv });
+    if (holds(x[2], before, ctx) === false) return false;
+    if (x[3]?.length && holds(x[3], new Set([...before, ...cells[i], ...group]), ctx) === false) return false;
+    if (cells[i].some((o) => antiLists(c, o, courses) || antiLists(o, c, courses))) return false;
+    if ([...before].some((o) => antiLists(c, o, courses))) return false;
+    // A course it passes on the way up mustn't be one that can't follow it (one listing it as an antirequisite).
+    if (cells.slice(i + 1, j).flat().some((o) => antiLists(o, c, courses))) return false;
+    return true;
+  };
+  // hold: terms that keep at least one of their courses whatever is taken from them.
+  const hold = new Set();
+  const fill = (i, free, first) => {
+    for (let j = Math.max(first, i + 1); j < rows.length && free > 0; j++) {
       if (rows[j].kind !== 'study') continue;
       const list = [...cells[j]].sort((a, b) => isPlaceholder(a) - isPlaceholder(b));
       for (const c of list) {
         if (free <= 0) break;
-        if (skip.has(c) || WORK_COURSE.test(c)) continue;
-        if (!isPlaceholder(c)) {
-          const x = courses[c];
-          if (!x || expected(c, rows[i].term, courses, ran).v === 'no') continue;
-          const before = new Set(cells.slice(0, i).flat());
-          const ctx = ownCtx(c, { level: lv[i], plans, equiv });
-          if (holds(x[2], before, ctx) === false) continue;
-          if (x[3]?.length && holds(x[3], new Set([...before, ...cells[i]]), ctx) === false) continue;
-          if (cells[i].some((o) => antiLists(c, o, courses) || antiLists(o, c, courses))) continue;
-          if ([...before].some((o) => antiLists(c, o, courses))) continue;
-          // A course it passes on the way up mustn't be one that can't follow it (one listing it as an antirequisite).
-          if (cells.slice(i + 1, j).flat().some((o) => antiLists(o, c, courses))) continue;
+        if (!cells[j].includes(c) || skip.has(c) || WORK_COURSE.test(c)) continue;
+        let group = [c];
+        if (!can(c, i, j)) {
+          const with_ = isPlaceholder(c) ? [] : [...new Set(needCodes(courses[c]?.[3]))].filter((p) => p !== c && cells[j].includes(p) && !skip.has(p));
+          if (!with_.length || with_.length + 1 > free) continue;
+          group = [c, ...with_];
+          if (!group.every((g) => can(g, i, j, group))) continue;
         }
-        cells[j].splice(cells[j].indexOf(c), 1);
-        cells[i].push(c);
-        moves.push({ code: c, from: j, to: i });
-        free--;
+        if (hold.has(j) && cells[j].length - group.length < 1) continue;
+        for (const g of group) {
+          cells[j].splice(cells[j].indexOf(g), 1);
+          cells[i].push(g);
+          moves.push({ code: g, from: j, to: i });
+          free--;
+        }
       }
     }
+  };
+  return { cells, moves, fill, hold };
+}
+
+/**
+ * Pausing a program for a route: the courses of the program that can move up into the terms put in, where the
+ * route leaves seats (its chains wait on a prerequisite, so it can't fill every seat at once).
+ *   rows: [{kind, term, codes}] with the route already in; into: the rows put in; room: Map row → seats to fill.
+ * → [{code, from, to}]
+ */
+export function pullForward(rows, { into = [], room = new Map(), ...opts } = {}) {
+  const m = mover(rows, opts);
+  const end = Math.max(-1, ...into);
+  for (const i of [...into].sort((a, b) => a - b)) m.fill(i, room.get(i) ?? 0, end + 1);
+  return m.moves;
+}
+
+/**
+ * A pause, whole. Your program's next courses move up into the terms put in (pullForward); then the program
+ * closes up behind them: each of its study terms, in order, takes courses from the terms after it, so the seats
+ * that emptied end up at the end of the plan and no term in the middle is left empty or half empty (a term that
+ * was light stays light, and a course that can't move up, for a prerequisite or its season, stays where it is).
+ *   drop: placeholders the route's courses stand in for (an open Elective each, say): they come out first.
+ *   spare: the plan was whole without its empty last terms, so those come off too (not only ones this emptied).
+ * How far a term fills depends on what follows it. Where no work term comes after, each takes as many as it held
+ * and the terms left empty at the end come off. A study term with a work term after it can't come off (nor the
+ * one the last work term leads into: a degree ends on a study term). When there are such terms, what's left of
+ * the program is shared evenly over them and the seats of the terms put in, so none of them stands empty while
+ * another is full; nothing dropped empties one, and one that would still end up empty (nothing left runs in its
+ * season) keeps the last of its own courses.
+ * → {moves: [{code, from, to}], cells: each row's codes afterwards, dropped: [{code, row}], keep: how many rows
+ *    are left once the empty study terms at the very end come off}
+ */
+export function pause(rows, { into = [], room = new Map(), drop = [], spare = false, ...opts } = {}) {
+  const end = Math.max(-1, ...into);
+  const after = rows.map((r, i) => (r.kind === 'study' && i > end ? i : -1)).filter((i) => i >= 0);
+  const lastCoop = rows.findLastIndex((r) => r.kind === 'coop');
+  // The last study term that has to stay whatever it holds: the one the last work term leads into.
+  const stay = lastCoop > end ? after.find((i) => i > lastCoop) ?? lastCoop : -1;
+  const seats = [...into].sort((x, y) => x - y);
+  // held: terms that keep the last of their courses, whatever else is taken from them.
+  const lay = (held) => {
+    const m = mover(rows, opts);
+    for (const i of held) m.hold.add(i);
+    const size = m.cells.map((c) => c.length);
+    const share = after.filter((i) => i <= stay && size[i] > 0);
+    // What's dropped comes from a term that can come off once it's empty (the latest of them); failing that,
+    // from the fullest of the terms that stay (the latest of those), and never the last course of one.
+    const dropped = [];
+    for (const ph of drop) {
+      const has = after.filter((i) => m.cells[i].includes(ph));
+      const tail = has.filter((i) => i > stay);
+      const full = has.filter((i) => i <= stay && m.cells[i].length > 1);
+      const i = tail.length ? tail.at(-1) : full.length ? full.reduce((x, y) => (m.cells[y].length >= m.cells[x].length ? y : x)) : -1;
+      if (i < 0) continue;
+      m.cells[i].splice(m.cells[i].lastIndexOf(ph), 1);
+      dropped.push({ code: ph, row: i });
+    }
+    const left = (from) => after.reduce((t, j) => (j >= from ? t + m.cells[j].length : t), 0);
+    if (!share.length) {
+      for (const i of seats) m.fill(i, room.get(i) ?? 0, end + 1);
+      for (const i of after) m.fill(i, size[i] - m.cells[i].length, i + 1);
+    } else {
+      // An even share: what's still after the terms put in, over their seats and the terms that stay.
+      const open = seats.filter((i) => (room.get(i) ?? 0) > 0);
+      open.forEach((i, k) => m.fill(i, Math.min(room.get(i), Math.ceil(left(end + 1) / (open.length - k + share.length))), end + 1));
+      for (const i of after) {
+        const k = share.indexOf(i);
+        const target = k < 0 ? size[i] : Math.min(size[i], Math.ceil(left(i) / (share.length - k)));
+        m.fill(i, target - m.cells[i].length, i + 1);
+      }
+    }
+    return { m, size, share, dropped };
+  };
+  // A term that stays and still ends up empty (what was left for it doesn't run in its season) keeps the last of
+  // its own courses instead: laid out again with that one held back.
+  const held = new Set();
+  let out = lay(held);
+  for (let n = 0; n < 4; n++) {
+    const empty = out.share.filter((i) => !out.m.cells[i].length && !held.has(i));
+    if (!empty.length) break;
+    for (const i of empty) held.add(i);
+    out = lay(held);
   }
-  return moves;
+  const { m, size, dropped } = out;
+  let keep = rows.length;
+  let cut = 0;
+  while (keep > end + 1) {
+    const r = rows[keep - 1];
+    if (r.kind === 'off') {
+      keep--;
+      continue;
+    }
+    if (r.kind !== 'study' || m.cells[keep - 1].length || keep - 1 <= stay || (!size[keep - 1] && !spare)) break;
+    keep--;
+    cut++;
+  }
+  if (!cut) keep = rows.length;
+  return { moves: m.moves, cells: m.cells, dropped, keep };
 }
 
 /** A plan's field, in plain words: "Astrophysics Minor" → "astrophysics"; "H-Physics & Astronomy" → "physics and astronomy". */

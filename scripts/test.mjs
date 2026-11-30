@@ -3081,6 +3081,130 @@ test('pathways: changing which terms are work terms (an 8-month work term, a swi
   assert.equal(h.rows[1].stash, undefined);
 });
 
+test('pathways: overloads faculty by faculty (none in 1A; in 1B only on an average, in Mathematics and Science)', () => {
+  // No faculty gives a first-term student one.
+  for (const f of ['Arts', 'Engineering', 'Environment', 'Health', 'Mathematics', 'Science', '']) assert.equal(PE.overloadRule(f, '1A').can, false, f);
+  // 1B: Mathematics and Science on 80% from 1A; Arts not before 10 completed courses; the rest only by asking.
+  assert.deepEqual(['Arts', 'Engineering', 'Environment', 'Health', 'Mathematics', 'Science'].map((f) => PE.overloadRule(f, '1B').can), [false, 'ask', 'ask', 'ask', 'avg', 'avg']);
+  assert.equal(PE.overloadRule('Mathematics', '1B').avg, 80);
+  assert.deepEqual(['Arts', 'Engineering', 'Mathematics', 'Science'].map((f) => PE.overloadRule(f, '3A').avg), [75, 75, 80, 80]);
+  assert.equal(PE.overloadRule('Environment', '3A').can, 'ask');
+  assert.match(PE.overloadRule('Arts', '2A').text, /75% on at least 10 completed courses/);
+  // The faculty a joint program's students go by.
+  const fac = (f, n) => PE.homeFaculty({ f, n });
+  assert.equal(fac('Faculty of Science', 'Psychology (Bachelor of Science - Honours)'), 'Science');
+  assert.equal(fac('Faculties of Engineering and Mathematics', 'Software Engineering (Bachelor of Software Engineering - Honours)'), 'Engineering');
+  assert.equal(fac('Faculties of Arts and Mathematics', 'Computing and Financial Management (Bachelor of Computing and Financial Management - Honours)'), 'Mathematics');
+  assert.equal(fac('Faculties of Arts and Mathematics', 'Mathematical Economics (Bachelor of Mathematics - Honours)'), 'Mathematics');
+  assert.equal(fac('Faculties of Arts and Mathematics', 'Mathematical Economics (Bachelor of Arts - Honours)'), 'Arts');
+  assert.equal(fac('Faculties of Arts and Environment', 'Sustainability and Financial Management (Bachelor of Sustainability and Financial Management - Honours)'), 'Arts');
+  assert.equal(fac('Faculty of Arts with Renison University College', 'Social Development Studies (Bachelor of Arts - Honours)'), 'Arts');
+  assert.equal(PE.homeFaculty(null), '');
+  // A term's load: labs ride along with their lectures, PD courses aren't in it, a placeholder is a course.
+  const C = { A: ['', 0.5], B: ['', 0.5], C: ['', 0.5], D: ['', 0.5], E: ['', 0.5], F: ['', 0.5], L1: ['', 0.25], L2: ['', 0.25], L3: ['', 0.25], PD1: ['', 0.5] };
+  assert.deepEqual(PE.termLoad(['A', 'B', 'L1', 'PD1', 'ELECTIVE', '', 'MATH1XX'], C), { n: 5, lec: 4, units: 2.25 });
+  const over = (codes, o) => PE.overload(PE.termLoad(codes, C), o);
+  const five = ['A', 'B', 'C', 'D', 'E'];
+  assert.equal(over([...five, 'L1', 'L2'], { faculty: 'Science' }), 0, 'five lectures and two labs: 3.0 units, a usual Science term');
+  assert.equal(over([...five, 'L1', 'L2', 'L3'], { faculty: 'Science' }), 0, '3.25 units is the cap, not over it');
+  assert.equal(over([...five, 'F'], { faculty: 'Science' }), 1, 'a sixth lecture course');
+  assert.equal(over([...five, 'L1'], { faculty: 'Mathematics' }), 0, '2.75 units');
+  assert.equal(over([...five, 'L1', 'L2'], { faculty: 'Mathematics' }), 1, '3.0 units is past the 2.75 Mathematics gives without asking');
+  assert.equal(over([...five, 'L1', 'L2'], { faculty: 'Arts' }), 0, 'Arts counts courses: labs ride along');
+  assert.equal(over([...five, 'F', 'ELECTIVE'], { faculty: 'Arts' }), 2);
+  // A term-by-term program's own number (Engineering's six or seven) counts every course.
+  assert.equal(over([...five, 'L1', 'L2'], { normal: 7, fixed: true }), 0);
+  assert.equal(over([...five, 'F', 'L1', 'L2'], { normal: 7, fixed: true }), 1);
+});
+
+test('pathways: after a pause the program closes up behind it (no empty terms in the middle)', () => {
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const row = (title, pre = 0, co = 0, seasons = [4, 4, 4]) => [title, 0.5, pre, co, 0, seasons];
+  const plans = [{ code: 'H-History', faculty: 'Faculty of Arts', name: 'History (Bachelor of Arts - Honours)', type: 'Major' }];
+  const study = (term, codes) => ({ kind: 'study', term, codes });
+  const at = (cells) => cells.map((c) => c.join('+') || '-').join(' ');
+  // Two terms put in (rows 0, 1), each with a route course and two seats; then four program terms of three.
+  // B2 needs A2, C1 needs B1: a chain can't fold into one term.
+  const C = {
+    R1: row('Route 1'), R2: row('Route 2'),
+    A1: row('A1'), A2: row('A2'), A3: row('A3'),
+    B1: row('B1'), B2: row('B2', [one('A2')]), B3: row('B3'),
+    C1: row('C1', [one('B1')]), C2: row('C2'), C3: row('C3'),
+    D1: row('D1'), D2: row('D2'), D3: row('D3'),
+  };
+  const rows = [study('1269', ['R1']), study('1271', ['R2']), study('1275', ['A1', 'A2', 'A3']), study('1279', ['B1', 'B2', 'B3']), study('1281', ['C1', 'C2', 'C3']), study('1285', ['D1', 'D2', 'D3'])];
+  const p = PE.pause(rows, { into: [0, 1], room: new Map([[0, 2], [1, 2]]), courses: C, plans });
+  // A1, A2 go into the first; A3 and B1 into the second (B2 waits: A2 isn't a term back yet). Then each program
+  // term fills to its three from the ones after: the first takes B2, B3 and C1 (A2 and B1 are behind them by
+  // then), and so on, until the last term is empty and comes off.
+  assert.equal(at(p.cells), 'R1+A1+A2 R2+A3+B1 B2+B3+C1 C2+C3+D1 D2+D3 -');
+  assert.equal(p.keep, 5, 'the term it emptied at the end comes off');
+  assert.equal(p.moves.length, 12);
+  assert.deepEqual(p.moves.slice(0, 4), [{ code: 'A1', from: 2, to: 0 }, { code: 'A2', from: 2, to: 0 }, { code: 'A3', from: 2, to: 1 }, { code: 'B1', from: 3, to: 1 }]);
+  // pullForward alone stops at the terms put in (what the table shows as moved up).
+  assert.equal(PE.pullForward(rows, { into: [0, 1], room: new Map([[0, 2], [1, 2]]), courses: C, plans }).length, 4);
+  // A term that was light stays light, and one that was empty before stays (it's yours, not something this emptied).
+  const light = [study('1269', ['R1']), study('1271', ['A1', 'A2']), study('1275', ['B3']), study('1279', ['C2', 'C3']), study('1281', [])];
+  const q = PE.pause(light, { into: [0], room: new Map([[0, 2]]), courses: C, plans });
+  assert.equal(at(q.cells), 'R1+A1+A2 B3+C2 C3 - -');
+  assert.equal(q.keep, 5, 'the last term was empty before: nothing comes off past it');
+  // With spare (the plan was whole without them), the terms that were empty at the end come off too.
+  assert.equal(PE.pause(light, { into: [0], room: new Map([[0, 2]]), courses: C, plans, spare: true }).keep, 3);
+  // Co-op: work terms stay, and a study term with a work term after it can't come off (nor the one the last
+  // work term leads into), so those share what's left: the last isn't left standing empty.
+  const coop = [study('1269', ['R1']), study('1271', ['A1', 'A2']), { kind: 'coop', term: '1275', codes: ['PD1'] }, study('1279', ['B1', 'B3']), { kind: 'coop', term: '1281', codes: [] }, study('1285', ['C2', 'C3'])];
+  const w = PE.pause(coop, { into: [0], room: new Map([[0, 2]]), courses: { ...C, PD1: row('PD 1') }, plans });
+  assert.equal(at(w.cells), 'R1+A1+A2 B1+B3 PD1 C2 - C3');
+  assert.equal(w.keep, 6);
+  const coop3 = [study('1269', ['R1']), study('1271', ['A1', 'A2', 'A3']), { kind: 'coop', term: '1275', codes: [] }, study('1279', ['B1', 'B2', 'B3']), { kind: 'coop', term: '1281', codes: [] }, study('1285', ['C1', 'C2', 'C3'])];
+  const w3 = PE.pause(coop3, { into: [0], room: new Map([[0, 3]]), courses: C, plans });
+  assert.equal(at(w3.cells), 'R1+A1+A2+A3 B1+B2 - B3+C1 - C2+C3', 'two a term over the three that stay, not three, three and none');
+  // The terms put in share too: with four seats and four courses left for two terms that stay, they take two.
+  const roomy = [study('1269', ['R1']), study('1271', ['A1', 'A2']), { kind: 'coop', term: '1275', codes: [] }, study('1279', ['B1', 'B3'])];
+  assert.equal(at(PE.pause(roomy, { into: [0], room: new Map([[0, 4]]), courses: C, plans }).cells), 'R1+A1+A2 B1 - B3');
+  // A term that stays and would end up empty keeps the last of its own courses: here the open elective would
+  // move up out of the Fall term, and the Spring-only courses after it can't move in to take its place.
+  const S = { ...C, S1: row('Spring only 1', 0, 0, [0, 0, 4]), S2: row('Spring only 2', 0, 0, [0, 0, 4]) };
+  const locked = [study('1269', ['R1']), study('1271', ['A1', 'A3']), { kind: 'coop', term: '1275', codes: [] }, study('1279', ['ELECTIVE']), { kind: 'coop', term: '1281', codes: [] }, study('1285', ['S1', 'S2'])];
+  const lk = PE.pause(locked, { into: [0], room: new Map([[0, 2]]), courses: S, plans });
+  assert.equal(at(lk.cells), 'R1+A1 A3 - ELECTIVE - S1+S2');
+  // Nothing was taken from them: they stay as they are, an empty last term included.
+  const still = [study('1269', ['R1', 'R2']), study('1271', ['A1', 'A2']), { kind: 'coop', term: '1275', codes: [] }, study('1279', ['B1']), { kind: 'coop', term: '1281', codes: [] }, study('1285', [])];
+  const w0 = PE.pause(still, { into: [0], room: new Map([[0, 0]]), courses: C, plans, spare: true });
+  assert.equal(at(w0.cells), 'R1+R2 A1+A2 - B1 - -');
+  assert.equal(w0.keep, 6, 'a term a work term leads into never comes off');
+  // The route's courses stand in for open electives: those come out from the end of the plan back, the program
+  // closes up, and the plan ends a term sooner.
+  const E3 = ['ELECTIVE', 'ELECTIVE'];
+  const el = [study('1269', ['R1', 'R2']), study('1271', ['A1', 'A2', 'ELECTIVE']), study('1275', ['B1', ...E3]), study('1279', ['C2', ...E3])];
+  const d = PE.pause(el, { into: [0], room: new Map([[0, 1]]), drop: E3, courses: C, plans });
+  assert.deepEqual(d.dropped, [{ code: 'ELECTIVE', row: 3 }, { code: 'ELECTIVE', row: 3 }]);
+  assert.equal(at(d.cells), 'R1+R2+A1 A2+ELECTIVE+B1 ELECTIVE+ELECTIVE+C2 -');
+  assert.equal(d.keep, 3);
+  assert.ok(!d.moves.some((x) => x.from === 3 && x.code === 'ELECTIVE' && x.to === 0), 'what was dropped doesn’t move');
+  // More asked for than there are: only what's there comes out. A placeholder of the course's own kind can too.
+  const few = PE.pause([study('1269', ['R1']), study('1271', ['A1', 'MUSIC2XX']), study('1275', ['ELECTIVE'])], { into: [0], room: new Map([[0, 0]]), drop: ['MUSIC2XX', 'ELECTIVE', 'ELECTIVE'], courses: C, plans });
+  assert.deepEqual(few.dropped, [{ code: 'MUSIC2XX', row: 1 }, { code: 'ELECTIVE', row: 2 }]);
+  assert.equal(at(few.cells), 'R1 A1 -');
+  assert.equal(few.keep, 2);
+  // Where the terms stay (work terms between them), what's dropped comes from the fullest, never the last course
+  // of one: three electives asked for, and the term that holds nothing else keeps one.
+  const stays = [study('1269', ['R1', 'R2', 'R3']), study('1271', ['A1', 'A2', 'ELECTIVE']), { kind: 'coop', term: '1275', codes: [] }, study('1279', ['ELECTIVE', 'ELECTIVE']), { kind: 'coop', term: '1281', codes: [] }, study('1285', ['C2', 'C3'])];
+  const st = PE.pause(stays, { into: [0], room: new Map([[0, 0]]), drop: ['ELECTIVE', 'ELECTIVE', 'ELECTIVE'], courses: C, plans });
+  assert.deepEqual(st.dropped, [{ code: 'ELECTIVE', row: 1 }, { code: 'ELECTIVE', row: 3 }]);
+  assert.equal(at(st.cells), 'R1+R2+R3 A1+A2 - ELECTIVE+C2 - C3', 'and the five left are shared two, two and one');
+  assert.equal(st.keep, 6);
+  // A lecture and the lab it's taken with move together, or not at all.
+  const L = { ...C, LEC: row('Lecture', 0, [one('LAB')]), LAB: row('Lab', 0, [one('LEC')]) };
+  const pair = (seats) => at(PE.pause([study('1269', ['R1']), study('1271', ['LEC', 'LAB', 'A1'])], { into: [0], room: new Map([[0, seats]]), courses: L, plans }).cells);
+  assert.equal(pair(2), 'R1+LEC+LAB A1');
+  assert.equal(pair(1), 'R1+A1 LEC+LAB');
+  // A credit held before 1A (had) is a prerequisite met: B2 can move into the first term.
+  const h = PE.pause([study('1269', ['R1']), study('1271', ['B2'])], { into: [0], room: new Map([[0, 1]]), courses: C, plans, had: ['A2'] });
+  assert.equal(at(h.cells), 'R1+B2 -');
+  assert.equal(PE.pause([study('1269', ['R1']), study('1271', ['B2'])], { into: [0], room: new Map([[0, 1]]), courses: C, plans }).moves.length, 0);
+});
+
 test('pathways: streams a school recommends that aren’t plans (AFM’s Analytics Stream), by start year', async () => {
   const { STREAMS, streamsFor } = await import('../site/pathways/streams.js');
   const afm = [{ s: 'h-accounting-and-financial-management' }];
@@ -3781,8 +3905,15 @@ test('pathways: filling in a plan, and where its courses go', () => {
   const want = ['MATH239', 'CS136L', 'MATH136', 'STAT231', 'MATH135', 'CS136', 'PMATH4XX', 'ELECTIVE', 'STAT230'].map((code) => ({ code })).concat([{ code: 'ME100', at: '1B' }]);
   const res = PE.arrange(rows, want, { courses: C, load: 3 });
   const where = Object.fromEntries(res.placed.map((p) => [p.code, PE.levels(rows)[p.row]]));
-  assert.deepEqual(where, { ME100: '1B', MATH135: '1A', CS136: '1A', MATH136: '1B', CS136L: '1B', MATH239: '2A', STAT230: '2A', STAT231: '2B', ELECTIVE: '2A', PMATH4XX: '4A' });
+  // A lab (a quarter unit) rides along with its lecture: a term's load is its courses of half a unit or more.
+  assert.deepEqual(where, { ME100: '1B', MATH135: '1A', CS136: '1A', MATH136: '1B', CS136L: '1A', MATH239: '2A', STAT230: '2A', STAT231: '2B', ELECTIVE: '1B', PMATH4XX: '4A' });
   assert.deepEqual(res.left, []);
+  // No overload where a faculty gives none (caps: 1A at 2 here), whatever the load asked for; and a credit held
+  // before 1A (had) meets a prerequisite: MATH 136 can go in 1A.
+  const capped = PE.arrange(rows, want.filter((w) => w.code !== 'MATH135'), { courses: C, load: 3, caps: new Map([[0, 2]]), had: ['MATH135'] });
+  const at = Object.fromEntries(capped.placed.map((p) => [p.code, PE.levels(rows)[p.row]]));
+  assert.equal(rows[0].codes.length + capped.placed.filter((p) => p.row === 0 && C[p.code]?.[1] !== 0.25).length, 2, '1A stops at its cap');
+  assert.equal(at.MATH136, '1A', JSON.stringify(at));
   const afm = { s: 'afm', n: 'AFM', t: 'Major', tu: 3, req: [{ h: '', r: [{ r: 'all', c: ['AFM101', 'AFM102'] }], l: [] }] };
   const deg = { ...afm, tu: 20 };
   const some = new Map(['AFM101', 'ECON101', 'ELECTIVE'].map((c) => [c, { units: 0.5 }]));
@@ -4181,4 +4312,128 @@ test('pathways: a goal for the optimal plan', async () => {
   assert.ok(add.every((a) => typeof a.goal === 'number'));
   const units = [...have.values(), ...add].length * 0.5;
   assert.ok(units <= 3, 'no more than the degree takes');
+});
+
+test('pathways: credits coming in (AP, IB, A Level, CAPE) as each faculty takes them', async () => {
+  const K = await import('../site/pathways/credits.js');
+  const PE = await import('../site/pathways/engine.js');
+  const who = (faculty, program = '', requires = () => false) => ({ faculty, program, requires });
+  const got = (id, w, held) => K.creditFor(K.examOf(id), w, held);
+
+  // The tables are well formed: an id a shared link can carry, real-looking codes, a page to check each against.
+  assert.ok(K.EXAMS.length > 120);
+  assert.equal(new Set(K.EXAMS.map((e) => e.id)).size, K.EXAMS.length, 'no two alike');
+  for (const e of K.EXAMS) {
+    assert.match(e.id, /^[A-Z]{2,4}:[a-z0-9-]{1,60}$/, e.id);
+    assert.ok(K.SYSTEMS[e.sys]?.url.startsWith('https://uwaterloo.ca/'), e.id);
+    for (const c of e.give) assert.ok(PE.isPlaceholder(c) || /^[A-Z]{2,8}\d{3}[A-Z]?$/.test(c), `${e.id} gives ${c}`);
+  }
+  assert.equal(K.examOf('AP:nope'), null);
+
+  // AP Calculus: MATH 127 for most with a 4 or 5; Mathematics takes only BC, as MATH 137, with a 5.
+  assert.deepEqual(got('AP:calculus-bc', who('Arts', 'History')).codes, ['MATH127']);
+  assert.equal(got('AP:calculus-bc', who('Arts', 'History')).min, 'a 4 or 5');
+  const bc = got('AP:calculus-bc', who('Mathematics', 'Pure Mathematics'));
+  assert.deepEqual([bc.codes, bc.min], [['MATH137'], 'a 5']);
+  assert.match(bc.note, /declining math credits/, 'the faculty’s own advice comes along');
+  for (const id of ['AP:calculus-ab', 'AP:statistics', 'AP:computer-science-a']) {
+    assert.deepEqual(got(id, who('Mathematics')).codes, [], id);
+    assert.match(got(id, who('Mathematics')).none, /Faculty of Mathematics gives no credit/, id);
+  }
+  assert.deepEqual(got('AP:statistics', who('Arts')).codes, ['STAT202']);
+  assert.deepEqual(got('AP:biology', who('Health', 'Kinesiology')).codes.sort(), ['BIOL130L', 'BIOL239']);
+  assert.deepEqual(got('AP:chemistry', who('Arts')).codes, ['CHEM120', 'CHEM120L', 'CHEM123', 'CHEM123L']);
+
+  // Science: calculus counts with a 5; nothing for physics or chemistry where the program takes its own first year
+  // of them; Mathematical Physics takes no Calculus AB.
+  assert.equal(got('AP:calculus-ab', who('Science', 'Biology')).min, 'a 5');
+  assert.deepEqual(got('AP:calculus-ab', who('Science', 'Biology')).codes, ['MATH127']);
+  assert.deepEqual(got('AP:calculus-ab', who('Science', 'Mathematical Physics')).codes, []);
+  const takes = (list) => (codes) => codes.some((c) => list.includes(c));
+  assert.deepEqual(got('AP:physics-c-mechanics', who('Science', 'Biology')).codes, ['PHYS111']);
+  assert.match(got('AP:physics-c-mechanics', who('Science', 'Physics', takes(['PHYS121']))).none, /takes PHYS 121/);
+  assert.match(got('AP:chemistry', who('Science', 'Chemistry', takes(['CHEM125']))).none, /takes CHEM 121/);
+
+  // Engineering: no first-year exemptions; Architecture, one elective.
+  assert.match(got('AP:calculus-bc', who('Engineering', 'Mechanical Engineering')).none, /no first-year exemptions/);
+  assert.deepEqual(got('AP:calculus-bc', who('Engineering', 'Architecture')).codes, ['ELECTIVE']);
+  assert.match(got('AP:calculus-bc', who('Engineering', 'Architectural Engineering')).none, /no first-year exemptions/);
+
+  // The other systems, and a result with nothing in the table.
+  assert.deepEqual(got('IB:psychology', who('Arts')).codes, ['PSYCH101', 'PSYCH1XX']);
+  assert.equal(got('IB:psychology', who('Arts')).min, 'a 5 or more at Higher Level');
+  assert.deepEqual(got('AL:geography', who('Environment')).codes, ['GEOG101', 'GEOG102']);
+  assert.equal(got('AL:geography', who('Environment')).min, 'a B or better');
+  assert.match(got('AP:precalculus', who('Arts')).none, /Waterloo gives no credit/);
+  // Both units of CAPE Literatures in English: the second gives its other credit, not ENGL 101A again.
+  const lit = K.EXAMS.filter((e) => e.sys === 'CAPE' && /Literatures in English/.test(e.name));
+  assert.equal(lit.length, 2);
+  const first = K.creditFor(lit[0], who('Arts'));
+  const second = K.creditFor(lit[1], who('Arts'), new Set(first.codes));
+  assert.ok(first.codes.length && second.codes.length && !second.codes.some((c) => first.codes.includes(c)));
+
+  // How much each faculty takes.
+  const cap = (f, p) => K.creditCap(who(f, p)).units;
+  assert.deepEqual(
+    [cap('Mathematics'), cap('Science'), cap('Arts', 'History'), cap('Arts', 'Accounting and Financial Management'), cap('Arts', 'Global Business and Digital Arts'), cap('Environment', 'Geomatics'), cap('Environment', 'Planning'), cap('Health', 'Kinesiology'), cap('Health', 'Recreation and Leisure Studies'), cap('Engineering', 'Civil Engineering'), cap('Engineering', 'Architecture'), cap('')],
+    [1.5, 3, 4, 2, 2.5, 4, 1, 3, 4, 0, 0.5, null],
+  );
+
+  // Found the way people type them.
+  const find = (t) => K.findCredits(t).map((e) => e.id);
+  assert.equal(find('ap calc bc')[0], 'AP:calculus-bc');
+  assert.equal(find('calc bc')[0], 'AP:calculus-bc');
+  assert.equal(find('ib chem')[0], 'IB:chemistry');
+  assert.equal(find('a level maths')[0].slice(0, 3), 'AL:');
+  assert.ok(find('cape pure math 2')[0].startsWith('CAPE:'));
+  assert.ok(find('ap').every((id) => id.startsWith('AP:')));
+  assert.deepEqual(find('zzzz'), []);
+
+  // In a saved plan or a link: only a well-formed result id or a course code, each once.
+  const clean = (pre) => PE.cleanState({ v: 1, rows: [], pre }, { slots: 7, types: [] }).pre;
+  assert.deepEqual(clean([{ x: 'AP:calculus-bc' }, { c: 'MATH137' }, { c: 'PSCI1XX' }, { x: 'AP:calculus-bc' }, { c: 'MATH137' }]), [{ x: 'AP:calculus-bc' }, { c: 'MATH137' }, { c: 'PSCI1XX' }]);
+  assert.equal(clean([{ x: '<img src=x onerror=alert(1)>' }, { c: '"><script>' }, 5, null, 'AP:calculus-bc', { x: 'ap:calc' }, {}]), undefined);
+  assert.equal(clean('AP:calculus-bc'), undefined);
+  assert.deepEqual(clean([{ x: 'IB:chemistry', c: '<b>', extra: '<script>' }]), [{ x: 'IB:chemistry' }], 'nothing else rides along');
+  assert.equal(clean(Array.from({ length: 80 }, (_, i) => ({ c: `MATH${100 + i}` }))).length, 40);
+});
+
+test('pathways: a course can take an open elective\u2019s seat (standsFor, schedule with swap)', async () => {
+  const PE = await import('../site/pathways/engine.js');
+  assert.ok(PE.standsFor('ELECTIVE', 'MUSIC270'));
+  assert.ok(PE.standsFor('MUSIC2XX', 'MUSIC270'));
+  assert.ok(PE.standsFor('MUSICXXX', 'MUSIC270'));
+  assert.ok(PE.standsFor('CS4XX', 'CS480'));
+  assert.ok(!PE.standsFor('MUSIC3XX', 'MUSIC270'), 'another level');
+  assert.ok(!PE.standsFor('CS4XX', 'CSE480'), 'another subject');
+  assert.ok(!PE.standsFor('ELECTIVE', 'ELECTIVE') && !PE.standsFor('MUSIC270', 'MUSIC270') && !PE.standsFor('ELECTIVE', 'MUSIC2XX'), 'a course, for a placeholder');
+
+  const one = (...c) => ({ r: 'n', n: 1, c });
+  const row = (title, pre = 0, units = 0.5) => [title, units, pre, 0, 0, [4, 4, 4]];
+  const C = { X1: row('X1'), X2: row('X2'), X3: row('X3'), MUSIC270: row('Theory 1'), MUSIC271: row('Theory 2', [one('MUSIC270')]), PHIL201: row('Philosophy'), LAB1: row('Lab', 0, 0.25) };
+  const study = (term, codes) => ({ kind: 'study', term, codes });
+  const rows = [study('1269', ['X1', 'ELECTIVE', 'ELECTIVE']), study('1271', ['X2', 'MUSIC2XX', 'ELECTIVE']), study('1275', [])];
+  const want = ['MUSIC270', 'MUSIC271', 'PHIL201'];
+  const lay = (o) => {
+    const r = PE.schedule(rows, want, { courses: C, per: 5, max: 3, ...o });
+    return { ...r, placed: [...r.placed].sort((a, b) => a.row - b.row || a.code.localeCompare(b.code)) };
+  };
+  // Full terms: without swap everything waits for the empty one, and the second theory course has no term after.
+  const plain = lay({});
+  assert.deepEqual(plain.placed.map((p) => [p.code, p.row]), [['MUSIC270', 2], ['PHIL201', 2]]);
+  assert.deepEqual(plain.left, ['MUSIC271']);
+  // With it, each takes an open seat in place: an elective, or a placeholder of its own subject and level first.
+  const s = lay({ swap: true });
+  assert.deepEqual(s.placed.map((p) => [p.code, p.row, p.takes]), [['MUSIC270', 0, 'ELECTIVE'], ['PHIL201', 0, 'ELECTIVE'], ['MUSIC271', 1, 'MUSIC2XX']]);
+  assert.deepEqual(s.left, []);
+  assert.deepEqual([...s.open], [[0, 0], [1, 1], [2, 3]], 'what is still open: the second term\u2019s elective, the third term\u2019s three seats');
+  assert.deepEqual([...s.free], [[0, 0], [1, 0], [2, 3]], 'and what is empty');
+  // Only from the term asked: a placeholder before it stays.
+  assert.deepEqual(lay({ swap: true, from: 1 }).placed.map((p) => [p.code, p.row, p.takes]), [['MUSIC270', 1, 'MUSIC2XX'], ['PHIL201', 1, 'ELECTIVE'], ['MUSIC271', 2, undefined]]);
+  // A lab doesn't hold a lecture's seat: a term of two lectures and a lab has a third seat at three a term.
+  const withLab = PE.schedule([study('1269', ['X1', 'X2', 'LAB1'])], ['PHIL201', 'MUSIC270'], { courses: C, per: 5, max: 3 });
+  assert.deepEqual(withLab.placed.map((p) => p.code), ['PHIL201']);
+  // Never more than the grid has cells for.
+  const tight = PE.schedule([study('1269', ['X1', 'LAB1', 'LAB1', 'LAB1', 'LAB1', 'LAB1'])], ['PHIL201', 'MUSIC270'], { courses: C, per: 5, max: 5, slots: 7 });
+  assert.equal(tight.placed.length, 1);
 });

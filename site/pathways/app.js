@@ -7,6 +7,7 @@ const app = document.getElementById('pw-app');
 const E = await import(`/pathways/engine.js?v=${V}`);
 const { goalQuery, goalTopics } = await import(`/pathways/goals.js?v=${V}`);
 const { streamsFor } = await import(`/pathways/streams.js?v=${V}`);
+const K = await import(`/pathways/credits.js?v=${V}`);
 let data;
 try {
   data = await (await fetch(`/pathways/data.json?v=${V}`)).json();
@@ -322,7 +323,7 @@ function showCourse(code) {
   shutCard = false;
   // Drawing again puts focus back in the cell it was in, which would pick that cell's course instead.
   if (document.activeElement?.closest?.('.pw-in')) document.activeElement.blur();
-  if (at) {
+  if (at && at.row >= 0) {
     selected = { r: at.row, c: A.keys[at.row].indexOf(code) };
     peek = null;
   } else {
@@ -330,7 +331,7 @@ function showCourse(code) {
     peek = code;
   }
   render();
-  revealCard(at ? at.row : null);
+  revealCard(at && at.row >= 0 ? at.row : null);
   document.querySelector('#pw-detail .pw-dcard h3 a')?.focus({ preventScroll: true });
 }
 // From /programs: the list of every plan; from /programs/grad/, its Graduate view; from a graduate program's page,
@@ -384,6 +385,38 @@ function analyze() {
   const lvAt = lv.map((l, i) => l ?? lv.slice(0, i).filter(Boolean).at(-1) ?? '1A');
   const planned = new Map();
   const count = new Map();
+  const plans = state.plans.map((s) => bySlug.get(s)).filter(Boolean);
+  const absent = state.plans.filter((s) => !bySlug.has(s));
+  // The faculty whose regulations your terms go by (loads, credits coming in): your first major's.
+  const major = plans.find((p) => p.t === 'Major') ?? null;
+  const fac = E.homeFaculty(major);
+  // Credits coming in (state.pre), held before 1A: AP, IB, A Level and CAPE results as your program takes them
+  // (credits.js), and courses with credit from another school. They count toward your plans and as prerequisites,
+  // with no grade. pre: each entry as the row shows it; had: their courses, for whatever checks an earlier term.
+  let named = null;
+  const who = { faculty: fac, program: major?.n ?? '', requires: (codes) => (named ??= major ? E.namedOutright(E.forPlans(major, plans)) : new Set()) && codes.some((c) => named.has(c)) };
+  const came = [];
+  const had = [];
+  const heldPre = new Set();
+  (state.pre ?? []).forEach((e, k) => {
+    const exam = e.x ? K.examOf(e.x) : null;
+    if (e.x && !exam) return;
+    const got = exam ? K.creditFor(exam, who, heldPre) : { codes: [e.c], none: '', min: '', note: '' };
+    const item = { k, exam, label: exam ? exam.label : fmt(e.c), none: got.none, min: got.min, note: got.note, codes: [], units: 0, twice: [] };
+    for (const code of got.codes) {
+      if (E.isPlaceholder(code)) item.codes.push({ code, key: E.addPlanned(planned, code, { units: 0.5, row: -1 }) });
+      else if (heldPre.has(code)) item.twice.push(code);
+      else {
+        planned.set(code, { units: C[code]?.[1] ?? 0.5, row: -1 });
+        count.set(code, 1);
+        heldPre.add(code);
+        had.push(code);
+        item.codes.push({ code, key: code });
+      }
+    }
+    item.units = item.codes.reduce((t, x) => t + (planned.get(x.key)?.units ?? 0.5), 0);
+    came.push(item);
+  });
   // Each cell's key in planned: its code, "PMATH4XX#2" for a second placeholder of the same kind, or null for an
   // attempt that doesn't count (failed, withdrawn, incomplete).
   const keys = state.rows.map(() => []);
@@ -417,8 +450,6 @@ function analyze() {
       }
     }
   });
-  const plans = state.plans.map((s) => bySlug.get(s)).filter(Boolean);
-  const absent = state.plans.filter((s) => !bySlug.has(s));
   const planCtx = planCtxOf(plans);
   // Antirequisites the calendar gives to one faculty's students alone come and go with the plans.
   const sig = pairs.map((x) => x.join('=')).sort().join('|');
@@ -437,7 +468,7 @@ function analyze() {
   state.rows.forEach((r) => {
     for (const [j, o] of Object.entries(r.o ?? {})) if (r.c[j]) ovrOf.set(r.c[j], o);
   });
-  const before = new Set();
+  const before = new Set(had);
   // The latest grade in each course from earlier terms, for prerequisites like "a minimum grade of 60% in CS136".
   const gradesBefore = new Map();
   const flags = state.rows.map(() => []);
@@ -502,7 +533,8 @@ function analyze() {
           if (shut.length) issues.push(['bad', `Antirequisite: not open to students enrolled in ${shut.join('; nor in ')}`, 'anti']);
           if (check.length) issues.push(['check', `${names(check)} ${check.length === 1 ? 'lists' : 'list'} ${fmt(code)} as an antirequisite, but ${fmt(code)} doesn’t list ${check.length === 1 ? 'it' : 'them'} back: the calendar allows this order. The courses overlap, so check that both count`, 'overlap']);
         }
-        if (key !== null && count.get(code) > 1) issues.push(['warn', 'Planned more than once', 'dup']);
+        if (key !== null && heldPre.has(code)) issues.push(['warn', `You have credit for ${fmt(code)} coming in (${came.find((x) => x.codes.some((y) => y.code === code))?.label ?? 'Before 1A'}), so taking it adds nothing. If you declined that credit, take it off the Before 1A row`, 'dup']);
+        else if (key !== null && count.get(code) > 1) issues.push(['warn', 'Planned more than once', 'dup']);
         // The grid also holds a course you've said counts as this one.
         // Cross-listed codes are one course under two names (SOC 306 and LS 306).
         const twins = key !== null ? (c?.[6] ?? []).filter((x) => x !== code && planned.has(x)) : [];
@@ -541,8 +573,27 @@ function analyze() {
       if (code && g != null && !E.isPlaceholder(code) && !E.WORK_COURSE.test(code)) graded.push({ code, g, v: avgValue(g), u: C[code]?.[1] ?? 0.5, row: i });
     });
   });
-  A = { lv, lvAt, planned, plans, planCtx, asPicked, avail, evals, flags, capped, absent, keys, graded, asFor, waived, pools: null, needed: null, ready: null };
+  A = { lv, lvAt, planned, plans, planCtx, asPicked, avail, evals, flags, capped, absent, keys, graded, asFor, waived, fac, who, pre: came, had, pools: null, needed: null, ready: null };
   return A;
+}
+/** How far over a usual load a study term is (0, 1 an overload, 2 heavier): engine.js overload, by your faculty's
+ *  count (a lab rides along with its lecture; Mathematics and Science count units too). */
+const overOf = (r) => (r?.k === 's' ? E.overload(E.termLoad(r.c, C), { normal: NORMAL, faculty: A.fac, fixed: NORMAL > 5 }) : 0);
+/** Your faculty's rule on an overload in row i's level, with your own average before it where the grid has grades. */
+function overloadNote(i) {
+  const rule = E.overloadRule(A.fac, A.lv[i]);
+  if (!rule.avg) return rule;
+  const mine = average(A.graded.filter((x) => x.row < i));
+  return mine ? { ...rule, short: mine.avg < rule.avg, text: `${rule.text} Your average before this term is ${pct(mine.avg)}${mine.avg < rule.avg ? `, under the ${rule.avg} it asks for` : ''}.` } : rule;
+}
+/** The terms where a tool mustn't plan an overload whatever load is asked: 1A in every faculty, and 1B unless the
+ *  faculty gives one there on an average (Mathematics, Science). → Map row → the most courses. */
+function firstYearCaps(lv) {
+  const caps = new Map();
+  lv.forEach((l, i) => {
+    if (l === '1A' || (l === '1B' && E.overloadRule(A.fac, '1B').can !== 'avg')) caps.set(i, NORMAL);
+  });
+  return caps;
 }
 const subjectOf = (code) => /^[A-Z]+/.exec(code)?.[0] ?? '';
 const inRange = (code, [subj, lo, hi]) => {
@@ -598,6 +649,7 @@ function neededNow() {
 let pending = null;
 function render() {
   closeSugg();
+  closePreSugg();
   // Cells whose prerequisites weren't met, to flash the ones the change settles (a course added before them).
   const unmet = new Set();
   (A?.flags ?? []).forEach((row, i) => row?.forEach((f, j) => f?.issues.some((x) => x[2] === 'pre' && x[0] === 'bad') && unmet.add(`${i},${j},${f.code}`)));
@@ -774,6 +826,52 @@ function cellHtml(r, i, j, term) {
   return `<td class="pw-c${r.k === 's' && j >= NORMAL ? ' pw-extra' : ''}${worst ? ` ${worst}` : ''}${ph ? ' ph' : ''}${badge ? ' graded' : ''}${o ? ' ovr' : ''}"><input class="pw-in" data-r="${i}" data-c="${j}" value="${esc(code ? fmt(code) : '')}" aria-label="${esc(label)}" title="${esc(tip)}" spellcheck="false" autocomplete="off">${dots ? `<span class="pw-dots" aria-hidden="true">${dots}</span>` : ''}${as}${badge}</td>`;
 }
 
+/** The grid's first row, before 1A: credits you came in with (analyze()'s A.pre), each a chip to take off, and a
+ *  box to add one: an AP, IB, A Level or CAPE result, or a course you have credit for from another school. */
+function preRowHtml() {
+  const cap = K.creditCap(A.who);
+  // What the faculty's limit counts: credit from results (a course from another school goes by its own rule).
+  const fromExams = A.pre.filter((x) => x.exam).reduce((t, x) => t + x.units, 0);
+  const total = A.pre.reduce((t, x) => t + x.units, 0);
+  const over = cap.units != null && fromExams > cap.units + 1e-9;
+  const chips = A.pre
+    .map((x) => {
+      const codes = x.codes.map((y) => fmt(y.code)).join(', ');
+      const twice = x.twice.length ? ` ${x.twice.map(fmt).join(', ')} already counted from another result.` : '';
+      const tip = x.exam
+        ? x.none
+          ? `${x.label}: ${x.none}.`
+          : `${x.label} with ${x.min}: credit for ${codes || 'nothing more'}${x.units ? ` (${units(x.units)} units)` : ''}.${twice}${x.note ? ` ${x.note}.` : ''} No grade comes with it, and it isn’t in your averages.`
+        : C[x.codes[0]?.code]
+          ? `${C[x.codes[0].code][0]}: credit from another school. It counts toward your plans and as a prerequisite, with no grade.`
+          : E.isPlaceholder(x.codes[0]?.code ?? '')
+            ? `Credit for ${phText(x.codes[0].code)}, from another school: it counts in that subject and toward your total, not as a course a plan names.`
+            : 'Not in the current calendar: check how it counts with your advisor.';
+      // Each course in it opens its card, like a chip in a checklist.
+      const main = x.none || !x.codes.length ? `<s>${esc(x.label)}</s>` : `<b>${x.codes.map((y) => (C[y.code] ? `<button type="button" class="pw-crc" data-add="${esc(y.code)}">${esc(fmt(y.code))}</button>` : esc(fmt(y.code)))).join(', ')}</b>`;
+      const sub = x.exam ? (x.none || !x.codes.length ? 'no credit' : x.label) : 'transfer';
+      return `<span class="pw-cr${x.none || !x.codes.length ? ' none' : ''}" title="${esc(tip)}">${main}<small>${esc(sub)}</small><button type="button" class="pw-crx" data-predel="${x.k}" aria-label="Take off ${esc(x.label)}">×</button></span>`;
+    })
+    .join('');
+  // Under the chips, only what would surprise you: a result that gives nothing here and why, a higher mark than
+  // usual, the faculty's own advice, and its limit when you're over it.
+  const notes = [];
+  const said = new Set();
+  const say = (html) => !said.has(html) && said.add(html) && notes.push(html);
+  for (const x of A.pre) {
+    if (!x.exam) continue;
+    if (x.none || !x.codes.length) say(`<b>${esc(x.label)}</b>: ${esc(x.none || `nothing more: ${x.twice.map(fmt).join(', ')} already counted from another result`)}.`);
+    else {
+      if (x.min !== K.SYSTEMS[x.exam.sys].min) say(`<b>${esc(x.label)}</b> counts here only with ${esc(x.min)}.`);
+      if (x.note) say(`${esc(x.note)}.`);
+    }
+  }
+  if (over) say(`<b class="bad">${esc(cap.text)}.</b> You have ${units(fromExams)} from results: take off the ones you’d decline.`);
+  const noteHtml = notes.length ? `<p class="pw-prenote">${notes.join(' ')}</p>` : '';
+  const load = total ? `${A.pre.reduce((t, x) => t + x.codes.length, 0)} <span class="t">· ${units(total)}u</span>${over ? `<small title="${esc(`${cap.text}. You choose which credits to accept: take some off.`)}">over ${units(cap.units)}u</small>` : ''}` : '';
+  return `<tr class="pw-pre${A.pre.length ? '' : ' empty'}"><th scope="row">${PRE_ROW}</th><td class="pw-lv"><span class="pw-prekind" title="Credits you came in with: courses you don’t take here. They count toward your plans and as prerequisites, with no grade and nothing in your averages.">Credit</span></td><td colspan="${SLOTS}" class="pw-precell"><div class="pw-prebox">${chips}<input id="pw-prein" class="pw-prein" placeholder="${A.pre.length ? 'Add another…' : 'Credits coming in: AP, IB, A Level, CAPE or a course (“ap calc bc”, “ib chem”, “MATH 137”)'}" aria-label="Add a credit you came in with: an AP, IB, A Level or CAPE result, or a course" spellcheck="false" autocomplete="off"></div>${noteHtml}</td><td class="pw-load${over ? ' over' : ''}">${load}</td></tr>`;
+}
+
 function gridHtml() {
   const head = `<tr><th scope="col">Term</th><th scope="col" class="pw-lv">Level</th>${Array.from({ length: SLOTS }, (_, j) => `<th scope="col" class="${j >= NORMAL ? 'pw-extra' : ''}">${j + 1}</th>`).join('')}<th scope="col">Load</th></tr>`;
   const body = state.rows
@@ -793,14 +891,18 @@ function gridHtml() {
         return `<tr class="pw-row coop"><th scope="row">${esc(E.termName(term))}</th><td class="pw-lv">${kind}</td>${cells}<td colspan="${SLOTS - WT_SLOTS}" class="pw-note">Co-op work term<span class="t"> · PD courses, a work-term report, or an online course</span></td><td class="pw-load">${n ? `${n}${avgHtml}` : ''}</td></tr>`;
       }
       const cells = Array.from({ length: SLOTS }, (_, j) => cellHtml(r, i, j, term)).join('');
-      const load = n > NORMAL ? (n > NORMAL + 1 ? 'heavy' : 'over') : '';
+      const ov = overOf(r);
+      const load = ov > 1 ? 'heavy' : ov ? 'over' : '';
       // An overload needs a unit-load override (your advisor or faculty): click its label to mark it approved.
+      // Whether your faculty gives one at this level is its own rule (none in 1A; few in 1B).
       const loHelp = E.overrideHelp('load');
-      const loTag = load ? `<button type="button" class="pw-lo${r.lo ? ' on' : ''}" data-lo="${i}" aria-pressed="${Boolean(r.lo)}" title="${esc(r.lo ? 'Marked as an approved overload (a unit-load override). Click to take that off.' : `Over a usual load. Quest’s message is “${loHelp.error}”: ask ${loHelp.how}. Click to mark it as approved.`)}">${r.lo ? 'overload ok' : load === 'heavy' ? 'heavy' : 'overload'}</button>` : '';
+      const rule = load ? overloadNote(i) : null;
+      const barred = rule && (rule.can === false || rule.short);
+      const loTag = load ? `<button type="button" class="pw-lo${r.lo ? ' on' : ''}${barred && !r.lo ? ' no' : ''}" data-lo="${i}" aria-pressed="${Boolean(r.lo)}" title="${esc(r.lo ? `Marked as an approved overload (a unit-load override). Click to take that off. ${rule.text}` : `${rule.text} Quest’s message is “${loHelp.error}”: ask ${loHelp.how}. Click to mark it as approved.`)}">${r.lo ? 'overload ok' : barred ? (rule.can === false ? `no overload in ${A.lv[i] === '1A' ? '1A' : 'first year'}` : `overload: needs ${rule.avg}%`) : load === 'heavy' ? 'heavy' : 'overload'}</button>` : '';
       return `<tr class="pw-row"><th scope="row">${esc(E.termName(term))}</th><td class="pw-lv">${kind}</td>${cells}<td class="pw-load ${r.lo ? 'ok' : load}">${n ? `${n} <span class="t">· ${units(u)}u</span>${avgHtml}${loTag}` : ''}</td></tr>`;
     })
     .join('');
-  return `<div class="pw-gridwrap"><table class="pw-grid"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+  return `<div class="pw-gridwrap"><table class="pw-grid"><thead>${head}</thead><tbody>${preRowHtml()}${body}</tbody></table></div>
 <div class="pw-rowtools"><button type="button" data-act="addrow">+ Add a term</button>${state.rows.length > 1 ? '<button type="button" data-act="droprow">Remove the last term</button>' : ''}<button type="button" data-act="live" aria-pressed="${liveOn()}" title="An empty cell lists what’s ready for its term, and a picked course shows its lines: what it needs, and what needs it">Suggest as I go: ${liveOn() ? 'on' : 'off'}</button><span class="t">Type a course code into any cell, and a grade after it once you have one (“CS 135 85”, “ECON 101 CR”). Enter goes down, arrows move, and a pasted list fills down the column. For an override, add “!” (“MATH 146 !”), or what it counts as (“MATH 117 = MATH 137”): the cell turns yellow.</span></div>`;
 }
 
@@ -1203,7 +1305,7 @@ let readyHidden = ''; // "r,c": the cell Escape hid the list on
 function readyFor(r) {
   A.ready ??= new Map();
   if (!A.ready.has(r)) {
-    const before = new Set();
+    const before = new Set(A.had);
     const grades = new Map();
     let fresh = new Set();
     state.rows.forEach((row, i) => {
@@ -1378,7 +1480,8 @@ function detailHtml() {
   const key = at ? A.keys[at.r]?.[at.c] : null;
   const g = at ? gradeAt(at.r, at.c) : null;
   const issues = f?.issues.filter(([k]) => k !== 'ph').map(([k, t]) => `<li class="${k}">${k === 'ovr' ? '<b class="pw-ovrtag">Overridden</b> ' : ''}${esc(t)}</li>`).join('') ?? '';
-  const where = at ? `${state.rows[at.r].k === 's' ? `${A.lv[at.r]} · ` : ''}${E.termName(termOf(at.r))}` : 'not in your grid';
+  const credit = !at ? A.pre.find((x) => x.codes.some((y) => y.code === code)) : null;
+  const where = at ? `${state.rows[at.r].k === 's' ? `${A.lv[at.r]} · ` : ''}${E.termName(termOf(at.r))}` : credit ? `a credit you came in with${credit.exam ? ` (${credit.label})` : ''}` : 'not in your grid';
   const close = `<button type="button" class="pw-pdx" data-dclose aria-label="Close ${esc(fmt(code))}">×</button>`;
   if (E.isPlaceholder(code)) {
     const counts = A.evals.map((ev, k) => (key != null && ev.used.has(key) ? `<li><i class="pw-dot d${k % 8}"></i>${esc(A.plans[k].n)}</li>` : '')).join('');
@@ -1409,7 +1512,9 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
   const into = !at && selected && hasCells(state.rows[selected.r] ?? {}) && !state.rows[selected.r]?.c[selected.c] ? selected : null;
   const acts = at
     ? `<button type="button" class="pw-linkbtn" data-dout>Take it out</button>`
-    : `<button type="button" class="pw-dput" data-add="${esc(code)}">${into ? `Put it in ${esc(state.rows[into.r].k === 's' ? `${A.lv[into.r]}, ${E.termName(termOf(into.r))}` : E.termName(termOf(into.r)))}` : 'Put it in your grid'}</button>${into ? '' : ' <span class="t">or pick an empty cell first</span>'}`;
+    : credit
+      ? `<button type="button" class="pw-linkbtn" data-predel="${credit.k}">Take the credit off</button>`
+      : `<button type="button" class="pw-dput" data-add="${esc(code)}">${into ? `Put it in ${esc(state.rows[into.r].k === 's' ? `${A.lv[into.r]}, ${E.termName(termOf(into.r))}` : E.termName(termOf(into.r)))}` : 'Put it in your grid'}</button>${into ? '' : ' <span class="t">or pick an empty cell first</span>'}`;
   // Its page's part arrives once read (the first time; it's kept after that).
   if (!PAGES.has(code))
     pageInfo(code).then(() => {
@@ -1455,10 +1560,9 @@ function revealCard(r = null) {
 function sideHtml() {
   const plannedN = A.planned.size;
   // PD courses and work-term reports give no academic credit: not in the degree's units.
-  const plannedU = [...A.planned].reduce((s, [k, x]) => s + (E.WORK_COURSE.test(k) ? 0 : x.units), 0);
+  const plannedU = plannedUnits();
   const study = state.rows.map((r, i) => ({ r, i })).filter((x) => x.r.k === 's');
-  const loads = study.map((x) => x.r.c.filter(Boolean).length);
-  const over = loads.filter((n) => n > NORMAL).length;
+  const over = study.filter((x) => overOf(x.r)).length;
   const gaps = A.evals.reduce((s, ev) => s + Math.max(0, ev.need - ev.have), 0);
   const degreeUnits = degreeTotal();
   const byUnits = degreeUnits ? Math.max(0, Math.round((degreeUnits - plannedU) / 0.5)) : 0;
@@ -1474,6 +1578,14 @@ function sideHtml() {
     }
   }
   const unitLine = degreeUnits ? `<p>${units(plannedU)} of ${units(degreeUnits)} units planned.</p>` : `<p>${plural(plannedN, 'course')} planned, ${units(plannedU)} units.</p>`;
+  // Of those, the credits you came in with (the grid's Before 1A row), and what your faculty takes at most.
+  const preU = A.pre.reduce((s, x) => s + x.units, 0);
+  const preFrom = [...new Set(A.pre.filter((x) => x.exam).map((x) => x.exam.sys))].map((s) => `<a href="${esc(K.SYSTEMS[s].url)}" target="_blank" rel="noopener">${esc(K.SYSTEMS[s].name)}</a>`);
+  if (A.pre.some((x) => !x.exam)) preFrom.push(`<a href="${esc(K.OTHER_URL)}" target="_blank" rel="noopener">other schools</a>`);
+  if (K.FACULTY_URL[A.fac]) preFrom.push(`<a href="${esc(K.FACULTY_URL[A.fac])}" target="_blank" rel="noopener">${esc(A.fac)}’ own advice</a>`);
+  const preLine = preU
+    ? `<p>${units(preU)} of them ${preU === 0.5 ? 'is a credit' : 'are credits'} you came in with. <span class="t">No grades come with them, so they aren’t in your averages. For AP, IB, A Level and CAPE results: ${esc(K.creditCap(A.who).text)}. Waterloo’s pages: ${preFrom.join(', ')}, <a href="${esc(K.TRANSFER_URL)}" target="_blank" rel="noopener">all transfer credits</a>.</span></p>`
+    : '';
   const len = lengthOf(state.start, state.rows.map((r) => r.k));
   const span = len.terms ? ` ${esc(E.termName(state.start))} to ${esc(E.termName(len.end))}: <b>${esc(yearsText(len.terms))}</b>.` : '';
   const all = average(A.graded);
@@ -1482,10 +1594,10 @@ function sideHtml() {
   const ovs = [];
   state.rows.forEach((r, i) => {
     for (const [j, o] of Object.entries(r.o ?? {})) if (r.c[j] && hasCells(r)) ovs.push(`<button type="button" class="pw-chip ovr" data-goto="${i},${j}" title="${esc(`${E.termName(termOf(i))}: ${o.a ? `counts as ${fmt(o.a)}` : 'requisites overridden'}`)}">${esc(fmt(r.c[j]))}${o.a ? ` = ${esc(fmt(o.a))}` : ''}</button>`);
-    if (r.lo && r.k === 's' && r.c.filter(Boolean).length > NORMAL) ovs.push(`<span class="pw-chip ovr" title="A unit-load override">${esc(A.lv[i])} overload</span>`);
+    if (r.lo && overOf(r)) ovs.push(`<span class="pw-chip ovr" title="A unit-load override">${esc(A.lv[i])} overload</span>`);
   });
   const ovLine = ovs.length ? `<p class="pw-ovrsum"><b class="pw-ovrtag">${plural(ovs.length, 'override')}</b> ${ovs.join(' ')} <span class="t">The grid takes your word for these: confirm each with an advisor.</span></p>` : '';
-  const summary = `<section class="pw-box"><h2>Your degree</h2>${unitLine}${avgLine}<p>${plural(study.length, 'study term')}${len.work ? ` and ${plural(len.work, 'work term')}` : ''}${over ? `, ${plural(over, 'with an overload', 'with overloads')}` : ''}.${span}</p>${ovLine}${fit}${gaps ? `<p class="t">Counted from requirements that name courses; ones in words that the grid can’t check are ticked by hand below.</p>` : ''}</section>`;
+  const summary = `<section class="pw-box"><h2>Your degree</h2>${unitLine}${preLine}${avgLine}<p>${plural(study.length, 'study term')}${len.work ? ` and ${plural(len.work, 'work term')}` : ''}${over ? `, ${plural(over, 'with an overload', 'with overloads')}` : ''}.${span}</p>${ovLine}${fit}${gaps ? `<p class="t">Counted from requirements that name courses; ones in words that the grid can’t check are ticked by hand below.</p>` : ''}</section>`;
   const checklists = A.plans.map((p, k) => checklistHtml(p, A.evals[k], k)).join('');
   // Routes kept from Go deep: how much of each is in the grid, each course a tap from it.
   const routes = (state.deep ?? [])
@@ -2181,7 +2293,7 @@ function place(code) {
   const now = study.find((i) => Number(termOf(i)) >= Number(data.term)) ?? study[0] ?? 0;
   const rows = state.rows.map((r, i) => ({ kind: KIND[r.k], season: E.seasonOf(termOf(i)), codes: r.c }));
   const plans = A.planCtx;
-  const at = E.arrange(rows, [{ code }], { courses: CE, load: NORMAL, max: SLOTS, from: now, equiv, plans }).placed[0]?.row;
+  const at = E.arrange(rows, [{ code }], { courses: CE, load: NORMAL, max: SLOTS, from: now, equiv, plans, had: A.had ?? [] }).placed[0]?.row;
   if (at != null) {
     const j = Array.from({ length: slotsOf(state.rows[at]) }, (_, k) => k).find((k) => !state.rows[at].c[k]);
     setCell(at, j, code);
@@ -2237,6 +2349,88 @@ function showSugg(input) {
   });
 }
 
+const PRE_ROW = 'Before 1A';
+/** Credits from a table copied here (its "Before 1A" line), to add to yours: a result by its name before the colon,
+ *  anything else by the course codes in it. */
+function preOfLine(line) {
+  const out = [];
+  for (const cell of line.split('\t').slice(2)) {
+    const label = cell.includes(':') ? cell.slice(0, cell.indexOf(':')).trim().toLowerCase() : '';
+    const exam = label ? K.EXAMS.find((e) => e.label.toLowerCase() === label) : null;
+    if (exam) out.push({ x: exam.id });
+    else for (const c of preCodes(cell)) out.push({ c });
+  }
+  return out;
+}
+// The "Before 1A" box: what the words typed could be. A result (credits.js findCredits), with what your program
+// gives for it; or a course code, for credit from another school; or a few codes at once.
+let preSugg = null; // {el, hits: [{x} | {c}], active}
+function closePreSugg() {
+  preSugg?.el.remove();
+  preSugg = null;
+}
+// Every course code in the words, however they're set apart ("MATH 137, MATH 138", a column from a transcript).
+const preCodes = (text) => [...new Set([...String(text).matchAll(CODE_IN)].map((m) => parseCode(m[0])).filter(Boolean))];
+function preHits(text) {
+  const t = String(text).trim();
+  if (!t) return [];
+  const sysOnly = /^(?:ap|ib|a[\s-]*levels?|gce|cape)$/i.test(t);
+  const hits = K.findCredits(t, sysOnly ? 60 : 7).map((exam) => ({ x: exam.id, exam }));
+  const codes = preCodes(t);
+  // A course code is what was meant when one is there: it goes first.
+  if (codes.length > 1) hits.unshift({ list: codes });
+  else if (codes.length === 1) hits.unshift({ c: codes[0] });
+  return hits;
+}
+function showPreSugg(input) {
+  closePreSugg();
+  const hits = preHits(input.value);
+  if (!hits.length) return;
+  const el = document.createElement('ul');
+  el.className = 'pw-sugg pw-csugg pw-presugg';
+  el.setAttribute('role', 'listbox');
+  const line = (h) => {
+    if (h.list) return `<b>${h.list.map(fmt).join(', ')}</b> <span>${plural(h.list.length, 'course')} with credit from another school</span>`;
+    if (h.c) return `<b>${esc(fmt(h.c))}</b> <span>${esc(E.isPlaceholder(h.c) ? `credit for ${phText(h.c)}` : C[h.c]?.[0] ?? 'not in the current calendar')} · credit from another school</span>`;
+    const got = K.creditFor(h.exam, A.who, new Set(A.had));
+    const mine = (state.pre ?? []).some((e) => e.x === h.x);
+    return `<b>${esc(h.exam.label)}</b> <span>${got.none ? `no credit: ${esc(got.none)}` : `→ ${esc(got.codes.map(fmt).join(', '))} · with ${esc(got.min)}`}${mine ? ' · already added' : ''}</span>`;
+  };
+  // Where these come from, to check your own year's table: the systems in the list, or the page for other schools.
+  const from = [...new Set(hits.filter((h) => h.exam).map((h) => h.exam.sys))].map((s) => `<a href="${esc(K.SYSTEMS[s].url)}" target="_blank" rel="noopener">${esc(K.SYSTEMS[s].name)}</a>`);
+  if (hits.some((h) => h.c || h.list)) from.push(`<a href="${esc(K.OTHER_URL)}" target="_blank" rel="noopener">credit from a college or university</a>`);
+  el.innerHTML = hits.map((h, i) => `<li role="option" data-pi="${i}" aria-selected="${i === 0}">${line(h)}</li>`).join('') + `<li class="pw-smore" role="presentation">Waterloo’s own pages: ${from.join(', ')}. Your offer of admission says what you were given.</li>`;
+  const box = input.getBoundingClientRect();
+  const host = app.getBoundingClientRect();
+  el.style.left = `${box.left - host.left}px`;
+  el.style.top = `${box.bottom - host.top + 2}px`;
+  app.append(el);
+  keepInView(el, host);
+  preSugg = { el, hits, active: 0 };
+  el.addEventListener('mousedown', (e) => {
+    // The list stays up (the box keeps its place) whatever is pressed: a link in its last line opens on the click.
+    e.preventDefault();
+    const li = e.target.closest('li[data-pi]');
+    if (li) addPre(hits[Number(li.dataset.pi)]);
+  });
+}
+/** Adds credits to yours (state.pre), each once, forty at most. */
+function mergePre(list) {
+  const now = state.pre ?? [];
+  const more = [];
+  for (const e of list) if (![...now, ...more].some((o) => (e.x ? o.x === e.x : o.c === e.c))) more.push(e);
+  if (more.length) state.pre = [...now, ...more].slice(0, 40);
+}
+/** Adds a credit (a result, a course, or a few courses), and goes back to the box for the next. */
+function addPre(hit) {
+  if (!hit) return;
+  mergePre(hit.list ? hit.list.map((c) => ({ c })) : [hit.x ? { x: hit.x } : { c: hit.c }]);
+  undo = null;
+  closePreSugg();
+  render();
+  document.getElementById('pw-prein')?.focus({ preventScroll: true });
+}
+
 function commit(input, code = null, move = 0) {
   const r = Number(input.dataset.r);
   const c = Number(input.dataset.c);
@@ -2287,8 +2481,35 @@ app.addEventListener('input', (e) => {
   }
   const pq = e.target.closest('#pw-pq');
   if (pq) planSuggest(pq);
+  if (e.target.id === 'pw-prein') showPreSugg(e.target);
 });
 app.addEventListener('keydown', (e) => {
+  if (e.target.id === 'pw-prein') {
+    const box = e.target;
+    if (e.key === 'Escape') {
+      if (preSugg) e.preventDefault();
+      return closePreSugg();
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && preSugg) {
+      e.preventDefault();
+      preSugg.active = (preSugg.active + (e.key === 'ArrowDown' ? 1 : preSugg.hits.length - 1)) % preSugg.hits.length;
+      preSugg.el.querySelectorAll('li[data-pi]').forEach((li, i) => li.setAttribute('aria-selected', String(i === preSugg.active)));
+      preSugg.el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (!preSugg) showPreSugg(box);
+      if (preSugg) addPre(preSugg.hits[preSugg.active]);
+      return;
+    }
+    // Into the grid below, the way arrows move between its cells.
+    if (e.key === 'ArrowDown' && !box.value) {
+      const first = studyRows()[0];
+      if (first != null) focusCell(first, 0);
+    }
+    return;
+  }
   const input = e.target.closest('.pw-in');
   if (!input) return;
   const r = Number(input.dataset.r);
@@ -2353,6 +2574,7 @@ app.addEventListener('keydown', (e) => {
   }
 });
 app.addEventListener('focusout', (e) => {
+  if (e.target.id === 'pw-prein') setTimeout(closePreSugg, 120);
   const input = e.target.closest('.pw-in');
   if (!input) return;
   setTimeout(() => {
@@ -2392,9 +2614,12 @@ app.addEventListener('paste', (e) => {
   const input = e.target.closest('.pw-in');
   if (!input) return;
   const text = e.clipboardData?.getData('text') ?? '';
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() && !/^Term\tLevel\t/.test(l));
+  const all = text.split(/\r?\n/);
+  // A table copied from here brings its credits along.
+  const came = all.filter((l) => l.startsWith(`${PRE_ROW}\t`)).flatMap(preOfLine);
+  const lines = all.filter((l) => l.trim() && !/^Term\tLevel\t/.test(l) && !l.startsWith(`${PRE_ROW}\t`));
   const cells = lines.map(cellsOfLine);
-  if (lines.length <= 1 && (cells[0]?.length ?? 0) <= 1 && !cells[0]?.[0]?.grade && !cells[0]?.[0]?.o) return;
+  if (!came.length && lines.length <= 1 && (cells[0]?.length ?? 0) <= 1 && !cells[0]?.[0]?.grade && !cells[0]?.[0]?.o) return;
   e.preventDefault();
   let r = Number(input.dataset.r);
   const c0 = Number(input.dataset.c);
@@ -2410,6 +2635,7 @@ app.addEventListener('paste', (e) => {
       if (c0 + j < slotsOf(state.rows[r])) setCell(r, c0 + j, cell.code, cell.code ? cell.grade : null, cell.code ? cell.o : null);
     });
   }
+  mergePre(came);
   render();
 });
 
@@ -2475,6 +2701,14 @@ app.addEventListener('click', async (e) => {
     shutCard = false;
     // Met by a course that counts as it: to that course.
     if (!A.planned.has(code) && A.asFor.has(code)) code = A.asFor.get(code);
+    if (A.planned.get(code)?.row === -1) {
+      // A credit you came in with: its card (it has no cell).
+      selected = null;
+      peek = E.baseCode(code);
+      render();
+      revealCard();
+      return;
+    }
     if (A.planned.has(code)) {
       const at = A.planned.get(code).row;
       const j = A.keys[at].indexOf(code);
@@ -2620,6 +2854,15 @@ app.addEventListener('click', async (e) => {
     resequence(seqBtn.dataset.seq);
     coopNote = { slug, k: Number(k) };
     render();
+    return;
+  }
+  const predel = t.closest('[data-predel]');
+  if (predel) {
+    state.pre = (state.pre ?? []).filter((_, k) => k !== Number(predel.dataset.predel));
+    if (!state.pre.length) delete state.pre;
+    undo = null;
+    render();
+    document.getElementById('pw-prein')?.focus({ preventScroll: true });
     return;
   }
   const sw = t.closest('[data-stream]');
@@ -2775,9 +3018,11 @@ app.addEventListener('click', async (e) => {
     undo = null;
     render();
   } else if (act === 'reset') {
-    const plans = state.plans;
+    // Your plans and the credits you came in with are yours whatever the grid holds: they stay.
+    const { plans, pre } = state;
     state = blank();
     state.plans = plans;
+    if (pre?.length) state.pre = pre;
     selected = null;
     undo = null;
     render();
@@ -2788,6 +3033,8 @@ app.addEventListener('click', async (e) => {
     window.print();
   } else if (act === 'tsv') {
     const lines = [['Term', 'Level', ...Array.from({ length: SLOTS }, (_, j) => `Course ${j + 1}`)].join('\t')];
+    // Credits you came in with, a result to a cell: "AP Calculus BC: MATH 127", or the course alone ("ECON 101").
+    if (A.pre.length) lines.push([PRE_ROW, 'Credit', ...A.pre.map((x) => (x.exam ? `${x.label}: ${x.codes.map((y) => fmt(y.code)).join(', ') || 'no credit'}` : fmt(x.codes[0]?.code ?? '')))].join('\t'));
     state.rows.forEach((r, i) => lines.push([E.termName(termOf(i)), r.k === 's' ? A.lv[i] : { c: 'Work term', o: 'Off' }[r.k], ...r.c.map((c, j) => (c ? `${fmt(c)}${r.g?.[j] != null ? ` (${r.g[j]})` : ''}${r.o?.[j] ? ` ${ovrMark(r.o[j])}` : ''}` : ''))].join('\t')));
     done((await copy(lines.join('\n'))) ? 'Copied: paste it into Excel or Google Sheets.' : 'Couldn’t copy.');
   }
@@ -3392,7 +3639,7 @@ function fillPlan() {
   const place = (more) => {
     const all = [...state.rows, ...Array.from({ length: more }, () => ({ k: 's', c: [] }))];
     const rows = all.map((r, i) => ({ kind: KIND[r.k], season: E.seasonOf(termOf(i)), codes: r.c }));
-    return { rows, res: E.arrange(rows, want, { courses: CE, load: fill.load, max: SLOTS, from: fill.from, equiv, plans: planCtx, early: fill.grow }) };
+    return { rows, res: E.arrange(rows, want, { courses: CE, load: fill.load, max: SLOTS, from: fill.from, equiv, plans: planCtx, early: fill.grow, caps: firstYearCaps(E.levels(rows)), had: A.had ?? [] }) };
   };
   let more = fill.grow ? 0 : fill.more;
   let { rows, res } = place(more);
@@ -3479,6 +3726,10 @@ function renderFill(focus = null) {
     : F.more
       ? `<p class="t">${plural(F.more, 'term')} added at the end (${esc(newLv.join(', '))})${fill.grow ? ` so everything fits at ${fill.load} a term${fill.load < SLOTS ? `; <button type="button" class="pw-linkbtn" data-fill="load+">allow ${fill.load + 1} a term</button> to finish sooner` : ''}` : ''}.${fill.grow ? '' : ` <button type="button" class="pw-linkbtn" data-fill="less">Remove ${fill.more === 1 ? 'it' : 'one'}</button>`}</p>`
       : '';
+  // More than a usual load asked for: first year stays at it where no faculty gives an overload.
+  const caps = fill.load > NORMAL ? firstYearCaps(F.lv) : new Map();
+  const capLv = [...caps.keys()].filter((i) => i >= fill.from).map((i) => F.lv[i]);
+  const capNote = capLv.length ? `<p class="t">At ${fill.load} a term, ${capLv.join(' and ')} ${capLv.length === 1 ? 'stays' : 'stay'} at ${NORMAL}. ${esc(E.overloadRule(A.fac, capLv.at(-1)).text)}${capLv.includes('1B') || !F.lv.includes('1B') ? '' : ` ${esc(E.overloadRule(A.fac, '1B').text.split('. ')[0])}.`}</p>` : '';
   // "Optimal plan": the courses it picked, what each counts toward, and how far that goes.
   const shared = F.auto.filter((a) => a.names.filter((nm) => !/Degree Requirements/.test(nm)).length > 1).length;
   const short = (nm) => nm.replace(/\s*\((Bachelor|Joint)[^)]*\)$/, '').replace(/ Degree Requirements.*$/, ' degree');
@@ -3514,7 +3765,7 @@ function renderFill(focus = null) {
 ${plansBox}
 <div class="pw-fillbody">
 <section class="pw-fillpicks" aria-label="Choices">${autoBox}${empty && !F.auto.length ? '<p>Everything these plans name is already in your grid.</p>' : ''}${F.picks.length ? `<h3>Choose <span class="t">${open ? `${open} of ${F.picks.length} still open; ones you skip stay in the checklist` : 'all picked'}</span></h3>${F.picks.map(pickCard).join('')}` : ''}${F.words.length ? `<h3>Described in words</h3>${F.words.map(wordsCard).join('')}` : ''}${musts}</section>
-<section class="pw-fillprev" aria-label="Where they’d go"><h3>Where they’d go</h3>${past}${coop}<table class="pw-prev"><tbody>${prev}</tbody></table>${noRoom}</section>
+<section class="pw-fillprev" aria-label="Where they’d go"><h3>Where they’d go</h3>${past}${coop}<table class="pw-prev"><tbody>${prev}</tbody></table>${noRoom}${capNote}</section>
 </div>
 <div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-fill="from">${study.map((i) => `<option value="${i}"${i === fill.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label><label>Up to <select data-fill="load">${[4, 5, 6, 7].map((x) => `<option${x === fill.load ? ' selected' : ''}>${x}</option>`).join('')}</select> a term</label><label><input type="checkbox" data-fill="ph"${fill.ph ? ' checked' : ''}> Placeholders</label><label title="Pick the choices and courses described in words that count toward the most of your plans"><input type="checkbox" data-fill="auto"${fill.auto ? ' checked' : ''}> Pick for me</label><label title="Add terms after your last (5A, 5B…) when everything doesn’t fit"><input type="checkbox" data-fill="grow"${fill.grow ? ' checked' : ''}> Add terms if needed</label><label title="Where a plan lets you choose, the CS, STAT or math course you can take that opens the most later courses (STAT 202 rather than ARTS 280)"><input type="checkbox" data-fill="lean"${state.lean ? ' checked' : ''}> CS and STAT where there’s a choice</label></div><div class="pw-fillbtns"><button type="button" data-fill="close">Cancel</button><button type="button" class="pw-primary" data-fill="add"${n ? '' : ' disabled'}>Add ${plural(n, 'course')}</button></div></div>
 </div>`;
@@ -3687,14 +3938,15 @@ root.append(dlgDeep);
 // Terms a pause can put in, if you pick: five years of them.
 const DEEP_MAX = 15;
 const DEEP_EXAMPLES = ['astrophysics', 'organic chemistry', 'music theory', 'machine learning', 'pure math', 'neuroscience'];
-// How fast: in the seats your terms have left; or terms put in (a pause from your program), with 3 of these and
-// your program's next courses in the rest, or all of them.
+// Three ways in, named for what happens to your program. In your free seats: nothing of yours moves. Side by side
+// and All in put terms in (a pause from your program) with 3 or 5 of these a term; your program's next courses fill
+// the other seats and the rest follows, closed up behind (engine.js pause).
 const PACES = {
-  along: { label: 'Alongside your program', per: 5, insert: false },
-  steady: { label: 'Steady: 3 a term', per: 3, insert: true },
-  all: { label: 'All in', per: 5, insert: true },
+  along: { label: 'In your free seats', hint: 'your program stays where it is', per: 5, insert: false },
+  steady: { label: 'Side by side: 3 a term', hint: 'terms put in: 3 of these, the rest your program’s', per: 3, insert: true },
+  all: { label: 'All in: 5 a term', hint: 'terms put in for these; your program picks up after', per: 5, insert: true },
 };
-let deep = null; // {q, fields, anchors, parts, busy, err, pace, from, terms, open: Set, res, sums: {pace: text}}
+let deep = null; // {q, fields, anchors, parts, busy, err, pace, from, terms, swap, open: Set, res, sums: {pace: text}}
 
 /** The subjects your own plans name (an engineering subject among them isn't kept from you). */
 function homeSubjects() {
@@ -3760,7 +4012,7 @@ function openDeep(q = '') {
   const t = String(data.term);
   const open = Date.now() < new Date(1900 + Number(t.slice(0, 3)), Number(t.slice(-1)) - 1, 19).getTime();
   const now = study.find((i) => (open ? Number(termOf(i)) >= Number(t) : Number(termOf(i)) > Number(t))) ?? study.find((i) => Number(termOf(i)) >= Number(t)) ?? study[0] ?? 0;
-  deep = { q: '', fields: [], anchors: new Set(), parts: null, busy: false, err: '', pace: 'along', from: now, terms: 'auto', open: new Set(), res: null, sums: {} };
+  deep = { q: '', fields: [], anchors: new Set(), parts: null, busy: false, err: '', pace: 'along', from: now, terms: 'auto', swap: true, open: new Set(), res: null, sums: {} };
   renderDeep();
   if (!dlgDeep.open) dlgDeep.showModal();
   if (q) setDeep(q);
@@ -3789,24 +4041,48 @@ function setDeep(q) {
 /** The grid as the engine reads it: each row's kind, term and courses. */
 const engineRows = (rows) => rows.map((r, i) => ({ kind: r.kind ?? KIND[r.k], term: termOf(i), codes: (r.codes ?? r.c ?? []).filter(Boolean).map(E.baseCode) }));
 
-/** A route for one pace. → {pace, rows, res, insert, grow, moves} (rows as laid out, terms put in included). */
+/** Units in the plan (PD courses and work-term reports give none). */
+const plannedUnits = () => [...A.planned].reduce((t, [k, x]) => t + (E.WORK_COURSE.test(k) ? 0 : x.units), 0);
+/** The plan holds all its degree asks for (or, with no total to go by, all its plans list by name): a term
+ *  standing empty at its end is spare. */
+const planWhole = () => (degreeTotal() > 0 ? plannedUnits() >= degreeTotal() - 1e-9 : A.plans.length > 0 && A.evals.every((ev) => ev.have >= ev.need));
+/** The courses your plan has left open from a term on (Elective, MUSIC 2XX), as the grid holds them. */
+const openFrom = (from) => state.rows.flatMap((r, i) => (i >= from && r.k === 's' ? r.c.filter((c) => c && E.isPlaceholder(E.baseCode(c))).map(E.baseCode) : []));
+
+/**
+ * A route for one pace. → {pace, rows, res, insert, k, grow, moves, ...}: rows as laid out (terms put in included).
+ * In your free seats: res.placed says where each goes, with {takes} when it's in the place of an open course of
+ * yours (deep.swap). A pause: insert terms put in (k of them for the route, the rest to make whole years), up: your
+ * courses moved into them, moves: those and the ones that closed up behind, dropped: the open courses these stand
+ * in for, cells and keep: the plan afterwards, offs: terms put in that nothing went into, holes: terms left empty.
+ */
 function deepLay(pace) {
   const p = PACES[pace];
   const from = deep.from;
   const base = state.rows.map((r) => ({ kind: KIND[r.k], codes: hasCells(r) ? r.c.filter(Boolean) : [] }));
-  const args = { courses: CE, plans: A.planCtx, have: A.planned, fit: deep.parts?.fit ?? new Map(), topics: deep.parts?.topics ?? [], anchors: deep.anchors, home: homeSubjects(), faculty: SF, equiv, ran: data.ran ?? null, open: deep.open, most: 12 };
+  const had = A.had ?? [];
+  const args = { courses: CE, plans: A.planCtx, have: A.planned, fit: deep.parts?.fit ?? new Map(), topics: deep.parts?.topics ?? [], anchors: deep.anchors, home: homeSubjects(), faculty: SF, equiv, ran: data.ran ?? null, open: deep.open, most: 12, had, slots: SLOTS };
   if (!p.insert) {
-    // In the seats your terms have left, then in terms added at the end if it needs them.
-    const rows = engineRows([...base, ...Array.from({ length: 6 }, () => ({ kind: 'study', codes: [] }))]);
-    const res = E.deepPlan({ ...args, rows, from, per: p.per, max: NORMAL, packTo: base.length });
+    // Where your terms have room: an empty seat, or (when these are your electives) the place of a course your
+    // plan left open. Then terms added at the end if it needs them: study terms in the seasons yours are in (no
+    // Spring ones for a Fall-and-Winter plan). One that ends up with nothing is off.
+    const springs = state.rows.some((r, i) => r.k === 's' && E.seasonOf(termOf(i)) === 'S');
+    const more = Array.from({ length: 9 }, (_, k) => ({ kind: springs || E.seasonOf(termOf(base.length + k)) !== 'S' ? 'study' : 'off', codes: [] }));
+    const rows = engineRows([...base, ...more]);
+    const res = E.deepPlan({ ...args, rows, from, per: p.per, max: NORMAL, packTo: base.length, swap: deep.swap });
     const used = Math.max(-1, ...res.placed.map((x) => x.row));
-    return { pace, rows: rows.slice(0, Math.max(base.length, used + 1)), res, insert: 0, grow: Math.max(0, used + 1 - base.length), moves: [] };
+    const filled = new Set(res.placed.map((x) => x.row));
+    const laid = rows.slice(0, Math.max(base.length, used + 1)).map((r, i) => (i >= base.length && !filled.has(i) ? { ...r, kind: 'off' } : r));
+    return { pace, rows: laid, res, insert: 0, k: 0, grow: laid.filter((r, i) => i >= base.length && r.kind === 'study').length, late: res.placed.filter((x) => x.row >= base.length).length, moves: [], swaps: res.placed.filter((x) => x.takes) };
   }
-  // A pause: terms put in from `from`, the route in them; the rest of your plan moves back, and its next courses
-  // fill the seats the route leaves.
+  // A pause: terms put in from `from`, the route in them; the rest of your plan moves back, its next courses fill
+  // the seats the route leaves, and what's left of it closes up behind them (no term left empty in the middle).
+  // The terms put in come in whole years (three to a year), so every term after them keeps its season and the
+  // courses in it still run when they're taken: two terms for the route bring a third, for your own courses.
   const tryK = (k, pack = true) => {
-    const rows = engineRows([...base.slice(0, from), ...Array.from({ length: k }, () => ({ kind: 'study', codes: [] })), ...base.slice(from)]);
-    return { k, rows, res: E.deepPlan({ ...args, rows: rows.slice(0, from + k), from, per: p.per, max: Math.max(p.per, NORMAL), pack }) };
+    const span = Math.ceil(k / 3) * 3;
+    const rows = engineRows([...base.slice(0, from), ...Array.from({ length: span }, () => ({ kind: 'study', codes: [] })), ...base.slice(from)]);
+    return { k, span, rows, res: E.deepPlan({ ...args, rows: rows.slice(0, from + k), from, per: p.per, max: Math.max(p.per, NORMAL), pack }) };
   };
   let k = Number(deep.terms);
   if (deep.terms === 'auto') {
@@ -3822,24 +4098,58 @@ function deepLay(pace) {
     }
     k = lo;
   }
-  const best = tryK(k);
+  let best = tryK(k);
+  // More terms than the route uses would only hold your own program's courses: no reason to put those in.
+  const need = Math.max(0, ...best.res.placed.map((x) => x.row - from + 1));
+  if (need && need < k) best = tryK(need);
   const rows = best.rows.map((r) => ({ ...r, codes: [...r.codes] }));
   for (const x of best.res.placed) rows[x.row].codes.push(x.code);
-  const into = Array.from({ length: best.k }, (_, n) => from + n);
+  const blockEnd = from + best.span;
+  const into = Array.from({ length: best.span }, (_, n) => from + n);
   const room = new Map(into.map((i) => [i, Math.max(0, NORMAL - rows[i].codes.length)]));
-  const moves = E.pullForward(rows, { into, room, courses: CE, plans: A.planCtx, equiv, ran: data.ran ?? null, skip: new Set(best.res.order) });
-  return { pace, rows: best.rows, res: best.res, insert: best.k, grow: 0, moves };
+  // When these are your electives, each stands in for a course your plan left open after the terms put in: one
+  // of its own subject and level if there is one (MUSIC 2XX for MUSIC 270), else an Elective.
+  const drop = [];
+  if (deep.swap) {
+    const open = rows.slice(blockEnd).flatMap((r) => (r.kind === 'study' ? r.codes.filter(E.isPlaceholder) : []));
+    for (const x of best.res.placed) {
+      let n = open.findIndex((ph) => ph !== 'ELECTIVE' && E.standsFor(ph, x.code));
+      if (n < 0) n = open.findIndex((ph) => E.standsFor(ph, x.code));
+      if (n >= 0) drop.push(open.splice(n, 1)[0]);
+    }
+  }
+  const P = E.pause(rows, { into, room, drop, spare: planWhole(), courses: CE, plans: A.planCtx, equiv, ran: data.ran ?? null, skip: new Set(best.res.order), had });
+  const end = lastFilled(P.cells, P.keep);
+  const holes = rows.map((r, i) => (r.kind === 'study' && i >= blockEnd && i < end && !P.cells[i].length && rows[i].codes.length ? i : -1)).filter((i) => i >= 0);
+  const offs = into.filter((i) => !P.cells[i].length);
+  // With a work term after the terms put in, the study terms can't come off: they share what's left, and some
+  // end up lighter than they were.
+  const lighter = rows.some((r, i) => r.kind === 'coop' && i >= blockEnd) ? rows.filter((r, i) => r.kind === 'study' && i >= blockEnd && i < P.keep && P.cells[i].length && P.cells[i].length < r.codes.length).length : 0;
+  return { pace, rows: best.rows.map((r, i) => (offs.includes(i) ? { ...r, kind: 'off' } : r)), res: best.res, insert: best.span, k: best.k, grow: 0, moves: P.moves, up: P.moves.filter((m) => m.to < blockEnd), cells: P.cells, keep: P.keep, holes, offs, dropped: P.dropped, lighter };
+}
+function lastFilled(cells, n = cells.length) {
+  for (let i = n - 1; i >= 0; i--) if (cells[i]?.length) return i;
+  return -1;
+}
+/** Where a pause leaves the end of your plan: {was, now, by}: the last term with a course before and after, and
+ *  how many terms later that is. */
+function deepEnd(L) {
+  const was = lastFilled(state.rows.map((r) => (hasCells(r) ? r.c.filter(Boolean) : [])));
+  const now = lastFilled(L.cells, L.keep);
+  return { was, now, by: was < 0 ? 0 : now - was, term: now >= 0 ? L.rows[now]?.term ?? termOf(now) : null };
 }
 /** A pace in a few words: how many courses, how many terms, when it ends. */
 function deepSum(L) {
   const n = L.res.order.length;
   if (!n) return 'nothing to add';
   if (L.insert) {
-    const back = E.termName(L.rows[deep.from + L.insert]?.term ?? termOf(deep.from + L.insert));
-    return `${plural(n, 'course')} in ${plural(L.insert, 'term')} put in; back to your program ${back}`;
+    const end = deepEnd(L);
+    const tail = end.was < 0 || !end.term ? '' : end.by > 0 ? `; your last course ${plural(end.by, 'term')} later (${E.termName(end.term)})` : end.by < 0 ? `; your last course ${plural(-end.by, 'term')} sooner (${E.termName(end.term)})` : '; your last course when it is now';
+    return `${plural(n, 'course')} in ${plural(L.k, 'term')} put in${L.up.length ? `, with ${L.up.length} of your program’s` : ''}${tail}`;
   }
   const last = Math.max(...L.res.placed.map((x) => x.row));
-  return `${plural(n, 'course')}, done ${E.termName(L.rows[last].term)}${L.grow ? ` (${plural(L.grow, 'term')} added at the end)` : ''}`;
+  const sw = L.swaps.length;
+  return `${plural(n, 'course')}, done ${E.termName(L.rows[last].term)}${L.grow ? ` (${plural(L.grow, 'term')} added at the end)` : sw ? ` (${sw === n ? 'all' : sw} in place of open electives)` : ''}`;
 }
 let deepTimer = 0;
 function deepRun() {
@@ -3882,10 +4192,16 @@ function renderDeep() {
       ? `<p class="t">${deep.fields.length ? `Going by ${andList(deep.fields.map((p) => `<a href="/programs/${esc(p.s)}/" target="_blank" rel="noopener">${esc(p.n.replace(/\s*\(.*\)$/, ''))}</a>`))} (what ${deep.fields.length > 1 ? 'they name' : 'it names'} from second year up)${deep.parts?.names?.length ? ', and' : ''} ` : ''}${deep.parts?.names?.length ? `the course descriptions for ${deep.parts.names.map((n) => `“${esc(n)}”`).join(', ')}` : deep.fields.length ? '' : 'the course descriptions'}.</p>`
       : `<p class="t">Try ${DEEP_EXAMPLES.map((x) => `<button type="button" class="pw-linkbtn" data-dex="${esc(x)}">${esc(x)}</button>`).join(', ')}.</p>`
   }</form>`;
+  // The courses your plan left open from here on that one of these could be (an Elective, any of them; MUSIC 2XX,
+  // a MUSIC course at that level): ticked, each of these takes one's place instead of adding to your degree.
+  const openHere = deep.q && R?.order.length ? openFrom(deep.from).filter((ph) => R.order.some((c) => E.standsFor(ph, c))) : [];
+  const swapBox = openHere.length
+    ? `<label class="pw-deepswap"><input type="checkbox" data-dswap${deep.swap ? ' checked' : ''}> <span><b>These are my electives</b> <span class="t">Each takes the place of a course your plan left open, so your degree stays the length it is where it can. ${plural(openHere.length, 'open course')} from ${esc(A.lv[deep.from] ?? '')} on: ${esc(openNames(openHere))}.</span></span></label>`
+    : '';
   const paces = deep.q
     ? `<div class="pw-deeppace" role="group" aria-label="How fast">${Object.entries(PACES)
-        .map(([k, p]) => `<button type="button" data-dpace="${k}" aria-pressed="${deep.pace === k}"><b>${esc(p.label)}</b> <span class="t">${esc(deep.sums[k] ?? (k === 'along' ? 'in the seats your terms have left' : k === 'steady' ? 'terms put in: 3 of these, 2 of your program' : 'terms put in, your program paused'))}</span></button>`)
-        .join('')}</div>`
+        .map(([k, p]) => `<button type="button" data-dpace="${k}" aria-pressed="${deep.pace === k}"><b>${esc(p.label)}</b> <span class="t">${esc(deep.sums[k] ?? p.hint)}</span></button>`)
+        .join('')}</div>${swapBox}${L && R?.order.length ? deepHow(L) : ''}`
     : '';
   let body = '';
   if (!A.plans.length && deep.q) body += '<p class="pw-hint">Add your program above first: what’s open to you depends on it.</p>';
@@ -3895,7 +4211,7 @@ function renderDeep() {
   if (R?.order.length) body += deepTable(L) + deepNotes(L);
   else if (R?.walls.length) body += deepNotes(L);
   const n = R?.placed.length ?? 0;
-  const moved = L?.moves.length ?? 0;
+  const moved = L?.up?.length ?? 0;
   const termsBox = PACES[deep.pace].insert && deep.q
     ? `<label>Terms put in <select data-dp="terms"><option value="auto"${deep.terms === 'auto' ? ' selected' : ''}>as many as it takes</option>${Array.from({ length: DEEP_MAX }, (_, k) => k + 1).map((k) => `<option value="${k}"${String(deep.terms) === String(k) ? ' selected' : ''}>${k}</option>`).join('')}</select></label>`
     : '';
@@ -3903,9 +4219,46 @@ function renderDeep() {
 <div class="pw-fillhead"><h2 id="pw-deep-h">Go deep</h2><p class="t">The deep courses in a field you can reach from where you are, what each needs first, term by term, and what’s closed to you and why. Nothing goes in that doesn’t lead somewhere.</p><button type="button" class="pw-x" data-dx aria-label="Close">×</button></div>
 <div class="pw-deepbody">${ask}${paces}${body}</div>
 <div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-dp="from">${study.map((i) => `<option value="${i}"${i === deep.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label>${termsBox}</div>
-<div class="pw-deepacts"><button type="button" data-dx>Cancel</button> <button type="button" class="pw-primary" data-dadd${n ? '' : ' disabled'}>${n ? `Add ${plural(n, 'course')}${L.insert ? `, put in ${plural(L.insert, 'term')}` : L.grow ? `, add ${plural(L.grow, 'term')}` : ''}${moved ? `, move ${moved} up` : ''}` : 'Add'}</button></div></div>
+<div class="pw-deepacts"><button type="button" data-dx>Cancel</button> <button type="button" class="pw-primary" data-dadd${n ? '' : ' disabled'}>${n ? `Add ${plural(n, 'course')}${L.insert ? `, put in ${plural(L.insert, 'term')}` : L.grow ? `, add ${plural(L.grow, 'term')}` : ''}${moved ? `, move ${moved} of yours up` : ''}` : 'Add'}</button></div></div>
 </div>`;
   if (active) dlgDeep.querySelector(`#${CSS.escape(active)}`)?.focus({ preventScroll: true });
+}
+
+/** The courses a plan left open that something took the place of, by name: "Elective", "MUSIC 2XX". */
+const openNames = (codes) => [...new Set(codes)].map(fmt).join(', ');
+/** The pace picked, in a sentence or two: what goes where, and what it does to your program. */
+function deepHow(L) {
+  const fromText = `${A.lv[deep.from] ?? ''} (${E.termName(termOf(deep.from))})`.trim();
+  const n = L.res.placed.length;
+  if (!L.insert) {
+    const sw = L.swaps.length;
+    const seat = n - sw - L.late;
+    const where = sw
+      ? `${sw === n ? (n === 1 ? 'It takes' : `All ${n} take`) : `${sw} of the ${n} take`} the place of courses your plan had left open (${esc(openNames(L.swaps.map((x) => x.takes)))}) from ${esc(fromText)} on, term for term, so your terms hold as many courses as they did${seat > 0 ? `; ${seat} ${seat === 1 ? 'goes' : 'go'} in an empty seat` : ''}`
+      : `These take the seats your terms have free from ${esc(fromText)}`;
+    // Full terms push it past your last term: the other two paces are the ones that make room.
+    const open = deep.swap ? [] : openFrom(deep.from).filter((ph) => L.res.order.some((c) => E.standsFor(ph, c)));
+    const nudge = L.late
+      ? ` <b>${L.late === n ? 'All of it' : `${L.late} of the ${n}`} landed after your last term</b>, because the terms before have no room. ${open.length ? `Tick “These are my electives” and they take the place of the ${plural(open.length, 'course')} your plan has left open (${esc(openNames(open))}). Or, to` : 'To'} fit it in from ${esc(fromText)}, pick Side by side or All in: they put terms in and move your program’s courses to make room.`
+      : '';
+    return `<p class="pw-deephow t">Nothing of yours moves. ${where}${L.grow ? `, then ${plural(L.grow, 'term')} added after your last` : ''}.${nudge}</p>`;
+  }
+  const end = deepEnd(L);
+  const behind = L.moves.length - L.up.length;
+  const cut = L.rows.slice(L.keep).filter((r) => r.kind === 'study').length;
+  const pads = Array.from({ length: L.insert - L.k }, (_, x) => deep.from + L.k + x);
+  // Whole years: what comes along with the route's terms, and why.
+  const year = pads.length
+    ? ` ${andList(pads.map((i) => E.termName(L.rows[i].term)))} ${pads.length === 1 ? 'comes' : 'come'} along to make it ${L.insert === 3 ? 'a whole year' : `${L.insert / 3} whole years`}, so every term after keeps its season and your courses still run when you take them${pads.every((i) => L.offs.includes(i)) ? ` (nothing of yours can move into ${pads.length === 1 ? 'it' : 'them'}: ${pads.length === 1 ? 'an off term' : 'off terms'})` : ''}.`
+    : '';
+  const tail = `${L.up.length ? `${L.up.length} of your program’s next courses move up into ${L.insert === 1 ? 'it' : 'these terms'} (↑)` : 'Your program waits'}${behind ? `, and the rest of your program closes up behind them${L.holes.length || L.lighter > 1 ? '' : ', so no term is left half empty'}` : L.up.length ? '' : ' and picks up after, as it is'}.`;
+  const stood = L.dropped.length ? ` These stand in for ${L.dropped.length === 1 ? 'a course' : `${L.dropped.length} courses`} your plan had left open (${esc(openNames(L.dropped.map((d) => d.code)))}), which ${L.dropped.length === 1 ? 'comes' : 'come'} out.` : '';
+  // With work terms between them, the study terms after can't come off: they carry fewer courses each instead.
+  const shared = L.lighter > 1 ? ` Work terms lead into your later study terms, so none of them comes off: ${L.lighter} carry fewer courses than they did.` : '';
+  // What's left can't always move up (a course that doesn't run in Spring won't fill a Spring term).
+  const gaps = L.holes.length ? ` ${andList(L.holes.map((i) => E.termName(L.rows[i].term)))} ${L.holes.length === 1 ? 'ends' : 'end'} up with nothing: what’s left of your program doesn’t run then, or waits on a prerequisite. Make ${L.holes.length === 1 ? 'it' : 'them'} off in Term by term… if you like.` : '';
+  const ends = end.was < 0 || !end.term ? '' : end.by > 0 ? ` Your last course moves from ${esc(E.termName(termOf(end.was)))} to ${esc(E.termName(end.term))}.` : end.by < 0 ? ` Your last course comes ${plural(-end.by, 'term')} sooner (${esc(E.termName(end.term))}).` : ` Your last course stays in ${esc(E.termName(end.term))}.`;
+  return `<p class="pw-deephow t">${plural(L.k, 'term')} put in from ${esc(fromText)}, ${L.k === 1 ? 'with ' : ''}${PACES[L.pace].per === 3 ? '3 of these' : 'up to 5 of these'}${L.k === 1 ? '' : ' in each'}.${year} ${tail}${stood}${shared}${ends}${cut > 0 ? ` ${plural(cut, 'term')} left empty at the end ${cut === 1 ? 'comes' : 'come'} off.` : ''}${gaps}</p>`;
 }
 
 /** The route as a table: terms across, courses down; destinations stand out, your program's courses in grey. */
@@ -3915,11 +4268,17 @@ function deepTable(L) {
   const gate = new Map(R.gates.map((g) => [g.code, g]));
   const cols = new Map();
   for (const x of R.placed) cols.set(x.row, [...(cols.get(x.row) ?? []), { ...x, kind: top.has(x.code) ? 'dest' : 'step' }]);
-  for (const m of L.moves) cols.set(m.to, [...(cols.get(m.to) ?? []), { code: m.code, kind: 'moved', from: m.from }]);
+  for (const m of L.up ?? []) cols.set(m.to, [...(cols.get(m.to) ?? []), { code: m.code, kind: 'moved', from: m.from }]);
   const last = Math.max(...cols.keys(), L.insert ? deep.from + L.insert - 1 : -1);
   const rows = [];
   for (let i = deep.from; i <= last; i++) if (L.rows[i]?.kind === 'study') rows.push(i);
-  const mine = (i) => (L.insert && i >= deep.from && i < deep.from + L.insert ? [] : (L.rows[i]?.codes ?? []).filter((c) => !cols.get(i)?.some((x) => x.code === c)).map((code) => ({ code, kind: 'prog' })));
+  // Your own courses in a term (grey), less the open ones something here takes the place of.
+  const mine = (i) => {
+    if (L.insert && i >= deep.from && i < deep.from + L.insert) return [];
+    const own = (L.rows[i]?.codes ?? []).filter((c) => !cols.get(i)?.some((x) => x.code === c));
+    for (const x of cols.get(i) ?? []) if (x.takes && own.includes(x.takes)) own.splice(own.indexOf(x.takes), 1);
+    return own.map((code) => ({ code, kind: 'prog' }));
+  };
   const colCells = rows.map((i) => [...(cols.get(i) ?? []).sort((a, b) => (a.kind === 'moved') - (b.kind === 'moved')), ...mine(i)]);
   const height = Math.max(1, ...colCells.map((c) => c.length));
   const head = rows.map((i) => {
@@ -3931,12 +4290,12 @@ function deepTable(L) {
     if (!x) return '<td></td>';
     const e = x.kind === 'dest' || x.kind === 'step' ? E.expected(x.code, L.rows[i].term, CE, data.ran ?? null) : null;
     const g = gate.get(x.code);
-    const tips = [C[x.code]?.[0] ?? '', x.kind === 'dest' ? 'where this goes' : x.kind === 'step' ? `needed for ${R.spine.find((s) => s.code === x.code)?.for.map(fmt).join(', ') ?? ''}` : x.kind === 'moved' ? `from your program, moved up from ${E.termName(L.rows[x.from]?.term ?? '')}` : 'already in your grid', x.last ? `the only ${E.termName(L.rows[i].term).split(' ')[0]} in these terms it can go in` : '', e?.why ?? '', g ? `needs a minimum ${g.of === 'cumulative' ? 'cumulative' : g.of} average of ${g.av}%` : ''].filter(Boolean);
-    const flags = [x.last ? '<span class="pw-deepflag last">only chance</span>' : '', x.maybe ? '<span class="pw-deepflag maybe">new</span>' : '', g ? `<span class="pw-deepflag avg">${g.av}% avg</span>` : '', x.kind === 'moved' ? '<span class="pw-deepflag up">↑</span>' : ''].join('');
+    const tips = [C[x.code]?.[0] ?? '', x.kind === 'dest' ? 'where this goes' : x.kind === 'step' ? `needed for ${R.spine.find((s) => s.code === x.code)?.for.map(fmt).join(', ') ?? ''}` : x.kind === 'moved' ? `from your program, moved up from ${E.termName(L.rows[x.from]?.term ?? '')}` : 'already in your grid', x.takes ? `in the place of ${x.takes === 'ELECTIVE' ? 'an open elective' : `the ${fmt(x.takes)} your plan left open`} this term` : '', x.last ? `the only ${E.termName(L.rows[i].term).split(' ')[0]} in these terms it can go in` : '', e?.why ?? '', g ? `needs a minimum ${g.of === 'cumulative' ? 'cumulative' : g.of} average of ${g.av}%` : ''].filter(Boolean);
+    const flags = [x.last ? '<span class="pw-deepflag last">only chance</span>' : '', x.maybe ? '<span class="pw-deepflag maybe">new</span>' : '', g ? `<span class="pw-deepflag avg">${g.av}% avg</span>` : '', x.kind === 'moved' ? '<span class="pw-deepflag up">↑</span>' : '', x.takes ? '<span class="pw-deepflag swap">⇄</span>' : ''].join('');
     return `<td class="pw-dc ${x.kind}" title="${esc(tips.join(' · '))}"><b>${esc(fmt(x.code))}</b>${flags}</td>`;
   };
   const body = Array.from({ length: height }, (_, k) => `<tr>${colCells.map((c, n) => cell(c[k], rows[n])).join('')}</tr>`).join('');
-  const key = '<p class="pw-deepkey t"><span class="pw-dc dest"><b>Bold</b></span> where it goes · <span class="pw-dc step">plain</span> what that takes first · <span class="pw-dc prog">grey</span> already in your grid' + (L.moves.length ? ' · <span class="pw-dc moved">↑</span> your program’s, moved up' : '') + '</p>';
+  const key = '<p class="pw-deepkey t"><span class="pw-dc dest"><b>Bold</b></span> where it goes · <span class="pw-dc step">plain</span> what that takes first · <span class="pw-dc prog">grey</span> already in your grid' + (L.up?.length ? ' · <span class="pw-dc moved">↑</span> your program’s, moved up' : '') + (L.swaps?.length ? ` · ⇄ in the place of a course you’d left open (${esc(openNames(L.swaps.map((x) => x.takes)))})` : '') + '</p>';
   return `<div class="pw-deeptable"><table><thead><tr>${head.join('')}</tr></thead><tbody>${body}</tbody></table></div>${key}`;
 }
 
@@ -3988,36 +4347,95 @@ function deepNotes(L) {
     .filter((x) => x.need && x.left <= 2 && !x.blocked.length && x.have >= 3)
     .slice(0, 3);
   if (near.length) out.push(`<section><h3>What it nearly finishes</h3><ul class="pw-deeplist">${near.map((x) => `<li>${x.left ? `${plural(x.left, 'more course')} finish${x.left === 1 ? 'es' : ''}` : 'Finishes'} the <a href="/programs/${esc(x.p.s)}/" target="_blank" rel="noopener">${esc(x.p.n.replace(/\s*\(.*\)$/, ''))}</a> <span class="t">· <button type="button" class="pw-linkbtn" data-plan="${esc(x.p.s)}">add it to your plans</button></span></li>`).join('')}</ul></section>`);
-  if (L.insert) out.push(`<p class="pw-hint">Putting terms in moves the rest of your plan back ${plural(L.insert, 'term')}. That can change your co-op sequence, funding and standing: an advisor can say what your program allows.</p>`);
+  if (L.insert) out.push(`<p class="pw-hint">Putting terms in moves every term after them back ${L.insert === 3 ? 'a year' : `${L.insert / 3} years`}, work terms too. That can change your co-op sequence, funding and standing: an advisor can say what your program allows.</p>`);
   return out.join('');
 }
 
-/** Puts the route in the grid: terms put in or added, its courses, your program's courses moved up. */
+/** A row's courses with no empty cells between them (their grades and overrides move with them). */
+function closeRow(r) {
+  if (!r?.c) return;
+  const idx = r.c.map((c, j) => (c ? j : -1)).filter((j) => j >= 0);
+  if (idx.length === r.c.length && idx.every((j, k) => j === k)) return;
+  const g = {};
+  const o = {};
+  idx.forEach((j, k) => {
+    if (r.g?.[j] != null) g[k] = r.g[j];
+    if (r.o?.[j]) o[k] = r.o[j];
+  });
+  r.c = idx.map((j) => r.c[j]);
+  if (Object.keys(g).length) r.g = g;
+  else delete r.g;
+  if (Object.keys(o).length) r.o = o;
+  else delete r.o;
+}
+/** Puts the route in the grid: terms put in or added, its courses (in the place of the open courses they stand in
+ *  for), your program's courses moved up and closed up behind. */
 function applyDeep() {
   const L = deep?.res;
   if (!L?.res.placed.length) return;
   const before = JSON.parse(JSON.stringify(state.rows));
   const deepBefore = state.deep ? JSON.parse(JSON.stringify(state.deep)) : undefined;
-  if (L.insert) state.rows.splice(deep.from, 0, ...Array.from({ length: L.insert }, () => ({ k: 's', c: [] })));
-  for (let x = state.rows.length; x < L.rows.length; x++) state.rows.push({ k: 's', c: [] });
+  const from = deep.from;
+  if (L.insert) state.rows.splice(from, 0, ...Array.from({ length: L.insert }, () => ({ k: 's', c: [] })));
+  for (let x = state.rows.length; x < L.rows.length; x++) state.rows.push({ k: L.rows[x].kind === 'off' ? 'o' : 's', c: [] });
   const put = (row, code, g, o) => {
     const r = state.rows[row];
     const j = Array.from({ length: slotsOf(r) }, (_, k) => k).find((k) => !r.c[k]);
     if (j != null) setCell(row, j, code, g, o);
   };
+  // What comes out first: the open courses a pause's route stands in for, and your program's courses that move
+  // (each term closes up, no gaps). Then the route goes in, then the moved courses after what's there: a term's
+  // own courses, then the ones that moved up into it.
+  const moving = [];
+  const touched = new Set();
+  for (const d of L.dropped ?? []) {
+    const j = state.rows[d.row]?.c.findLastIndex((c) => c && E.baseCode(c) === d.code) ?? -1;
+    if (j < 0) continue;
+    setCell(d.row, j, '');
+    touched.add(d.row);
+  }
   for (const m of L.moves) {
     const r = state.rows[m.from];
-    const j = r?.c.findIndex((c) => E.baseCode(c) === m.code) ?? -1;
+    const j = r?.c.findIndex((c) => c && E.baseCode(c) === m.code) ?? -1;
     if (j < 0) continue;
-    const code = r.c[j];
-    const g = r.g?.[j];
-    const o = r.o?.[j];
+    moving.push({ to: m.to, code: r.c[j], g: r.g?.[j], o: r.o?.[j] });
     setCell(m.from, j, '');
-    put(m.to, code, g, o);
+    touched.add(m.from);
   }
-  for (const { code, row } of L.res.placed) put(row, code);
+  for (const i of touched) closeRow(state.rows[i]);
+  for (const x of L.res.placed) {
+    // In your free seats, a course that takes an open one's place goes in its very cell.
+    const j = x.takes ? state.rows[x.row].c.findIndex((c) => c && E.baseCode(c) === x.takes) : -1;
+    if (j >= 0) setCell(x.row, j, x.code);
+    else put(x.row, x.code);
+  }
+  for (const x of moving) put(x.to, x.code, x.g, x.o);
+  // A term put in that nothing went into is an off term.
+  for (const i of L.offs ?? []) if (!state.rows[i].c.some(Boolean)) state.rows[i] = { k: 'o', c: [] };
+  // What the engine laid out is what the grid now holds (a cell that couldn't be filled would show here).
+  if (L.cells) {
+    const bag = (list) => [...list].sort().join(' ');
+    for (let i = from; i < L.cells.length; i++) {
+      const got = bag((state.rows[i]?.c ?? []).filter(Boolean).map(E.baseCode));
+      if (got !== bag(L.cells[i])) console.error(`pathways: go deep laid out ${termOf(i)} as [${bag(L.cells[i])}] and the grid holds [${got}]`);
+    }
+  }
+  // The terms left empty at the very end come off.
+  let cut = 0;
+  while (L.insert && state.rows.length > L.keep && !state.rows.at(-1).c.some(Boolean) && !state.rows.at(-1).stash) {
+    if (state.rows.pop().k === 's') cut++;
+  }
   state.deep = [...(state.deep ?? []).filter((x) => x.q.toLowerCase() !== deep.q.toLowerCase()), { q: deep.q, d: L.res.summits.map((x) => x.code), c: L.res.order }].slice(-4);
-  undo = { rows: before, plans: [...state.plans], deep: deepBefore, n: L.res.placed.length, names: [`Go deep: ${deep.q}`] };
+  const n = L.res.placed.length;
+  const behind = L.moves.length - (L.up?.length ?? 0);
+  const out = L.dropped?.length ?? 0;
+  const sw = L.swaps?.length ?? 0;
+  const text = L.insert
+    ? `Go deep, ${deep.q}: ${plural(n, 'course')} in ${plural(L.k, 'term')} put in from ${E.termName(termOf(from))}${L.insert > L.k ? ` (${plural(L.insert, 'term')} with the rest of the year)` : ''}${L.up.length ? `, with ${L.up.length} of your program’s moved into them` : ''}${behind ? `; ${behind} more closed up behind` : ''}${out ? `; ${plural(out, 'open course')} (${openNames(L.dropped.map((d) => d.code))}) came out, these in their place` : ''}${cut ? `; ${plural(cut, 'empty term')} came off the end` : ''}.`
+    : sw
+      ? `Go deep, ${deep.q}: ${plural(n, 'course')}, ${sw === n ? (n === 1 ? 'it' : 'all') : sw} in the place of ${sw === 1 ? 'a course' : 'courses'} your plan had left open (${openNames(L.swaps.map((x) => x.takes))})${L.grow ? `; ${plural(L.grow, 'term')} added at the end` : ''}.`
+      : '';
+  undo = { rows: before, plans: [...state.plans], deep: deepBefore, n, names: [`Go deep: ${deep.q}`], ...(text ? { text } : {}) };
   dlgDeep.close();
   render();
 }
@@ -4058,6 +4476,7 @@ dlgDeep.addEventListener('change', (e) => {
   const t = e.target;
   if (t.dataset.dp === 'from') deep.from = Number(t.value);
   else if (t.dataset.dp === 'terms') deep.terms = t.value;
+  else if (t.matches('[data-dswap]')) deep.swap = t.checked;
   else return;
   deepRun();
 });

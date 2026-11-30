@@ -105,6 +105,7 @@ main:has(.pw) { max-width: 84rem; }
 .pw-load.heavy .pw-lo { color: var(--bad); }
 .pw .pw-lo:hover { text-decoration: underline; }
 .pw .pw-lo.on { color: var(--ink); background: var(--ovr); border-radius: 3px; padding: 0 0.25rem; }
+.pw .pw-lo.no { color: var(--bad); white-space: normal; max-width: 7.5rem; line-height: 1.15; text-align: left; }
 
 /* Overrides: a course marked by hand, yellow wherever it shows. */
 .pw-c.ovr { background: var(--ovr); }
@@ -626,3 +627,48 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-switch::before { content: ''; width: 1.6rem; height: 0.95rem; border-radius: 999px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--rule); transition: background 0.15s; background-image: radial-gradient(circle at 0.48rem 50%, var(--paper) 0.33rem, transparent 0.36rem); }
 .pw-switch[aria-checked="true"]::before { background-color: var(--ink); background-image: radial-gradient(circle at 1.12rem 50%, var(--paper) 0.33rem, transparent 0.36rem); }
 .pw-autopick { font-size: 0.75rem; font-weight: 600; padding: 0.02rem 0.35rem; border-radius: 4px; background: var(--soft); color: var(--muted); }
+
+/* Go deep: what the pace picked does, in a sentence under its buttons. */
+.pw-deephow { margin: 0.45rem 0 0.2rem; font-size: 0.88rem; line-height: 1.45; max-width: 62rem; }
+.pw-deephow b { color: var(--ink); }
+
+/* Before 1A: credits you came in with, in the grid's first row. */
+.pw-pre th { color: var(--muted); font-weight: 600; }
+.pw-pre { break-inside: avoid; }
+.pw-prekind { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); cursor: help; }
+.pw-precell { border-left: 1px solid var(--rule); background: color-mix(in srgb, var(--soft) 55%, transparent); }
+.pw-prebox { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.25rem; padding: 0.25rem 0.3rem; min-height: 2.35rem; box-sizing: border-box; }
+.pw-cr { display: inline-flex; align-items: baseline; gap: 0.35rem; padding: 0.22rem 0.25rem 0.22rem 0.5rem; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); font-size: 0.86rem; white-space: nowrap; max-width: 100%; }
+.pw-cr b { font-weight: 650; font-stretch: 87.5%; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; }
+.pw-cr small { font-size: 0.72rem; color: var(--muted); }
+.pw-cr.none { border-style: dashed; background: none; color: var(--muted); }
+.pw-cr.none s { text-decoration-thickness: 1px; }
+.pw-cr .pw-crx { border: 0; background: none; padding: 0.1rem 0.4rem; margin: -0.1rem 0; font: inherit; font-size: 1rem; line-height: 1; color: var(--muted); cursor: pointer; border-radius: 4px; }
+.pw-cr .pw-crx:hover { color: var(--ink); background: var(--soft); }
+.pw-cr .pw-crc { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.pw-cr .pw-crc:hover { text-decoration: underline; }
+.pw-prein { flex: 1 1 14rem; min-width: 9rem; border: 0; background: transparent; padding: 0.3rem 0.35rem; font: inherit; font-size: 0.86rem; }
+.pw-prein::placeholder { color: var(--muted); opacity: 0.85; font-style: italic; }
+.pw-prein:focus { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--paper); border-radius: 4px; }
+.pw-presugg { right: auto; width: min(34rem, calc(100vw - 2rem)); max-height: 19rem; overflow-y: auto; }
+.pw-presugg li { align-items: baseline; }
+.pw-presugg li b { white-space: nowrap; font-stretch: 87.5%; }
+.pw-presugg li span { white-space: normal; }
+.pw-load.over small { color: var(--bad); cursor: help; }
+.pw-prenote { margin: 0; padding: 0 0.6rem 0.4rem; font-size: 0.8rem; line-height: 1.35; color: var(--muted); max-width: 46rem; }
+.pw-prenote b { color: var(--ink); font-weight: 600; }
+.pw-prenote b.bad { color: var(--bad); }
+.pw-presugg li.pw-smore { display: block; white-space: normal; cursor: default; border-top: 1px solid var(--rule); border-radius: 0; margin-top: 0.2rem; padding-top: 0.45rem; }
+.pw-presugg li.pw-smore a { color: inherit; }
+@media (max-width: 640px) {
+  /* On a phone the row's first screenful holds the chips and the box: the grid scrolls sideways under them. */
+  .pw-prebox, .pw-prenote { max-width: calc(100vw - 12.5rem); min-width: 11rem; }
+  .pw-cr { white-space: normal; flex-wrap: wrap; }
+  .pw-prein { flex-basis: 100%; }
+}
+@media print { .pw-prein, .pw-cr .pw-crx, .pw-pre.empty { display: none; } }
+
+/* Go deep: "these are my electives", and a course in the place of one the plan had left open. */
+.pw-deepswap { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.5rem 0 0; font-size: 0.92rem; cursor: pointer; }
+.pw-deepswap input { margin-top: 0.25rem; flex: none; }
+.pw-deepflag.swap { color: var(--muted); }
