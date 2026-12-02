@@ -116,6 +116,11 @@ function parseUnits(credits) {
   const n = typeof v === 'object' && v ? Number(v.max ?? v.min) : Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+/** Whether a course's units are a range ("0.50 to 2.50"): then `units` is its top, not a number to compare. */
+function unitsVary(credits) {
+  const v = credits?.value ?? credits;
+  return Boolean(typeof v === 'object' && v && v.min != null && v.max != null && Number(v.min) !== Number(v.max));
+}
 
 function normalizeCourse(entry, detail) {
   const d = detail ?? {};
@@ -133,6 +138,7 @@ function normalizeCourse(entry, detail) {
     title: norm(d.title ?? entry.title ?? ''),
     subjectName: stripCodeSuffix(d.subjectCode?.description ?? entry.subjectCode?.description ?? '') || subject,
     units: parseUnits(d.credits),
+    unitsVary: unitsVary(d.credits),
     description: norm(String(d.description ?? '').replace(/<[^>]*>/g, ' ')),
     notesHtml: d.notes ?? '',
     prereq,

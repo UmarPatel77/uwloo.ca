@@ -760,6 +760,193 @@ export function antiClash(code, other, where, courses) {
 /** courses → Map code → the codes that stand for it (cross-listings, and "counts as" pairs from aliasCourses). */
 export const equivOf = (courses) => new Map(Object.entries(courses).filter(([, c]) => c[6]?.length).map(([k, c]) => [k, c[6]]));
 
+// ---------------- what changed in the calendars ----------------
+
+// data.json's `ch` (scripts/lib/changes.mjs): what changed in each calendar that a plan can feel, by the year the
+// calendar took effect: {2026: {AVIA416: {u: [1, 0.5], l: ['GEOG416']}, GEOG416: {t: ['AVIA416']},
+// GEOG281: {t: ['GDS281'], r: 1}, GDS281: {w: ['GEOG281']}, HIST299: {t: []}}}.
+//   u: units [before, after]; l, g: cross-listed codes lost and gained;
+//   t: the code left the calendar, for the codes its course carries on under (none: the course is gone), with
+//      r: 1 when those are new codes for it (renumbered) and not listings it already had;
+//   w: the codes a new code had before.
+// A calendar takes effect in the Fall of its year, so a course taken before then is what the calendar before says.
+
+/** The first term of the calendar that starts in a year, as a number: 2026 → 1269 (Fall 2026). */
+export const fallOf = (year) => (Number(year) - 1900) * 10 + 9;
+const changeYears = (ch) =>
+  Object.keys(ch ?? {})
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+
+/**
+ * One code's changes after the calendar of the year `since`, added up to today. null when nothing changed.
+ * → {code,
+ *    left: the year the code itself left the calendar, with
+ *      now: [codes] what its course goes by today ([]: it's gone) and
+ *      how: 'renumbered' (a new code) | 'listing' (one of its codes dropped, the others stay) | 'gone';
+ *    units: [then, now]; lost, gained: [codes] cross-listings, of the course as it is today;
+ *    when: {units, lost, gained}: the year of each}
+ */
+export function changesSince(ch, since, code) {
+  const out = { code, when: {} };
+  let cur = [code];
+  let u = null;
+  let any = false;
+  const lost = new Set();
+  const gained = new Set();
+  for (const y of changeYears(ch)) {
+    if (y <= since) continue;
+    const step = ch[y];
+    const next = new Set();
+    const seen = new Set();
+    const visit = (c) => {
+      if (seen.has(c)) return;
+      seen.add(c);
+      const x = step[c];
+      if (!x) {
+        next.add(c);
+        return;
+      }
+      any = true;
+      if (x.t) {
+        if (c === code) Object.assign(out, { left: y, how: x.t.length ? (x.r ? 'renumbered' : 'listing') : 'gone' });
+        // What it carries on as, with whatever changed for that code in the same calendar.
+        x.t.forEach(visit);
+        return;
+      }
+      next.add(c);
+      if (x.u) {
+        u = [u?.[0] ?? x.u[0], x.u[1]];
+        out.when.units = y;
+      }
+      for (const l of x.l ?? []) {
+        if (!gained.delete(l)) lost.add(l);
+        out.when.lost = y;
+      }
+      for (const g of x.g ?? []) {
+        if (!lost.delete(g)) gained.add(g);
+        out.when.gained = y;
+      }
+    };
+    cur.forEach(visit);
+    cur = [...next];
+  }
+  if (!any) return null;
+  if (out.left != null) {
+    out.now = cur.sort();
+    if (!cur.length) out.how = 'gone';
+  }
+  if (u && Math.abs(u[0] - u[1]) > 1e-9) out.units = u;
+  // Not news: the code asked about, and the codes it goes by now.
+  for (const c of [code, ...cur]) {
+    lost.delete(c);
+    gained.delete(c);
+  }
+  if (lost.size) out.lost = [...lost].sort();
+  if (gained.size) out.gained = [...gained].sort();
+  return out.left != null || out.units || out.lost || out.gained ? out : null;
+}
+
+/**
+ * Every code that left the calendars → {left: the year, now: [codes its course goes by today], how}. live(code):
+ * whether a code is in today's calendar (a number given to another course later isn't the one that left).
+ */
+export function leavers(ch, live = () => false) {
+  const out = new Map();
+  for (const y of changeYears(ch)) {
+    for (const [code, x] of Object.entries(ch[y])) {
+      if (!x.t || out.has(code) || live(code)) continue;
+      const r = changesSince(ch, y - 1, code);
+      out.set(code, { left: r.left, now: r.now.filter((c) => c !== code), how: r.how });
+    }
+  }
+  return out;
+}
+
+/**
+ * A plan read with today's codes, in place: a course it names by a code that has left since is named by what it
+ * goes by now (MSCI 211 in a 2023–24 plan is MSE 211; "AVIA 416 or GEOG 416" is AVIA 416), in its lists, in the
+ * courses its rules in words leave out, and in its substitutions. Of a course that carries on under two codes, the
+ * one in the old code's subject, else the first. gone: leavers(); courses: today's rows.
+ * → {today's code: the code the plan's calendar wrote (the first, of two)}
+ */
+export function codesToday(program, gone, courses = {}) {
+  const was = {};
+  const subject = (c) => /^[A-Z]+/.exec(c)?.[0];
+  const pick = (old) => {
+    const now = (gone.get(old)?.now ?? []).filter((x) => courses[x] && !courses[x][7]);
+    return now.find((x) => subject(x) === subject(old)) ?? now[0] ?? old;
+  };
+  const read = (codes) => {
+    if (!Array.isArray(codes) || !codes.some((c) => gone.has(c))) return codes;
+    return [
+      ...new Set(
+        codes.map((c) => {
+          const to = pick(c);
+          if (to !== c) was[to] ??= c;
+          return to;
+        }),
+      ),
+    ];
+  };
+  const walk = (ns) => {
+    for (const n of ns ?? []) {
+      if (n.i) walk(n.i);
+      if (n.c) n.c = read(n.c);
+      if (n.no) n.no = read(n.no);
+    }
+  };
+  const section = (x) => {
+    walk(x.r);
+    (x.l ?? []).forEach(section);
+  };
+  (program?.req ?? []).forEach(section);
+  for (const s of program?.sub ?? []) {
+    if (s.a) s.a = read(s.a);
+    if (s.b) s.b = read(s.b);
+  }
+  return was;
+}
+
+/** What a course was worth in a term: `now` unless a later calendar changed its units. */
+export function unitsAt(ch, code, term, now) {
+  let u = now;
+  for (const y of changeYears(ch).reverse()) {
+    if (Number(term) >= fallOf(y)) break;
+    if (ch[y][code]?.u) u = ch[y][code].u[0];
+  }
+  return u;
+}
+
+/** The codes a course also went by in a term and has lost since: taken then, it was those courses too. */
+export function listedAt(ch, code, term) {
+  const out = new Set();
+  for (const y of changeYears(ch).reverse()) {
+    if (Number(term) >= fallOf(y)) break;
+    const x = ch[y][code];
+    for (const l of x?.l ?? []) out.add(l);
+    for (const g of x?.g ?? []) out.delete(g);
+  }
+  return [...out].sort();
+}
+
+/**
+ * A change in words, the part that costs most first: ["worth 0.50 units from Fall 2026 (1.00 before)",
+ * "no longer also GEOG 416"]. fmt: how a code is written; units: how a number of units is.
+ */
+export function changeWords(x, fmt = (c) => c, units = (n) => Number(n).toFixed(2)) {
+  const names = (codes) => (codes.length <= 1 ? codes.map(fmt).join('') : `${codes.slice(0, -1).map(fmt).join(', ')} and ${fmt(codes.at(-1))}`);
+  const out = [];
+  if (x.how === 'gone') out.push(`left the calendar in Fall ${x.left}`);
+  else if (x.how === 'renumbered') out.push(`now ${names(x.now)}, from Fall ${x.left}`);
+  else if (x.how === 'listing') out.push(`dropped as a code from Fall ${x.left}: the course carries on as ${names(x.now)}`);
+  if (x.units) out.push(`${x.now?.length ? 'now ' : ''}worth ${units(x.units[1])} units${x.now?.length ? '' : ` from Fall ${x.when.units}`} (${units(x.units[0])} before)`);
+  if (x.lost) out.push(`no longer also ${names(x.lost)}`);
+  if (x.gained) out.push(`now also ${names(x.gained)}`);
+  return out;
+}
+
 // Courses the calendar treats as overlapping: antirequisites, either way round ("MATH 117, antirequisite of MATH
 // 137"). Where one is asked for and you have the other is where overrides and substitutions are usually sought.
 // A sequence isn't an overlap: FR 152 lists FR 192A only because you can't go back down a level.

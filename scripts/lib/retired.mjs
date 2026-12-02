@@ -259,7 +259,7 @@ function ranHtml(ran, first, last) {
 
 /** `oldHave`: the older Graduate Calendar terms uwloo has (a Set), to say when a course's trail goes cold. */
 /** `hosted(start, code)`: uwloo's page for the course in an older undergrad year it hosts (/2324/cs/#CS135), or null. */
-export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, builtAt, version }) {
+export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, after = '', builtAt, version }) {
   const { code, od, arch, ga } = r;
   const S = /^[A-Z]+/.exec(code)[0];
   const N = code.slice(S.length);
@@ -360,6 +360,7 @@ ${newest.reqs.length ? `<section aria-labelledby="req-h"><h2 id="req-h">Requirem
   <h1><span class="code">${esc(fmtCode(code))}</span><span class="title">${esc(title)}</span></h1>
   ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
   <p class="gone-note">${esc(note)}</p>
+  ${after}
 </header>
 ${od ? ranHtml(od.ran, od.first, od.last) : ''}
 ${description ? `<p class="desc">${linkCodes(description, known)}</p>` : ''}

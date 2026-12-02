@@ -112,7 +112,7 @@ function countLine(cat, count, subject) {
 }
 
 /** /2324/cs: one subject as an old year's Undergraduate Calendar had it. */
-export function ugOldSubjectPage({ cat, nav, subject, courses, linkable, faculty, builtAt, version }) {
+export function ugOldSubjectPage({ cat, nav, subject, courses, linkable, faculty, changes = '', builtAt, version }) {
   const name = cat.names.get(subject);
   const linker = yearLinker(cat, linkable);
   const body = `<header class="cal-head">
@@ -120,6 +120,7 @@ export function ugOldSubjectPage({ cat, nav, subject, courses, linkable, faculty
   <p>${countLine(cat, plural(courses.length, 'course'), subject)}</p>
   ${nav}
 </header>
+${changes}
 ${numsNav('', courses)}
 ${courses.map((c) => entryHtml(c, cat, linker, linkable)).join('\n')}`;
   return shell({

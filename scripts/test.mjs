@@ -32,6 +32,19 @@ test('academic year codes', () => {
 const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs', 'math'], gradTerms: ['1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'] };
 const to = (p) => resolve(p, meta).to;
 
+test('router: the changelog', () => {
+  assert.equal(to('/changes/2627/avia416'), '/changes/2627/#AVIA416');
+  assert.equal(to('/changes/2627/AVIA/416/'), '/changes/2627/#AVIA416');
+  assert.equal(to('/changes/avia416'), '/avia416/', 'its own page says what changed, year by year');
+  assert.equal(to('/changelog'), '/changes/');
+  assert.equal(to('/changes/9900/'), '/changes/', 'a year the changelog doesn’t have');
+  assert.equal(to('/changes/2425/cs135'), '/changes/', 'the first year uwloo has is compared with nothing');
+  assert.equal(to('/changes/2627/nonsense/here'), '/changes/2627/');
+  // The pages themselves are files; asked of the router, they aren't there.
+  assert.equal(resolve('/changes/', meta).type, 'notfound');
+  assert.equal(resolve('/changes/2627/', meta).type, 'notfound');
+});
+
 test('router: course codes in any form', () => {
   assert.equal(to('/CS135'), '/cs135/');
   assert.equal(to('/cs-135'), '/cs135/');
@@ -4436,4 +4449,361 @@ test('pathways: a course can take an open elective\u2019s seat (standsFor, sched
   // Never more than the grid has cells for.
   const tight = PE.schedule([study('1269', ['X1', 'LAB1', 'LAB1', 'LAB1', 'LAB1', 'LAB1'])], ['PHIL201', 'MUSIC270'], { courses: C, per: 5, max: 5, slots: 7 });
   assert.equal(tight.placed.length, 1);
+});
+
+// ---------------- what changed between calendars (scripts/lib/changes.mjs, changelog.mjs) ----------------
+
+// A Kuali course record and an older calendar's, as the build has them.
+const chgSubject = (code) => /^[A-Z]+/.exec(code)[0];
+const kCourse = (code, title, o = {}) => ({ code, subject: chgSubject(code), number: code.slice(chgSubject(code).length), title, units: 0.5, crossListed: [], prereq: null, coreq: null, antireq: null, notesHtml: '', description: '', ...o });
+const oCourse = (code, title, cid, o = {}) => ({ code, subject: chgSubject(code), number: code.slice(chgSubject(code).length), title, units: 0.5, cid, notes: [], description: '', ...o });
+const chgCat = (label, start, courses, o = {}) => ({ label, start, yearCode: `${String(start).slice(2)}${String(start + 1).slice(2)}`, level: 'ug', status: 'past', courses: new Map(courses.map((c) => [c.code, c])), ...o });
+const oldCat = (label, start, source, courses) => chgCat(label, start, courses, { kind: 'oldug', source });
+const needs = (...codes) => [{ type: 'rule', lead: 'Must have completed the following:', courses: codes.map((code) => ({ code })) }];
+
+test('changes: a course worth fewer units that lost one of its codes (AVIA 416 and GEOG 416)', async () => {
+  const { diffCatalogs, phrases, compactChanges } = await import('./lib/changes.mjs');
+  const { entryText, statWords } = await import('./lib/changelog.mjs');
+  const prev = chgCat('2025–26', 2025, [
+    kCourse('AVIA416', 'Aviation Sustainability', { units: 1, crossListed: ['GEOG416'] }),
+    kCourse('GEOG416', 'Aviation Sustainability', { units: 1, crossListed: ['AVIA416'] }),
+    kCourse('GEOG408', 'Earth’s Future Climates', { units: 1 }),
+    kCourse('GEOG101', 'Human Geographies'),
+  ]);
+  const next = chgCat('2026–27', 2026, [kCourse('AVIA416', 'Aviation Sustainability'), kCourse('GEOG408', 'Earth’s Future Climates'), kCourse('GEOG101', 'Human Geographies')]);
+  const d = diffCatalogs(prev, next);
+  assert.deepEqual([...d.items.keys()].sort(), ['AVIA416', 'GEOG408', 'GEOG416'], 'a course that didn’t change isn’t listed');
+  const avia = d.items.get('AVIA416');
+  assert.equal(avia.state, 'same');
+  assert.deepEqual(avia.units, [1, 0.5]);
+  assert.deepEqual(avia.lost, ['GEOG416']);
+  assert.equal(entryText(avia), '0.50 units (was 1.00); no longer also GEOG 416');
+  // The code that went isn't a course that went: it carries on under the listing that stayed.
+  const geog = d.items.get('GEOG416');
+  assert.deepEqual([geog.state, geog.how, geog.to], ['gone', 'listing', ['AVIA416']]);
+  assert.deepEqual(phrases(geog), ['this listing dropped; the course carries on as AVIA416']);
+  assert.deepEqual(d.stats, { new: 0, renumbered: 0, gone: 0, units: 2, listings: 2, named: 0, reqs: 0, courses: 3 });
+  assert.deepEqual(statWords(d), ['2 courses worth different units', '2 cross-listings added or dropped']);
+  assert.deepEqual(d.skipped, []);
+  // The listing that stayed saying "Formerly" of the one that went doesn't make it a new code.
+  const noted = chgCat('2026–27', 2026, [kCourse('AVIA416', 'Aviation Sustainability', { notesHtml: '<p>(Formerly AVIA 416/GEOG 416)</p>' }), kCourse('GEOG408', 'Earth’s Future Climates'), kCourse('GEOG101', 'Human Geographies')]);
+  assert.deepEqual([diffCatalogs(prev, noted).items.get('GEOG416').how, diffCatalogs(prev, noted).items.get('GEOG416').to], ['listing', ['AVIA416']]);
+  // What Pathways gets: units, the listing lost, and where the dropped code went.
+  assert.deepEqual(compactChanges(d), { AVIA416: { u: [1, 0.5], l: ['GEOG416'] }, GEOG408: { u: [1, 0.5] }, GEOG416: { t: ['AVIA416'] } });
+});
+
+test('changes: a code that changed is the same course, by its title, a "Formerly" note or its course ID', async () => {
+  const { diffCatalogs, formerCodes, codesAfter, compactChanges } = await import('./lib/changes.mjs');
+  const { entryText } = await import('./lib/changelog.mjs');
+  assert.deepEqual(codesAfter('AVIA/GEOG 315'), ['AVIA315', 'GEOG315']);
+  assert.deepEqual(codesAfter('MSCI 211 and 311, CS 134'), ['MSCI211', 'MSCI311', 'CS134']);
+  assert.deepEqual(formerCodes({ code: 'MSE211', notesHtml: '<p>Formerly MSCI 211.</p>' }), ['MSCI211']);
+  assert.deepEqual(formerCodes({ code: 'AVIA315', notes: ['[Note: Formerly AVIA/GEOG 315]'] }), ['GEOG315'], 'not its own code');
+  const prev = chgCat('2025–26', 2025, [
+    kCourse('GEOG281', 'Introduction to Geographic Information Systems (GIS)', { crossListed: ['PLAN281'] }),
+    kCourse('PLAN281', 'Introduction to Geographic Information Systems (GIS)', { crossListed: ['GEOG281'] }),
+    kCourse('PLAN381', 'Advanced GIS', { prereq: needs('GEOG281') }),
+    kCourse('MSCI211', 'Organizational Behaviour', { units: 1 }),
+    kCourse('CS136', 'Elementary Algorithm Design', { prereq: needs('CS135') }),
+    kCourse('HIST298', 'Special Topics'),
+    kCourse('HIST299', 'Special Topics'),
+    kCourse('PSYCH101', 'Introductory Psychology'),
+  ]);
+  const next = chgCat('2026–27', 2026, [
+    kCourse('GDS281', 'Introduction to Geographic Information Systems (GIS)', { crossListed: ['PLAN281'] }),
+    kCourse('PLAN281', 'Introduction to Geographic Information Systems (GIS)', { crossListed: ['GDS281'] }),
+    kCourse('PLAN381', 'Advanced GIS', { prereq: needs('GDS281') }),
+    kCourse('MSE211', 'Organizational Behaviour and Teams', { notesHtml: '<p>Formerly MSCI 211.</p>' }),
+    kCourse('CS136', 'Elementary Algorithm Design', { prereq: needs('CS135', 'CS115'), antireq: needs('CS146') }),
+    kCourse('HIST300', 'Special Topics'),
+    kCourse('PSYCH101', 'Introduction to Psychology'),
+    kCourse('AVIA470', 'Airline Planning'),
+  ]);
+  const d = diffCatalogs(prev, next);
+  const e = (code) => d.items.get(code);
+  // Same title, same number, another subject: one of the two listings moved, and the other still has its partner.
+  assert.deepEqual([e('GEOG281').how, e('GEOG281').to], ['renumbered', ['GDS281']]);
+  assert.deepEqual(e('GDS281').was, ['GEOG281']);
+  assert.equal(e('PLAN281'), undefined, 'a partner under a new code is the same partner');
+  assert.equal(e('PLAN381'), undefined, 'and a prerequisite that names it by its new code hasn’t changed');
+  // The new course says what it was; its units and title are compared with that one.
+  assert.deepEqual([e('MSCI211').how, e('MSCI211').to], ['renumbered', ['MSE211']]);
+  assert.equal(entryText(e('MSE211')), 'was MSCI 211; 0.50 units (was 1.00); renamed from “Organizational Behaviour”');
+  // Two courses gone with one title and one new one: nothing says which it was.
+  assert.equal(e('HIST298').how, undefined);
+  assert.equal(e('HIST299').how, undefined);
+  assert.equal(e('HIST300').was, undefined);
+  assert.deepEqual(e('CS136').reqs, ['pre', 'anti']);
+  assert.equal(entryText(e('CS136')), 'prerequisites and antirequisites changed');
+  assert.deepEqual(e('PSYCH101').named, ['Introductory Psychology', 'Introduction to Psychology']);
+  assert.equal(entryText(e('AVIA470')), 'new');
+  assert.deepEqual(d.stats, { new: 2, renumbered: 2, gone: 2, units: 1, listings: 0, named: 2, reqs: 1, courses: 10 });
+  assert.deepEqual(Object.fromEntries(d.renamed), { GEOG281: 'GDS281', MSCI211: 'MSE211' });
+  const c = compactChanges(d);
+  assert.deepEqual(c.GEOG281, { t: ['GDS281'], r: 1 });
+  assert.deepEqual(c.MSE211, { u: [1, 0.5], w: ['MSCI211'] });
+  assert.deepEqual(c.HIST299, { t: [] });
+  assert.equal(c.CS136, undefined, 'a plan doesn’t feel requisites or titles');
+  // Kuali's own ID for a listing under a new code, between two of its years: sure whatever the title. (The same
+  // ID on a code that was already there says nothing.)
+  const p1 = chgCat('2025–26', 2025, [kCourse('ECE150', 'Fundamentals of Programming', { pid: 'p1' }), kCourse('ECE250', 'Algorithms', { pid: 'p2' }), kCourse('ECE106', 'Electricity', { pid: 'p3' })]);
+  const p2 = chgCat('2026–27', 2026, [kCourse('ECE151', 'Programming for Engineers', { pid: 'p1' }), kCourse('ECE250', 'Algorithms', { pid: 'p3' })]);
+  const pd = diffCatalogs(p1, p2);
+  assert.deepEqual([pd.items.get('ECE150').how, pd.items.get('ECE150').to], ['renumbered', ['ECE151']]);
+  assert.deepEqual(pd.items.get('ECE151').named, ['Fundamentals of Programming', 'Programming for Engineers']);
+  assert.equal(pd.items.get('ECE106').how, undefined);
+  // The registrar's course ID under a new code, in the older calendars: sure whatever the title.
+  const o1 = oldCat('2022–23', 2022, 'calendar', [oCourse('SPCOM100', 'Interpersonal Communication', '011', { notes: ['Prereq: None'] }), oCourse('SPCOM223', 'Public Speaking', '012')]);
+  const o2 = oldCat('2023–24', 2023, 'calendar', [oCourse('COMMST100', 'Communication Between People', '011', { notes: ['Prereq: None'] }), oCourse('COMMST223', 'Public Speaking', '012')]);
+  const od = diffCatalogs(o1, o2);
+  assert.deepEqual(od.items.get('SPCOM100').to, ['COMMST100']);
+  assert.deepEqual(od.items.get('COMMST100').named, ['Interpersonal Communication', 'Communication Between People']);
+  assert.equal(od.stats.renumbered, 2);
+  assert.equal(od.stats.new + od.stats.gone, 0);
+});
+
+test('changes: cross-listings in an older calendar, and what compares across kinds of calendar', async () => {
+  const { diffCatalogs, crossLists, kindOf, diffAll } = await import('./lib/changes.mjs');
+  // A note on one side and a shared course ID both make a listing, read both ways.
+  const cal = oldCat('2023–24', 2023, 'calendar', [
+    oCourse('AVIA416', 'Aviation Sustainability', '015833', { units: 1, notes: ['Prereq: AVIA 100', '(Cross-listed with GEOG 416)'] }),
+    oCourse('GEOG416', 'Aviation Sustainability', '015833', { units: 1 }),
+    oCourse('SOC327', 'Policing', '020', { notes: ['(Cross-listed with LS 327)'] }),
+    oCourse('LS327', 'Policing', '021'),
+    oCourse('ENGL101', 'Literature', '030', { notes: ['Prereq: None'] }),
+  ]);
+  const x = crossLists(cal);
+  assert.deepEqual(x.get('GEOG416'), ['AVIA416']);
+  assert.deepEqual(x.get('LS327'), ['SOC327'], 'named from the other side only');
+  assert.deepEqual(x.get('ENGL101'), []);
+  assert.equal(kindOf(cal), 'calendar');
+  assert.equal(kindOf({ kind: 'oldug', source: 'opendata' }), 'opendata');
+  assert.equal(kindOf({}), 'kuali');
+  // The old calendar against Kuali: units and listings compare, requisites (written another way) don't.
+  const k = chgCat('2024–25', 2024, [
+    kCourse('AVIA416', 'Aviation Sustainability', { units: 1, crossListed: ['GEOG416'], prereq: needs('AVIA100') }),
+    kCourse('GEOG416', 'Aviation Sustainability', { units: 1, crossListed: ['AVIA416'] }),
+    kCourse('SOC327', 'Policing', { units: 0.25 }),
+    kCourse('LS327', 'Policing'),
+    kCourse('ENGL101', 'Literature', { prereq: needs('ENGL100') }),
+  ]);
+  const d = diffCatalogs(cal, k);
+  assert.deepEqual([d.listing, d.reqs], [true, false]);
+  assert.deepEqual([...d.items.keys()].sort(), ['LS327', 'SOC327']);
+  assert.deepEqual(d.items.get('SOC327'), { code: 'SOC327', subject: 'SOC', title: 'Policing', state: 'same', units: [0.5, 0.25], lost: ['LS327'] });
+  assert.deepEqual(d.items.get('LS327').lost, ['SOC327']);
+  // Open Data's catalog standing in for a calendar: it has no units, and lists courses the calendar didn't print,
+  // so against a real calendar only a code that changed (the course ID says so) is news.
+  const od = oldCat('2021–22', 2021, 'opendata', [
+    oCourse('SPCOM100', 'Interpersonal Communication', '011', { units: null }),
+    oCourse('AVIA416', 'Aviation Sustainability', '015833', { units: null }),
+    oCourse('GEOG416', 'Aviation Sustainability', '015833', { units: null }),
+    oCourse('OLD900', 'Never Printed', '099', { units: null }),
+    oCourse('ENGL101', 'Literature and You', '030', { units: null }),
+  ]);
+  const c22 = oldCat('2022–23', 2022, 'calendar', [
+    oCourse('COMMST100', 'Interpersonal Communication', '011'),
+    oCourse('AVIA416', 'Aviation Sustainability', '015833', { units: 1 }),
+    oCourse('ENGL101', 'Literature', '030'),
+    oCourse('NEW100', 'Printed', '100'),
+  ]);
+  const b = diffCatalogs(od, c22);
+  assert.deepEqual([b.listing, b.reqs], [false, false]);
+  assert.deepEqual([...b.items.keys()].sort(), ['COMMST100', 'ENGL101', 'SPCOM100']);
+  assert.deepEqual(b.items.get('ENGL101').named, ['Literature and You', 'Literature']);
+  assert.equal(b.items.get('AVIA416'), undefined, 'no units to compare, and a partner missing from one list didn’t leave');
+  // Every calendar against the one before, oldest first.
+  const all = diffAll([od, c22, cal, k]);
+  assert.deepEqual(all.map((y) => [y.from.label, y.to.label]), [['2021–22', '2022–23'], ['2022–23', '2023–24'], ['2023–24', '2024–25']]);
+});
+
+test('changes: a record that didn’t load, units that vary, and differences too many to be changes', async () => {
+  const { diffCatalogs } = await import('./lib/changes.mjs');
+  const prev = chgCat('2025–26', 2025, [
+    kCourse('AAA100', 'One', { units: 1, crossListed: ['BBB100'], prereq: needs('AAA001') }),
+    kCourse('BBB100', 'One', { units: 1, crossListed: ['AAA100'] }),
+    kCourse('CCC100', 'Studio', { units: 2.5, unitsVary: true }),
+    kCourse('DDD100', 'Thesis', { units: 0.5 }),
+  ]);
+  const next = chgCat('2026–27', 2026, [
+    // The list has it, its details didn't load: nothing to compare but its title.
+    kCourse('AAA100', 'One', { units: null, detailMissing: true }),
+    kCourse('BBB100', 'One', { units: 1, crossListed: ['AAA100'] }),
+    kCourse('CCC100', 'Studio', { units: 1.5, unitsVary: true }),
+    kCourse('DDD100', 'Thesis', { units: 1, unitsVary: true }),
+  ]);
+  const d = diffCatalogs(prev, next);
+  assert.equal(d.items.size, 0);
+  // The old calendar printed 0.00 where Kuali leaves units blank: not a number to compare either.
+  const zero = diffCatalogs(oldCat('2023–24', 2023, 'calendar', [oCourse('EARTH490', 'Field Course', '040', { units: 0 })]), chgCat('2024–25', 2024, [kCourse('EARTH490', 'Field Course')]));
+  assert.equal(zero.items.size, 0);
+  // A hundred courses of two hundred worth other units is the data, not the calendar: left out, and said.
+  const many = (units) => Array.from({ length: 200 }, (_, i) => kCourse(`AAA${100 + i}`, `Course ${i}`, { units: i < 100 ? units : 0.5 }));
+  const big = diffCatalogs(chgCat('2025–26', 2025, [...many(1), kCourse('ZZZ100', 'Real', { crossListed: ['ZZZ200'] }), kCourse('ZZZ200', 'Real', { crossListed: ['ZZZ100'] })]), chgCat('2026–27', 2026, [...many(0.5), kCourse('ZZZ100', 'Real')]));
+  assert.deepEqual(big.skipped, [{ kind: 'units', n: 100 }]);
+  assert.equal(big.stats.units, 0);
+  assert.deepEqual([...big.items.keys()].sort(), ['ZZZ100', 'ZZZ200'], 'the rest of the year still shows');
+  // Nearly every course gone and others new: the lists don't line up.
+  const lists = diffCatalogs(chgCat('2025–26', 2025, Array.from({ length: 400 }, (_, i) => kCourse(`AAA${100 + i}`, `Old ${i}`))), chgCat('2026–27', 2026, Array.from({ length: 400 }, (_, i) => kCourse(`BBB${100 + i}`, `New ${i}`))));
+  assert.deepEqual(lists.skipped, [{ kind: 'courses', n: 800 }]);
+  assert.equal(lists.items.size, 0);
+});
+
+test('changelog: a course page’s note, a subject’s list and the year’s page', async () => {
+  const { diffCatalogs } = await import('./lib/changes.mjs');
+  const { courseChangeNote, carriedOnNote, subjectChangesSection, changesYearPage, changesIndexPage, statWords } = await import('./lib/changelog.mjs');
+  const prev = chgCat('2025–26', 2025, [
+    kCourse('AVIA416', 'Aviation Sustainability', { units: 1, crossListed: ['GEOG416'] }),
+    kCourse('GEOG416', 'Aviation Sustainability', { units: 1, crossListed: ['AVIA416'] }),
+    kCourse('MSCI211', 'Organizational Behaviour'),
+    kCourse('HIST299', 'Things Gone'),
+  ]);
+  const next = chgCat('2026–27', 2026, [kCourse('AVIA416', 'Aviation Sustainability'), kCourse('MSE211', 'Organizational Behaviour'), kCourse('AVIA470', 'Airline <Planning>')], { status: 'current', pageSubjects: new Set(['AVIA', 'MSE']) });
+  const d = diffCatalogs(prev, next);
+  const known = new Set(['AVIA416', 'GEOG416', 'MSE211', 'MSCI211', 'AVIA470']);
+  const into = courseChangeNote({ code: 'AVIA416', into: d.items.get('AVIA416'), intoDiff: d, known });
+  assert.match(into, /<b>Changed in 2026–27:<\/b> 0\.50 units \(was 1\.00\); no longer also <a class="cc" href="\/geog416\/">GEOG 416<\/a>\./);
+  assert.match(into, /href="\/changes\/2627\/#AVIA416"/);
+  assert.match(courseChangeNote({ code: 'GEOG416', out: d.items.get('GEOG416'), outDiff: d, known }), /<b>Left the calendar in 2026–27\.<\/b> The course carries on as <a class="cc" href="\/avia416\/">AVIA 416<\/a>: this listing of it was dropped\./);
+  assert.match(courseChangeNote({ code: 'MSCI211', out: d.items.get('MSCI211'), outDiff: d, known }), /It’s now <a class="cc" href="\/mse211\/">MSE 211<\/a>\./);
+  assert.match(courseChangeNote({ code: 'HIST299', out: d.items.get('HIST299'), outDiff: d, known }), /<b>Left the calendar in 2026–27\.<\/b> <a/);
+  assert.match(courseChangeNote({ code: 'AVIA470', into: d.items.get('AVIA470'), intoDiff: d, known }), /<b>New in 2026–27\.<\/b>/);
+  assert.equal(courseChangeNote({ code: 'CS135', known }), '');
+  assert.match(carriedOnNote('MSCI211', { entry: d.items.get('MSCI211'), diff: d }, known), /It became <a class="cc" href="\/mse211\/">MSE 211<\/a> in 2026–27\./);
+  assert.equal(carriedOnNote('HIST299', { entry: d.items.get('HIST299'), diff: d }, known), '');
+  // From April, when a calendar is published, to September 1, when it takes effect, its changes are still to come.
+  d.pending = true;
+  assert.match(courseChangeNote({ code: 'AVIA416', into: d.items.get('AVIA416'), intoDiff: d, known }), /<b>Changing in 2026–27 \(in effect September 1, 2026\):<\/b>/);
+  assert.match(courseChangeNote({ code: 'GEOG416', out: d.items.get('GEOG416'), outDiff: d, known }), /<b>Leaves the calendar in 2026–27 \(in effect September 1, 2026\)\.<\/b>/);
+  assert.match(changesIndexPage({ diffs: [d], builtAt: new Date('2026-05-01'), version: 'v' }), /in effect September 1, 2026/);
+  assert.match(changesYearPage({ diff: d, diffs: [d], known, builtAt: new Date('2026-05-01'), version: 'v' }), /<h1>What changes in 2026–27<\/h1>/);
+  d.pending = false;
+  const subj = subjectChangesSection(d, 'AVIA', known);
+  assert.match(subj, /Changed in 2026–27<\/h2> <span class="t">2 courses, against 2025–26/);
+  assert.match(subj, /Airline &lt;Planning&gt;/);
+  assert.equal(subjectChangesSection(d, 'CS', known), '');
+  assert.equal(subjectChangesSection(null, 'CS', known), '');
+  const page = changesYearPage({ diff: d, diffs: [d], names: (s) => ({ AVIA: 'Aviation', GEOG: 'GEOG' })[s], facultyOf: (s) => ({ AVIA: 'env', GEOG: 'env', MSCI: 'eng', MSE: 'eng' })[s] ?? null, known, builtAt: new Date('2026-12-01'), version: 'v' });
+  assert.match(page, /<h1>What changed in 2026–27<\/h1>/);
+  assert.match(page, /Check these against your plan/);
+  assert.match(page, /<li id="GEOG416" class="moved"/);
+  assert.match(page, /<li id="HIST299" class="gone"[^>]*><span class="cc">HIST 299<\/span> <span class="ct">Things Gone<\/span> <span class="cw"><\/span><\/li>/, 'gone is said by its tag');
+  assert.match(page, /<section class="chg-subj" id="AVIA"><h3><a class="cc" href="\/2627\/avia\/">AVIA<\/a> Aviation <span/);
+  assert.match(page, /<section class="chg-subj" id="GEOG"><h3><span class="cc">GEOG<\/span>  <span/, 'a subject with no page this year, and a name that is only its code');
+  // By faculty, in the site's order, then the subjects no faculty claims.
+  assert.deepEqual([...page.matchAll(/<h2 class="chg-fach">([^<]+)</g)].map((m) => m[1]), ['Engineering', 'Environment', 'Other subjects']);
+  // Courses whose requisites changed and nothing else share one line in their subject, each code its own anchor.
+  const before = chgCat('2025–26', 2025, [kCourse('AFM100', 'One', { prereq: needs('AFM001') }), kCourse('AFM101', 'Two', { antireq: needs('AFM001') }), kCourse('AFM102', 'Three', { prereq: needs('AFM001') }), kCourse('AFM103', 'Four')]);
+  const after = chgCat('2026–27', 2026, [kCourse('AFM100', 'One', { prereq: needs('AFM002') }), kCourse('AFM101', 'Two', { antireq: needs('AFM002') }), kCourse('AFM102', 'Three, Renamed', { prereq: needs('AFM002') }), kCourse('AFM103', 'Four')]);
+  const rq = diffCatalogs(before, after);
+  const rqPage = changesYearPage({ diff: rq, diffs: [rq], known: new Set(['AFM100']), builtAt: new Date('2026-12-01'), version: 'v' });
+  assert.match(rqPage, /<li id="AFM102" data-s="[^"]*">.*?renamed from “Three”; prerequisites changed<\/span><\/li><li class="reqs" data-s="afm100 afm 100 afm101 afm 101 requisites[^"]*"><span class="ct">Requisites changed, nothing else<\/span> <span class="cw"><a id="AFM100" title="One: prerequisites changed" class="cc" href="\/afm100\/">AFM 100<\/a>, <span id="AFM101" title="Two: antirequisites changed" class="cc">AFM 101<\/span><\/span><\/li><\/ul>/);
+  assert.match(subjectChangesSection(rq, 'AFM', new Set()), /<li class="reqs"[^>]*><span class="ct">Requisites changed, nothing else<\/span> <span class="cw"><span title="One: prerequisites changed" class="cc">AFM 100<\/span>, /, 'no anchors on a subject page');
+  // A year with nothing changed still has its page, and says so.
+  const still = diffCatalogs(next, chgCat('2027–28', 2027, [...next.courses.values()]));
+  assert.equal(still.items.size, 0);
+  assert.deepEqual(statWords(still), []);
+  const quiet = changesYearPage({ diff: still, diffs: [d, still], known, builtAt: new Date('2027-12-01'), version: 'v' });
+  assert.match(quiet, /course by course\. Nothing that uwloo compares changed\./);
+  assert.doesNotMatch(quiet, /Check these against your plan/);
+  assert.match(changesIndexPage({ diffs: [d, still], builtAt: new Date('2027-12-01'), version: 'v' }), /against 2026–27: nothing uwloo compares changed/);
+  // Kinds left out are said on the page.
+  d.skipped = [{ kind: 'listings', n: 900 }];
+  assert.match(changesYearPage({ diff: d, diffs: [d], known, builtAt: new Date('2026-12-01'), version: 'v' }), /Not compared for this year: cross-listings\./);
+});
+
+test('pathways: what changed since the calendar a plan follows', async () => {
+  const PE = await import('../site/pathways/engine.js');
+  // As the build writes it (changes.mjs's compactChanges), by the year each calendar took effect.
+  const ch = {
+    2022: { SPCOM100: { t: ['COMMST100'], r: 1 }, COMMST100: { w: ['SPCOM100'] }, OLD100: { t: [] } },
+    2024: { COMMST100: { t: ['COMM100'], r: 1 }, COMM100: { w: ['COMMST100'], u: [0.5, 0.25] }, AVIA416: { g: ['ENVS416'] }, PHIL250: { u: [0.5, 1] } },
+    2026: {
+      AVIA416: { u: [1, 0.5], l: ['GEOG416', 'ENVS416'] },
+      GEOG416: { t: ['AVIA416'] },
+      GEOG408: { u: [1, 0.5] },
+      GEOG281: { t: ['GDS281'], r: 1 },
+      GDS281: { w: ['GEOG281'] },
+      HIST299: { t: [] },
+      PHIL250: { u: [1, 0.5] },
+      SOC327: { l: ['LS327'] },
+      LS327: { l: ['SOC327'] },
+    },
+  };
+  assert.equal(PE.fallOf(2026), 1269);
+  const since = (y, code) => PE.changesSince(ch, y, code);
+  const fmt = (c) => c.replace(/^([A-Z]+)/, '$1 ');
+  const words = (y, code) => PE.changeWords(since(y, code), fmt).join('; ');
+  // The course that's worth less and lost a code, from each of its codes.
+  assert.deepEqual(since(2023, 'AVIA416'), { code: 'AVIA416', when: { units: 2026, lost: 2026, gained: 2024 }, units: [1, 0.5], lost: ['GEOG416'] });
+  assert.equal(words(2023, 'AVIA416'), 'worth 0.50 units from Fall 2026 (1.00 before); no longer also GEOG 416', 'a listing gained and lost again since isn’t news');
+  assert.deepEqual(since(2025, 'AVIA416').lost, ['ENVS416', 'GEOG416']);
+  assert.deepEqual(since(2023, 'GEOG416'), { code: 'GEOG416', when: { units: 2026, lost: 2026 }, left: 2026, how: 'listing', now: ['AVIA416'], units: [1, 0.5], lost: ['ENVS416'] });
+  assert.equal(PE.changeWords({ ...since(2025, 'GEOG416'), lost: undefined }, fmt).join('; '), 'dropped as a code from Fall 2026: the course carries on as AVIA 416; now worth 0.50 units (1.00 before)');
+  // Nothing after the calendar you follow is nothing.
+  assert.equal(since(2026, 'AVIA416'), null);
+  assert.equal(since(2023, 'CS135'), null);
+  assert.equal(PE.changesSince({}, 2020, 'CS135'), null);
+  assert.equal(PE.changesSince(undefined, 2020, 'CS135'), null);
+  // Renumbered, then renumbered again and worth less: followed to what it is today.
+  assert.deepEqual(since(2021, 'SPCOM100'), { code: 'SPCOM100', when: { units: 2024 }, left: 2022, how: 'renumbered', now: ['COMM100'], units: [0.5, 0.25] });
+  assert.equal(words(2021, 'SPCOM100'), 'now COMM 100, from Fall 2022; now worth 0.25 units (0.50 before)');
+  assert.equal(words(2023, 'COMMST100'), 'now COMM 100, from Fall 2024; now worth 0.25 units (0.50 before)');
+  assert.equal(since(2023, 'SPCOM100'), null, 'it had already gone by then: COMMST 100 is what a 2023–24 plan names');
+  assert.equal(words(2025, 'HIST299'), 'left the calendar in Fall 2026');
+  assert.equal(words(2025, 'GEOG281'), 'now GDS 281, from Fall 2026');
+  // Units that went up and came back down haven't changed for someone from before both.
+  assert.equal(since(2023, 'PHIL250'), null);
+  assert.deepEqual(since(2024, 'PHIL250').units, [1, 0.5]);
+  // Two courses that stopped being one: each lost the other, and both stay.
+  assert.equal(words(2025, 'SOC327'), 'no longer also LS 327');
+  // Every code that left, and what it is today; a number in use again today isn't the one that left.
+  const gone = PE.leavers(ch, (c) => c === 'OLD100');
+  assert.deepEqual([...gone.keys()].sort(), ['COMMST100', 'GEOG281', 'GEOG416', 'HIST299', 'SPCOM100']);
+  assert.deepEqual(gone.get('SPCOM100'), { left: 2022, now: ['COMM100'], how: 'renumbered' });
+  assert.deepEqual(gone.get('GEOG416'), { left: 2026, now: ['AVIA416'], how: 'listing' });
+  assert.deepEqual(gone.get('HIST299'), { left: 2026, now: [], how: 'gone' });
+  assert.equal(PE.leavers(undefined).size, 0);
+  // An older plan read with today's codes: its lists, the courses its rules in words leave out, its substitutions.
+  const live = (title) => [title, 0.5, 0, 0, 0, [4, 4, 4]];
+  const rows = { COMM100: live('Communication'), AVIA416: live('Aviation Sustainability'), GDS281: live('GIS'), CS135: live('Programs'), ENVS416: [...live('Old'), [], 1] };
+  const plan = {
+    s: 'x',
+    req: [
+      {
+        h: 'Required',
+        r: [
+          { r: 'all', c: ['SPCOM100', 'CS135'] },
+          { r: 'n', n: 1, c: ['AVIA416', 'GEOG416'] },
+          { g: 'n', n: 1, i: [{ r: 'all', c: ['GEOG281'] }, { r: 'all', c: ['HIST299'] }] },
+          { t: 'Two COMMST courses, excluding COMMST 100', nc: 2, subj: ['COMMST'], no: ['COMMST100'] },
+        ],
+        l: [{ h: 'More', r: [{ r: 'not', c: ['GEOG416', 'CS135'] }], l: [] }],
+      },
+    ],
+    sub: [{ t: 'SPCOM 100 in place of CS 135', a: ['SPCOM100'], b: ['CS135'] }],
+  };
+  const untouched = JSON.stringify({ r: 'all', c: ['CS135'] });
+  const other = { req: [{ h: 'x', r: [JSON.parse(untouched)], l: [] }] };
+  assert.deepEqual(PE.codesToday(plan, gone, rows), { COMM100: 'SPCOM100', AVIA416: 'GEOG416', GDS281: 'GEOG281' });
+  assert.deepEqual(plan.req[0].r[0].c, ['COMM100', 'CS135'], 'followed through both of its new codes');
+  assert.deepEqual(plan.req[0].r[1], { r: 'n', n: 1, c: ['AVIA416'] }, 'two codes of one course are one');
+  assert.deepEqual(plan.req[0].r[2].i.map((n) => n.c), [['GDS281'], ['HIST299']], 'a course that’s gone keeps its code');
+  assert.deepEqual(plan.req[0].r[3].no, ['COMM100']);
+  assert.deepEqual(plan.req[0].l[0].r[0].c, ['AVIA416', 'CS135']);
+  assert.deepEqual(plan.sub[0].a, ['COMM100']);
+  assert.deepEqual(PE.codesToday(other, gone, rows), {});
+  assert.equal(JSON.stringify(other.req[0].r[0]), untouched);
+  assert.deepEqual(PE.codesToday({}, gone, rows), {});
+  // A course is worth what it was worth in the term it's taken, and is the codes it had then.
+  assert.equal(PE.unitsAt(ch, 'AVIA416', '1261', 0.5), 1, 'Winter 2026, before the 2026–27 calendar');
+  assert.equal(PE.unitsAt(ch, 'AVIA416', '1269', 0.5), 0.5);
+  assert.equal(PE.unitsAt(ch, 'AVIA416', '1271', 0.5), 0.5);
+  assert.equal(PE.unitsAt(ch, 'PHIL250', '1239', 0.5), 0.5, 'before it went up');
+  assert.equal(PE.unitsAt(ch, 'PHIL250', '1249', 0.5), 1);
+  assert.equal(PE.unitsAt(ch, 'CS135', '1239', 0.5), 0.5);
+  assert.equal(PE.unitsAt({}, 'CS135', '1239', 0.5), 0.5);
+  assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1261'), ['ENVS416', 'GEOG416']);
+  assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1239'), ['GEOG416'], 'before ENVS 416 was added');
+  assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1269'), []);
 });

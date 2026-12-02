@@ -18,6 +18,9 @@
 //   /1179      (not on uwloo)         → that term in Waterloo's calendar archive
 //   A few codes are both a term and a year: 1011 (Winter 2001 or 2010–11), 1415 (Spring 2041 or 2014–15)
 //   and 1819 (Fall 2081 or 2018–19). No Graduate Calendar uwloo has is one of those terms, so years win.
+//   /changes/2627/avia416             → /changes/2627/#AVIA416  that course's line in what changed that year
+//   /changes/avia416                  → /avia416/  (its page says what changed, year by year)
+//   /changelog, /changes/9900         → /changes/
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -142,6 +145,18 @@ export function resolve(pathname, meta) {
 
   const [a, b, c] = segs;
   const year = yearInfo(a);
+
+  // The changelog (/changes/, /changes/2627/): a course under a year is its line there; anything else that isn't
+  // a page goes to the list of years. The first year uwloo has is compared with nothing, so it has no page.
+  if (a === 'changelog' || a === 'changes') {
+    const y = b ? yearInfo(b) : null;
+    const has = y && meta.years.indexOf(y.code) > 0;
+    const code = has ? normalizeCode(segs.slice(2).join('')) : null;
+    if (code) return done({ type: 'redirect', to: `/changes/${y.code}/#${code.toUpperCase()}` });
+    if (has) return done({ type: 'redirect', to: `/changes/${y.code}/` });
+    const own = a === 'changes' && !y ? normalizeCode(segs.slice(1).join('')) : null;
+    return done({ type: 'redirect', to: own ? `/${own}/` : '/changes/' });
+  }
 
   if (segs.length === 1) {
     if (year) return done(yearTarget(year, meta));

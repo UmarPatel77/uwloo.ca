@@ -261,6 +261,40 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .versions { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; }
 .versions li { margin: 0; }
 .versions .changed { color: var(--gold-ink); font-weight: 600; }
+/* What changed between calendars: /changes/, and the notes on course and subject pages. */
+.chg-note { margin: 0.6rem 0 0; padding: 0.55rem 0.8rem; background: var(--soft); border-left: 4px solid var(--gold); max-width: 70ch; }
+.chg-note a:last-child { font-size: 0.9rem; white-space: nowrap; margin-left: 0.3rem; }
+.chg { list-style: none; margin: 0.3rem 0 0; padding: 0; }
+.chg li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0 0.6rem; align-items: baseline; padding: 0.3rem 0; border-bottom: 1px solid var(--rule); max-width: none; scroll-margin-top: 1rem; }
+.chg li:target { background: var(--soft); box-shadow: -0.5rem 0 0 var(--soft), 0.5rem 0 0 var(--soft); }
+.chg .ct { color: var(--muted); }
+.chg .cw { grid-column: 2; font-weight: 550; }
+.chg li.new .cw::before, .chg li.gone .cw::before, .chg li.moved .cw::before { font-size: 0.72rem; font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; margin-right: 0.45rem; padding: 0.05rem 0.35rem; border-radius: 4px; border: 1px solid var(--rule); color: var(--muted); }
+.chg li.new .cw::before { content: "new"; }
+.chg li.gone .cw::before { content: "gone"; }
+.chg li.moved .cw::before { content: "code"; }
+.chg li.key .cw, .chg-key .cw { color: var(--gold-ink); }
+/* Courses whose requisites changed and nothing else: one line for the subject, each code its own anchor. */
+.chg li.reqs .ct { grid-column: 1 / -1; }
+.chg li.reqs .cw { grid-column: 1 / -1; font-weight: 500; line-height: 1.9; }
+.chg li.reqs .cc { scroll-margin-top: 1rem; }
+.chg li.reqs .cc:target { background: var(--soft); box-shadow: 0 0 0 0.2rem var(--soft); }
+.chg-subj { margin: 1.4rem 0 0; scroll-margin-top: 1rem; }
+.chg-subj h3 { margin: 0; font-size: 1.05rem; font-weight: 600; display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; border-bottom: 2px solid var(--ink); padding-bottom: 0.2rem; }
+.chg-subj h3 .cc { font-size: 1.3rem; }
+.chg-subj h3 .t { font-weight: 500; margin-left: auto; }
+.chg-fach { margin: 2.6rem 0 0; font-size: 1.5rem; font-stretch: 75%; font-weight: 800; }
+.chg-fac.f-mat .chg-fach { color: var(--f-mat); } .chg-fac.f-eng .chg-fach { color: var(--f-eng); } .chg-fac.f-sci .chg-fach { color: var(--f-sci); }
+.chg-fac.f-hea .chg-fach { color: var(--f-hea); } .chg-fac.f-env .chg-fach { color: var(--f-env); } .chg-fac.f-art .chg-fach { color: var(--f-art); }
+.chg-years li { max-width: none; }
+.chg-years a { font-weight: 750; font-size: 1.15rem; margin-right: 0.4rem; }
+.chg-next { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--gold-ink); margin-right: 0.3rem; }
+.chg-foot { margin-top: 2rem; }
+.subj-chg { margin: 0.4rem 0 1.4rem; }
+.subj-chg summary { cursor: pointer; }
+.subj-chg summary h2 { display: inline; font-size: 1.15rem; margin: 0; }
+.subj-chg summary .t { font-size: 0.9rem; }
+@media (max-width: 540px) { .chg li { grid-template-columns: 1fr; } .chg .cw { grid-column: 1; } }
 
 /* ---------- calendar pages ---------- */
 .cal-head h1 { margin: 0; font-size: clamp(2.2rem, 7vw, 3.75rem); font-weight: 850; font-stretch: 62.5%; line-height: 0.95; }

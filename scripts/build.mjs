@@ -10,6 +10,8 @@ import * as programsLib from './lib/programs.mjs';
 import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, wordsFits } from './lib/pathways.mjs';
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
+import { compactChanges, diffAll } from './lib/changes.mjs';
+import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, statWords, subjectChangesSection } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
@@ -20,7 +22,7 @@ import { offeringsSection, termsWithData, yearOfTerm } from './lib/offerings.mjs
 import { loadSchedules } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
 import { gradAppearances, loadGradArchive, oldTermIndexPage, oldTermSubjectPage, oldTerms } from './lib/gradarchive.mjs';
-import { loadUgArchive, ugOldSubjectPage, ugOldYearPage } from './lib/ugarchive.mjs';
+import { loadUgArchive, ugOldSubjectPage, ugOldYearPage, yearLinker } from './lib/ugarchive.mjs';
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
@@ -108,6 +110,19 @@ async function main() {
   const ugFirst = ugNav[0]?.start;
   console.log(`Older Undergraduate Calendars: ${ugOld.map((k) => `${k.label} (${k.source})`).join(', ') || 'none'}`);
   console.log(`Older Graduate Calendars: ${oldCats.length} terms (${oldCats.filter((c) => c.source === 'opendata').length} from Open Data), ${oldCats.reduce((n, c) => n + c.courses.size, 0)} course entries`);
+
+  // What changed in each calendar against the one before it (scripts/lib/changes.mjs): /changes/, the notes on
+  // course and subject pages, and what Pathways flags. Graduate terms too, for their lists of versions.
+  const ugDiffs = diffAll(ugNav);
+  const gradDiffs = diffAll(grad);
+  const diffInto = new Map([...ugDiffs, ...gradDiffs].map((d) => [d.to, d]));
+  const diffFrom = new Map(ugDiffs.map((d) => [d.from, d]));
+  for (const d of ugDiffs) {
+    // Published in April, in effect on September 1: until then a calendar's changes are still to come.
+    d.pending = builtAt < new Date(Date.UTC(d.to.start, 8, 1, 4));
+    console.log(`Changes ${d.from.label} to ${d.to.label}${d.pending ? ' (not in effect yet)' : ''}: ${statWords(d).join(', ') || 'none'}`);
+    for (const s of d.skipped) console.warn(`! Changes ${d.from.label} to ${d.to.label}: ${s.n} differences in ${s.kind} is more than a calendar changes in a year; left out`);
+  }
 
   const current = ug.find((c) => c.status === 'current');
   const gradCurrent = grad.find((c) => c.status === 'current') ?? null;
@@ -205,7 +220,10 @@ async function main() {
       const kind = `${k.kind ?? 'kuali'}/${k.source ?? ''}`;
       if (kind !== prevKind) prevSig = null;
       prevKind = kind;
-      out.push({ cat: k, changed: prevSig !== null && prevSig !== v.signature, href: href(k, v) });
+      // What changed against the calendar before, in words; a new course says only where it came from.
+      const e = diffInto.get(k)?.items.get(code);
+      const notes = e && (e.state === 'same' || e.was || e.of) ? entryText(e) : '';
+      out.push({ cat: k, changed: prevSig !== null && prevSig !== v.signature, notes, href: href(k, v) });
       prevSig = v.signature;
     }
     return out;
@@ -371,6 +389,9 @@ async function main() {
         }
       }
       const pw = pathwaysData({ programs, combos: byProgram, catalog: progCat, schedules, published, curTerm, retired, years, faculty: offerings?.faculty ?? new Map() });
+      // What changed in each calendar, as far as a plan can feel it (units, listings, codes), by the year it took
+      // effect: for someone whose rules come from an earlier calendar.
+      pw.ch = Object.fromEntries(ugDiffs.map((d) => [d.to.start, compactChanges(d)]).filter(([, x]) => Object.keys(x).length));
       // Where students ask about overrides on r/uwaterloo, for the override box (removals already applied).
       pw.ov = Object.fromEntries(Object.entries(overrideTalk(reddit.map)).filter(([c]) => pw.courses[c]));
       const withPlan = (x) => ({ ...x, p: programs.bySlug.get(x.s) });
@@ -456,6 +477,26 @@ async function main() {
     }
   }
 
+  // A course page's note on what changed: in the calendar shown (worded as still to come from April, when it's
+  // published, to September 1, when it takes effect: the early warning), on its way out of it, and in a calendar
+  // Kuali lists before it starts.
+  const nextCat = ug.find((c) => c.status === 'future') ?? null;
+  const changeNoteFor = (code, cat) => {
+    if (cat.level !== 'ug') return '';
+    const intoDiff = diffInto.get(cat);
+    const outDiff = cat.status === 'past' ? diffFrom.get(cat) : null;
+    const nextDiff = cat.status === 'current' && nextCat && diffInto.get(nextCat)?.from === cat ? diffInto.get(nextCat) : null;
+    return courseChangeNote({ code, into: intoDiff?.items.get(code), intoDiff, out: outDiff?.items.get(code), outDiff, next: nextDiff?.items.get(code), nextDiff, known: linkable });
+  };
+  // Where a code went when it left the calendars: the last comparison that has it gone.
+  const goneIn = (code) => {
+    for (const d of [...ugDiffs].reverse()) {
+      const entry = d.items.get(code);
+      if (entry?.state === 'gone') return { entry, diff: d };
+    }
+    return null;
+  };
+
   for (const [code, { cat, course }] of primary) {
     const history = historyFor(code);
     const strip = offerings
@@ -492,6 +533,7 @@ async function main() {
         reddit: redditSection(code, reddit.map.get(code), reddit.meta, { repo, slug: slug(code), version }),
         resources: resourcesSection(code, resourcesFor.get(code), { known: linkable, repo, found: foundFor.get(code) }),
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
+        changeNote: changeNoteFor(code, cat),
       }),
     ]);
     sitemap.push(`/${slug(code)}/`);
@@ -511,7 +553,7 @@ async function main() {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
     const extra = flowSection(r.code, flow?.courses[r.code], { repo }) + redditSection(r.code, mentions, reddit.meta, { repo, slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) });
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject) })]);
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;
@@ -602,6 +644,7 @@ async function main() {
           known,
           faculty: subjectFaculty(subject),
           plans: cat === progCat ? (plansBySubject.get(subject) ?? []) : [],
+          changes: subjectChangesSection(diffInto.get(cat), subject, linkable),
         }),
       ]);
       if (cat === current) sitemap.push(`/${cat.yearCode}/${slug(subject)}/`);
@@ -618,7 +661,7 @@ async function main() {
     for (const [subject, courses] of [...cat.bySubject.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       pages.push([
         `${cat.yearCode}/${slug(subject)}/index.html`,
-        ugOldSubjectPage({ ...ctxBase, cat, nav: yearNavHtml(cat, subject), subject, courses, linkable, faculty: subjectFaculty(subject) }),
+        ugOldSubjectPage({ ...ctxBase, cat, nav: yearNavHtml(cat, subject), subject, courses, linkable, faculty: subjectFaculty(subject), changes: subjectChangesSection(diffInto.get(cat), subject, yearLinker(cat, linkable)) }),
       ]);
       sitemap.push(`/${cat.yearCode}/${slug(subject)}/`);
       ugOldPages++;
@@ -626,6 +669,15 @@ async function main() {
     pages.push([`${cat.yearCode}/index.html`, ugOldYearPage({ ...ctxBase, cat, nav: yearNavHtml(cat) })]);
     sitemap.push(`/${cat.yearCode}/`);
   }
+
+  // The changelog (/changes/, /changes/2627/): each undergraduate calendar against the one before.
+  const nameOfSubject = (s) => subjectNames.get(s) ?? ugOld.map((k) => k.names.get(s)).find(Boolean) ?? null;
+  for (const d of ugDiffs) {
+    pages.push([`changes/${d.to.yearCode}/index.html`, changesYearPage({ ...ctxBase, diff: d, diffs: ugDiffs, names: nameOfSubject, facultyOf: subjectFaculty, known: linkable })]);
+    sitemap.push(`/changes/${d.to.yearCode}/`);
+  }
+  pages.push(['changes/index.html', changesIndexPage({ ...ctxBase, diffs: ugDiffs })]);
+  sitemap.push('/changes/');
 
   // Grad term pages (/1249/cs): one subject exactly as that term's Graduate Calendar has it.
   for (const cat of grad) {
@@ -685,7 +737,7 @@ async function main() {
 
   // /cs → the current year's CS page (or the newest page that has the subject), as a real file so it isn't a 404.
   // Subjects only in older Graduate Calendars go to the newest term that has them.
-  const RESERVED = new Set(['about', 'archive', 'files', 'reddit', 'search', 'vendor']);
+  const RESERVED = new Set(['about', 'archive', 'changes', 'files', 'reddit', 'search', 'vendor']);
   const allSubjects = new Set();
   for (const cat of [...ug, ...grad, ...oldCats]) for (const s of cat.subjects) if (!RESERVED.has(slug(s))) allSubjects.add(s);
   for (const s of allSubjects) {
@@ -710,7 +762,8 @@ async function main() {
   pages.push(['calendar/index.html', plannerMoved()]);
   console.log(`Planner: ${planTerms.map((t) => `${t.name} (${t.courses} courses)`).join(', ') || 'no terms with sections'}`);
   pages.push(['about/links/index.html', linksAboutPage({ ...ctxBase, repo, meta: foundFile && { links: foundFile.links.length, courses: foundFor.size, generated: foundFile.generated } })]);
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, programCount: programs?.list.length ?? 0 })]);
+  const latestDiff = diffInto.get(nextCat ?? current) ?? null;
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending } })]);
   sitemap.push('/');
 
   const meta = {

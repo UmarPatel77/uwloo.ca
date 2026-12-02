@@ -1,0 +1,235 @@
+// The changelog's pages and notes, from scripts/lib/changes.mjs's comparisons:
+//   /changes/            every calendar year uwloo can compare, with what changed in each
+//   /changes/2627/       one year against the one before it, by faculty and subject
+//   a subject page's "Changed in 2026–27" list, a course page's note and its list of calendar versions.
+import { kindOf, phrases } from './changes.mjs';
+import { FACULTY_NAMES } from './opendata.mjs';
+import { shell } from './render.mjs';
+import { esc, fmtCode, hrefFor, slug } from './requisites.mjs';
+
+const plural = (n, w, many = `${w}s`) => `${n.toLocaleString('en-CA')} ${n === 1 ? w : many}`;
+const byCode = (a, b) => a.code.localeCompare(b.code, 'en', { numeric: true });
+const REGISTRAR = 'https://uwaterloo.ca/academic-calendar-curriculum-management-resources/curriculum-management/undergraduate-studies-academic-calendar';
+const SUC = 'https://uwaterloo.ca/secretariat/undergraduate-council-agenda-minutes';
+const FACULTY_ORDER = ['mat', 'eng', 'sci', 'hea', 'env', 'art'];
+const and = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+// A calendar is published in April and takes effect on September 1 (diff.pending, set by the build: published,
+// not in effect yet). Until then its changes are still to come.
+const effective = (cat) => `September 1, ${cat.start}`;
+const when = (d) => (d.pending ? ` (in effect ${effective(d.to)})` : '');
+
+/** A code as a link to its page (a gone one to the page that says where it went), or plain. */
+const codeLink = (known) => (code) => {
+  const href = hrefFor(known, code);
+  return href ? `<a class="cc" href="${href}">${esc(fmtCode(code))}</a>` : `<span class="cc">${esc(fmtCode(code))}</span>`;
+};
+
+/** An entry's phrases as HTML, codes linked. */
+export const entryWords = (e, known) => phrases(e, (c) => `\u0000${c}\u0000`)
+  .map((p) => p.split('\u0000').map((bit, i) => (i % 2 ? codeLink(known)(bit) : esc(bit))).join(''))
+  .join('; ');
+/** The same as plain text: "0.50 units (was 1.00); no longer also GEOG 416". */
+export const entryText = (e) => phrases(e, fmtCode).join('; ');
+
+/** What a year's comparison can't say, in a sentence (see changes.mjs). */
+function caveat(d) {
+  const from = kindOf(d.from);
+  const to = kindOf(d.to);
+  const od = (cat) => `${esc(cat.label)} here is Waterloo’s course catalog from UW Open Data, standing in for a calendar uwloo can’t read`;
+  if (from === 'opendata' && to === 'opendata') return `Both years are Waterloo’s course catalog from UW Open Data, standing in for calendars uwloo can’t read: it has no units, so unit changes can’t show.`;
+  if (from === 'opendata') return `${od(d.from)}. It lists courses the calendar didn’t print and has no units, so this year shows only what’s sure: codes that changed (the registrar’s course ID says so) and titles.`;
+  if (to === 'opendata') return `${od(d.to)}.`;
+  if (from !== to) return `${esc(d.from.label)} is the old calendar and ${esc(d.to.label)} the new one, which write requisites differently, so requisite changes can’t show for this year. Units, codes, titles and cross-listings can.`;
+  return '';
+}
+const SKIPPED = { units: 'units', listings: 'cross-listings', titles: 'titles', requisites: 'requisites', courses: 'which courses are new or gone' };
+/** The kinds of change a year leaves out because the two years' data didn't line up (changes.mjs's skipped). */
+const skippedNote = (d) => (d.skipped?.length ? `Not compared for this year: ${and(d.skipped.map((s) => SKIPPED[s.kind]))}. The two calendars’ data didn’t line up there (far more differences than a calendar changes in a year), so uwloo doesn’t show them as changes.` : '');
+
+/** "12 new courses, 5 renumbered, 9 gone, 3 worth different units, …": only what the year has. */
+export function statWords(d) {
+  const s = d.stats;
+  return [
+    s.units && `${plural(s.units, 'course')} worth different units`,
+    s.listings && `${plural(s.listings, 'cross-listing')} added or dropped`,
+    s.renumbered && `${plural(s.renumbered, 'code')} renumbered`,
+    s.gone && `${plural(s.gone, 'course')} gone`,
+    s.new && `${plural(s.new, 'new course')}`,
+    s.named && `${plural(s.named, 'course')} renamed`,
+    s.reqs && `${plural(s.reqs, 'course')} with requisites changed`,
+  ].filter(Boolean);
+}
+
+/** One course's line. The id is the code, so /changes/2627/#AVIA416 lands on it. */
+function line(e, known, { id = true } = {}) {
+  const tag = e.state === 'gone' ? (e.how ? 'moved' : 'gone') : e.state === 'new' ? (e.was || e.of ? 'moved' : 'new') : e.units || e.lost ? 'key' : '';
+  // What the filter box finds a line by: its code, title and words, and "new" or "gone" for a course that is (a
+  // code that changed is "renumbered", not gone).
+  const kind = tag === 'new' || tag === 'gone' ? tag : tag === 'moved' ? (e.how === 'listing' || e.of ? 'listing' : 'renumbered code') : 'changed';
+  const search = `${e.code} ${fmtCode(e.code)} ${e.subject} ${e.title} ${e.state === 'gone' && !e.how ? '' : entryText(e)} ${kind}`.toLowerCase();
+  // "new" and "gone" are said by the tag alone.
+  const words = (e.state === 'new' && !e.was && !e.of && phrases(e).length === 1) || (e.state === 'gone' && !e.how) ? '' : entryWords(e, known);
+  return `<li${id ? ` id="${esc(e.code)}"` : ''}${tag ? ` class="${tag}"` : ''} data-s="${esc(search)}">${codeLink(known)(e.code)} <span class="ct">${esc(e.title)}</span> <span class="cw">${words}</span></li>`;
+}
+
+/** A course whose requisites changed and nothing else: these share one line in a subject's list. */
+const reqsOnly = (e) => e.state === 'same' && e.reqs && !e.units && !e.gained && !e.lost && !e.named;
+/**
+ * A subject's changes as list items: a line for each course with something to say, then the courses whose
+ * requisites changed and nothing else on one line (a calendar that adds a plan to "Enrolled in…" touches every
+ * course of a subject: 85 of AFM's in 2026–27). Each code keeps its anchor and says which part changed in its tip.
+ */
+function lines(list, known, { id = true } = {}) {
+  const quiet = list.filter(reqsOnly);
+  const rows = list.filter((e) => !reqsOnly(e)).map((e) => line(e, known, { id }));
+  if (!quiet.length) return rows.join('');
+  const link = codeLink(known);
+  const one = (e) => link(e.code).replace(/^<(a|span) /, (m, tag) => `<${tag} ${id ? `id="${esc(e.code)}" ` : ''}title="${esc(`${e.title}: ${entryText(e)}`)}" `);
+  const search = `${quiet.map((e) => `${e.code} ${fmtCode(e.code)}`).join(' ')} requisites prerequisites corequisites antirequisites changed`.toLowerCase();
+  return `${rows.join('')}<li class="reqs" data-s="${esc(search)}"><span class="ct">Requisites changed${rows.length ? ', nothing else' : ''}</span> <span class="cw">${quiet.map(one).join(', ')}</span></li>`;
+}
+
+/** The years as links, the one shown marked. */
+const yearsNav = (diffs, active) =>
+  `<nav aria-label="Calendar year"><ul class="years">${[...diffs]
+    .reverse()
+    .map((d) => `<li><a href="/changes/${d.to.yearCode}/"${d === active ? ' aria-current="page"' : ''}>${esc(d.to.label)}</a></li>`)
+    .join('')}<li><a href="/changes/">All years</a></li></ul></nav>`;
+
+/**
+ * /changes/2627/: one calendar against the one before. The changes that can cost credit first (units, a listing
+ * dropped), then every course by faculty and subject, with a filter box.
+ * names: subject → its name; facultyOf: subject → 'mat' | 'eng' | … | null; known: the site's linker.
+ */
+export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf = () => null, known, builtAt, version }) {
+  const all = [...d.items.values()].sort(byCode);
+  const key = all.filter((e) => e.units || e.lost || e.how === 'listing');
+  const bySubject = new Map();
+  for (const e of all) {
+    if (!bySubject.has(e.subject)) bySubject.set(e.subject, []);
+    bySubject.get(e.subject).push(e);
+  }
+  const subjects = [...bySubject.keys()].sort();
+  const groups = [...FACULTY_ORDER, null]
+    .map((f) => ({ f, name: f ? FACULTY_NAMES[f] : 'Other subjects', subjects: subjects.filter((s) => (facultyOf(s) ?? null) === f) }))
+    .filter((g) => g.subjects.length);
+  const one = groups.length === 1 && !groups[0].f; // no faculties to go by (a build without Open Data): one list
+  const subjectHtml = (s) => {
+    const list = bySubject.get(s);
+    const page = d.to.pageSubjects?.has(s) ? `/${d.to.yearCode}/${slug(s)}/` : null;
+    const name = names(s);
+    return `<section class="chg-subj" id="${esc(s)}"><h3>${page ? `<a class="cc" href="${page}">${esc(s)}</a>` : `<span class="cc">${esc(s)}</span>`} ${name && name !== s ? esc(name) : ''} <span class="t">${list.length}</span></h3><ul class="chg">${lines(list, known)}</ul></section>`;
+  };
+  const stats = statWords(d);
+  const note = [caveat(d), skippedNote(d)].filter(Boolean).join(' ');
+  const body = `<header class="cal-head">
+  <h1>What ${d.pending ? 'changes' : 'changed'} in ${esc(d.to.label)}</h1>
+  <p>The ${esc(d.to.label)} Undergraduate Calendar against ${esc(d.from.label)}, course by course${stats.length ? `: ${stats.join(', ')}.` : '. Nothing that uwloo compares changed.'}</p>
+  ${d.pending ? `<p><b class="chg-next">Published, in effect ${effective(d.to)}</b> <span class="t">Until then ${esc(d.from.label)} is the calendar in force.</span></p>` : ''}
+  ${yearsNav(diffs, d)}
+</header>
+${note ? `<p class="t chg-note">${note}</p>` : ''}
+${
+  key.length
+    ? `<section aria-labelledby="key-h"><h2 id="key-h">Check these against your plan</h2>
+<p class="t">Courses worth a different number of units, or no longer listed under one of their subjects. If your plan counts one, ask your advisor how it counts for you: which calendar’s rules you follow depends on when you started.</p>
+<ul class="chg chg-key">${key.map((e) => line(e, known, { id: false })).join('')}</ul></section>`
+    : ''
+}
+${all.length ? `<h2 id="all-h">Every change, by subject</h2>
+<div class="pfilter"><label for="cf">Filter</label><input id="cf" type="search" placeholder="geog, 416, units, new, gone…" autocomplete="off" spellcheck="false"></div>
+${groups.map((g) => `<section class="chg-fac${g.f ? ` f-${g.f}` : ''}">${one ? '' : `<h2 class="chg-fach">${esc(g.name)}</h2>`}${g.subjects.map(subjectHtml).join('')}</section>`).join('\n')}
+<p class="none" id="cnone" hidden>No change matches.</p>` : ''}
+<p class="t chg-foot">Compared by uwloo from the calendars themselves; the <a href="/${d.to.yearCode}/">${esc(d.to.label)} calendar</a> is the authority. A course’s own page lists every calendar it’s been in. <a href="/changes/">How this is made, and other years</a>.</p>
+${all.length ? `<script type="module">
+const box = document.getElementById('cf');
+const items = [...document.querySelectorAll('.chg-subj li')];
+const apply = () => {
+  const words = box.value.toLowerCase().split(/\\s+/).filter(Boolean);
+  for (const li of items) li.hidden = !words.every((w) => li.dataset.s.includes(w));
+  for (const s of document.querySelectorAll('.chg-subj')) s.hidden = ![...s.querySelectorAll('li')].some((li) => !li.hidden);
+  for (const f of document.querySelectorAll('.chg-fac')) f.hidden = ![...f.querySelectorAll('li')].some((li) => !li.hidden);
+  document.getElementById('cnone').hidden = items.some((li) => !li.hidden);
+};
+box.addEventListener('input', apply);
+// /changes/2627/?q=geog starts filtered.
+const q = new URLSearchParams(location.search).get('q');
+if (q) { box.value = q; apply(); }
+</script>` : ''}`;
+  return shell({
+    title: `What ${d.pending ? 'changes' : 'changed'} in the ${d.to.label} calendar | uwloo`,
+    description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars: units, cross-listings, new codes, courses gone, titles and requisites, by subject.`,
+    path: `/changes/${d.to.yearCode}/`,
+    body,
+    builtAt,
+    version,
+  });
+}
+
+/** /changes/: every year compared, newest first, and how to read it. */
+export function changesIndexPage({ diffs, builtAt, version }) {
+  const rows = [...diffs]
+    .reverse()
+    .map((d) => {
+      const stats = statWords(d);
+      return `<li><a href="/changes/${d.to.yearCode}/">${esc(d.to.label)}</a>${d.pending ? ` <b class="chg-next">in effect ${effective(d.to)}</b>` : ''} <span class="t">against ${esc(d.from.label)}: ${stats.length ? stats.join(', ') : 'nothing uwloo compares changed'}</span></li>`;
+    })
+    .join('');
+  const body = `<header class="cal-head">
+  <h1>Calendar changes</h1>
+  <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles and requisites.</p>
+</header>
+<ul class="plinks chg-years">${rows}</ul>
+<section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
+<p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, without one of its codes, or gone. Which calendar’s rules you follow depends on when you started or declared your plan (your advisor can confirm), so a change like that is worth raising well before the term you planned the course for.</p>
+<p><a href="/pathways/">Pathways</a> checks your own plan against these changes: it flags a course in your grid, or one your plans name, that changed since the calendar you follow. Each course’s page says what changed in every calendar it’s been in.</p>
+<p class="t">uwloo compares the calendars itself, each year against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>, whose agendas are public but run to thousands of pages. The calendar is the authority; this is a reading aid.</p>
+</section>`;
+  return shell({
+    title: 'Calendar changes: what changed each year | uwloo',
+    description: 'What changed in each University of Waterloo Undergraduate Calendar: courses worth different units, cross-listings dropped, codes renumbered, courses new and gone, by subject and faculty.',
+    path: '/changes/',
+    body,
+    builtAt,
+    version,
+  });
+}
+
+/** A subject page's "Changed in 2026–27": this subject's courses in that year's comparison. */
+export function subjectChangesSection(d, subject, known) {
+  if (!d) return '';
+  const list = [...d.items.values()].filter((e) => e.subject === subject).sort(byCode);
+  if (!list.length) return '';
+  return `<section class="subj-chg" aria-labelledby="sc-h"><details${list.length <= 6 ? ' open' : ''}><summary><h2 id="sc-h">${d.pending ? 'Changing' : 'Changed'} in ${esc(d.to.label)}</h2> <span class="t">${plural(list.length, 'course')}, against ${esc(d.from.label)}</span></summary>
+<ul class="chg">${lines(list, known, { id: false })}</ul>
+<p class="t"><a href="/changes/${d.to.yearCode}/#${esc(subject)}">Every subject’s ${esc(d.to.label)} changes</a></p></details></section>`;
+}
+
+/**
+ * A course page's note on what changed, from the comparisons into and out of the calendar shown.
+ *   into: its entry in the comparison that ends at this calendar; out: in the one that starts from it (gone);
+ *   next: in the comparison into a calendar that isn't in effect yet.
+ */
+export function courseChangeNote({ code, into, intoDiff, out, outDiff, next, nextDiff, known }) {
+  const bits = [];
+  const more = (d) => ` <a href="/changes/${d.to.yearCode}/#${esc(code)}">${esc(d.to.label)} changes</a>`;
+  if (out?.state === 'gone') {
+    const where = out.how === 'renumbered' ? `It’s now ${out.to.map(codeLink(known)).join(' and ')}.` : out.how === 'listing' ? `The course carries on as ${out.to.map(codeLink(known)).join(' and ')}: this listing of it was dropped.` : '';
+    bits.push(`<p class="chg-note"><b>${outDiff.pending ? 'Leaves' : 'Left'} the calendar in ${esc(outDiff.to.label)}${when(outDiff)}.</b>${where ? ` ${where}` : ''}${more(outDiff)}</p>`);
+  }
+  if (next && nextDiff) {
+    const words = next.state === 'gone' ? (next.how ? entryWords(next, known) : 'it leaves the calendar') : entryWords(next, known);
+    bits.push(`<p class="chg-note"><b>Changing in ${esc(nextDiff.to.label)}</b> (in effect September 1, ${nextDiff.to.start}): ${words}.${more(nextDiff)}</p>`);
+  }
+  if (into && (into.state === 'same' || into.was || into.of)) bits.push(`<p class="chg-note"><b>${intoDiff.pending ? 'Changing' : 'Changed'} in ${esc(intoDiff.to.label)}${when(intoDiff)}:</b> ${entryWords(into, known)}.${more(intoDiff)}</p>`);
+  else if (into?.state === 'new' && intoDiff.to.status !== 'future') bits.push(`<p class="chg-note"><b>New in ${esc(intoDiff.to.label)}${when(intoDiff)}.</b>${more(intoDiff)}</p>`);
+  return bits.join('\n');
+}
+
+/** For a page of a course that's in no calendar uwloo builds pages from: where it went, when a comparison knows. */
+export function carriedOnNote(code, gone, known) {
+  if (!gone?.entry.how) return '';
+  const e = gone.entry;
+  const where = e.how === 'renumbered' ? `It became ${e.to.map(codeLink(known)).join(' and ')}` : `The course carried on as ${e.to.map(codeLink(known)).join(' and ')} (this listing of it was dropped)`;
+  return `<p class="chg-note">${where} in ${esc(gone.diff.to.label)}. <a href="/changes/${gone.diff.to.yearCode}/#${esc(code)}">${esc(gone.diff.to.label)} changes</a></p>`;
+}

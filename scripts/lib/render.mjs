@@ -216,7 +216,7 @@ export function coursePage(ctx) {
     items
       .map(
         (h) =>
-          `<li><a href="${esc(h.href)}">${esc(h.cat.label)}</a>${h.changed ? ' <span class="changed">requisites changed</span>' : ''}${h.cat === cat ? ' <span class="t">(shown here)</span>' : ''}</li>`,
+          `<li><a href="${esc(h.href)}">${esc(h.cat.label)}</a>${h.notes ? ` <span class="changed">${esc(h.notes)}</span>` : h.changed ? ' <span class="changed">requisites changed</span>' : ''}${h.cat === cat ? ' <span class="t">(shown here)</span>' : ''}</li>`,
       )
       .join('');
   const old = history.old ?? [];
@@ -247,6 +247,7 @@ export function coursePage(ctx) {
   <h1><span class="code">${esc(fmtCode(c.code))}</span><span class="title">${esc(c.title)}</span></h1>
   <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
   ${note ? `<p class="gone-note">${note}</p>` : ''}
+  ${version ? '' : ctx.changeNote ?? ''}
   ${version ? '' : planButton(c.code, ctx.plan)}
   ${version || isGrad || cat.status === 'past' ? '' : degreeTie(c.code)}
 </header>
@@ -455,6 +456,7 @@ export function yearSubjectPage(p) {
   ${yearNav(catalogs, cat, subject)}
 </header>
 ${subjectPlansSection(subject, plans)}
+${p.changes ?? ''}
 ${both ? numsNav('Undergraduate', ugCourses) + numsNav('Graduate', gradCourses) : numsNav('', [...ugCourses, ...gradCourses])}
 ${both ? '<h2 class="level" id="undergraduate">Undergraduate</h2>' : ''}
 ${ugCourses.map((c) => entryHtml(c, known, cat, { term: termFrom(cat.start, 9), codeHref: (code) => hrefFor(known, code) })).join('\n')}
@@ -534,7 +536,7 @@ ${subjectList(`/${cat.term}/`, subjects)}`;
   });
 }
 
-export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0 }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null }) {
   // The page opens on its search box; the heading is there for screen readers and for anything that reads outlines.
   const body = `<h1 class="vh">uwloo: Waterloo courses, what they need and when they run</h1>
 <form class="go" action="/" role="search">
@@ -547,6 +549,7 @@ ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${es
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
+${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">Courses worth different units, cross-listings dropped, codes renumbered, new and gone, by subject.</span></p>` : ''}
 <div class="home-grid">
 ${groups
   .map(

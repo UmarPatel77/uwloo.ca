@@ -91,6 +91,77 @@ function clash(a, b) {
 const clashes = (s) => state.plans.filter((c) => clash(s, c));
 /** "can’t go with Mathematics/Chartered Professional Accountancy (…why…)", for a plan's chip or panel. */
 const clashText = (s, list = clashes(s)) => (list.length ? `can’t go with ${list.map((c) => E.planParts(bySlug.get(c)).name).join(', ')} (${clash(s, list[0])})` : '');
+// What changed in each calendar, by the year it took effect (data.json's ch; engine.js's changesSince and the rest):
+// units, cross-listings and codes, for someone whose plans follow an earlier calendar and for courses taken
+// before a change.
+const CH = data.ch ?? {};
+const LAST_CHANGE = Math.max(0, ...Object.keys(CH).map(Number));
+/** The codes that left the calendars since 2021–22 → {left: the year, now: what the course goes by today, how}. */
+const GONE = E.leavers(CH, (c) => Boolean(C[c] && !C[c][7]));
+/** The codes whose units or cross-listings a calendar changed. */
+const SHIFTED = new Set(Object.values(CH).flatMap((step) => Object.entries(step).filter(([, x]) => x.u || x.l).map(([c]) => c)));
+// A code that left for another names the course that other one is today: MSCI 211 in an older plan, or as a
+// prerequisite, is met by MSE 211, and GEOG 416 by AVIA 416. The old code's row says so the way a cross-listing
+// does (its [6]), one way only: today's course isn't the old code again (AVIA 416 from Fall 2026 isn't a GEOG
+// course), except in a grid that has the course under its old code (asTaken, below). FORMER: today's code → its old
+// ones, which aren't listings beside it. A code no row knows gets one (STUBS), until a year's own file brings it.
+const FORMER = new Map();
+const STUBS = new Set();
+function linkGone() {
+  for (const [old, g] of GONE) {
+    const now = g.now.filter((c) => C[c]);
+    if (!now.length) continue;
+    if (!C[old]) {
+      C[old] = [C[now[0]][0], E.unitsAt(CH, now[0], E.fallOf(g.left) - 1, C[now[0]][1] ?? 0.5), 0, 0, 0, [0, 0, 0], [], 1];
+      STUBS.add(old);
+    }
+    if (!C[old][7]) continue;
+    C[old][6] = [...new Set([...(C[old][6] ?? []), ...now])];
+    for (const c of now) FORMER.set(c, new Set([...(FORMER.get(c) ?? []), old]));
+  }
+  CEsig = null; // the engine's own copies (CE, equiv) are made again on the next pass
+}
+// The rows a pass has changed for the grid it's reading (asTaken, below): code → [units, cross-listings] as today's
+// calendar has them, to put back.
+const TODAY = new Map();
+function backToToday() {
+  for (const [code, [u, x]] of TODAY) {
+    C[code][1] = u;
+    C[code][6] = x;
+  }
+  TODAY.clear();
+}
+/**
+ * A year's plans read with today's codes (engine.js's codesToday): a course a plan names by a code that has left
+ * since is named by what it goes by now, so it can be filled in and put in the grid. p.was: today's code → the code
+ * that plan's calendar wrote.
+ */
+function todaysCodes(list) {
+  for (const p of list) p.was ??= E.codesToday(p, GONE, C);
+  return list;
+}
+/** Whether one code is only the other's old (or new) code, not a listing beside it today. */
+const formerOf = (a, b) => Boolean(FORMER.get(a)?.has(b) || FORMER.get(b)?.has(a));
+// One code's changes since the calendar the plans follow (calYear), kept until that calendar is another one.
+let sinceYear = null;
+const sinceKept = new Map();
+function changedSince(code, from = calYear) {
+  if (from !== calYear) return from < LAST_CHANGE ? known(E.changesSince(CH, from, code)) : null;
+  if (sinceYear !== calYear) {
+    sinceKept.clear();
+    sinceYear = calYear;
+  }
+  if (!sinceKept.has(code)) sinceKept.set(code, calYear < LAST_CHANGE ? known(E.changesSince(CH, calYear, code)) : null);
+  return sinceKept.get(code);
+}
+/** (A number in use again today isn't the course that left.) */
+const known = (x) => (x?.left != null && C[x.code] && !C[x.code][7] ? null : x);
+/** "2026–27 changes", linked to the changelog's line for a course: the last calendar that changed it. */
+function changeLink(code, x) {
+  const y = Math.max(x.left ?? 0, ...Object.values(x.when));
+  const yy = (n) => String(n % 100).padStart(2, '0');
+  return `<a href="/changes/${yy(y)}${yy(y + 1)}/#${esc(code)}">${y}–${yy(y + 1)} changes</a>`;
+}
 const yearList = data.years ?? [];
 const years = yearList.map((y) => y.year).sort((a, b) => a - b);
 /** The calendar year whose rules apply to someone starting in a given Fall. */
@@ -101,14 +172,16 @@ async function loadYear() {
     const info = yearList.find((x) => x.year === y);
     try {
       const got = await (await fetch(`${info.file}?v=${V}`)).json();
-      for (const [code, row] of Object.entries(got.courses ?? {})) C[code] ??= row;
+      backToToday();
+      for (const [code, row] of Object.entries(got.courses ?? {})) if (C[code] == null || STUBS.delete(code)) C[code] = row;
       sets.set(y, got.programs);
     } catch {
       sets.set(y, data.programs);
     }
   }
-  useSet(sets.get(y));
+  useSet(todaysCodes(sets.get(y)));
   calYear = sets.get(y) === data.programs ? data.year : y;
+  linkGone();
 }
 const labelOf = (y) => yearList.find((x) => x.year === y)?.label ?? data.cat;
 // Courses as the engine sees them: C, plus the "counts as" overrides in the grid (MATH 117 = MATH 137), which make
@@ -379,7 +452,68 @@ let A = null; // the latest analysis
 // The kinds of problem an override covers: a course's requisites (prerequisites, corequisites, its level or program),
 // an antirequisite, and a course on a work term. Not a failed grade, a course that's gone, or a season it doesn't run.
 const OVERRIDABLE = new Set(['pre', 'anti', 'overlap', 'wt']);
+// A course is what it was in the term it's taken: worth the units it had then, and still each code it has lost
+// since (AVIA 416 in Winter 2026 was 1.00 units and also GEOG 416; from Fall 2026 it's 0.50 and neither). And a
+// course in the grid under a code that has left since is the course that code became, so what names today's code
+// is met by it. The rows of C for those courses are changed for a pass, and put back as today's calendar has them
+// before the next (backToToday, above).
+function asTaken() {
+  backToToday();
+  if (!SHIFTED.size && !GONE.size) return '';
+  const unitsThen = new Map(); // code → what it was worth in its term
+  const also = new Map(); // code → the codes it also is, for this grid
+  const old = (code) => {
+    if (C[code]?.[7] && GONE.has(code)) for (const x of GONE.get(code).now) if (C[x]) also.set(x, [...(also.get(x) ?? []), code]);
+  };
+  // (A credit you came in with, under a code that has left since, is that course too.)
+  for (const e of state.pre ?? []) if (e.c) old(e.c);
+  state.rows.forEach((r, i) => {
+    if (!hasCells(r)) return;
+    const term = termOf(i);
+    for (const code of r.c) {
+      if (!code || !C[code]) continue;
+      old(code);
+      if (!SHIFTED.has(code)) continue;
+      // (Planned twice, a retake: the later term's is the one that counts.)
+      const u = E.unitsAt(CH, code, term, C[code][1]);
+      if (u === C[code][1]) unitsThen.delete(code);
+      else unitsThen.set(code, u);
+      const then = E.listedAt(CH, code, term).filter((x) => C[x] && !(C[code][6] ?? []).includes(x));
+      if (then.length) also.set(`${code}:then`, then);
+      else also.delete(`${code}:then`);
+    }
+  });
+  const hold = (code) => TODAY.has(code) || TODAY.set(code, [C[code][1], C[code][6] ?? []]);
+  const link = (a, b) => {
+    hold(a);
+    C[a][6] = [...new Set([...(C[a][6] ?? []), b])];
+  };
+  for (const [code, u] of unitsThen) {
+    hold(code);
+    C[code][1] = u;
+  }
+  for (const [key, codes] of also) {
+    const code = key.replace(/:then$/, '');
+    for (const x of codes) {
+      link(code, x);
+      if (key !== code) link(x, code); // a listing it had then: each was the other
+    }
+  }
+  return JSON.stringify([[...unitsThen], [...also]]);
+}
+/** The plans' own courses: every code their requirements name. */
+function namedByPlans(plans) {
+  const out = new Set();
+  const walk = (ns) => (ns ?? []).forEach((n) => (n.i ? walk(n.i) : (n.c ?? []).forEach((c) => E.isPlaceholder(c) || out.add(c))));
+  const section = (x) => {
+    walk(x.r);
+    (x.l ?? []).forEach(section);
+  };
+  for (const p of plans) (p.req ?? []).forEach(section);
+  return out;
+}
 function analyze() {
+  const asThen = asTaken();
   const lv = E.levels(state.rows.map((r) => ({ kind: KIND[r.k] })));
   // On a work term, prerequisites go by the last study term before it.
   const lvAt = lv.map((l, i) => l ?? lv.slice(0, i).filter(Boolean).at(-1) ?? '1A');
@@ -452,7 +586,7 @@ function analyze() {
   });
   const planCtx = planCtxOf(plans);
   // Antirequisites the calendar gives to one faculty's students alone come and go with the plans.
-  const sig = pairs.map((x) => x.join('=')).sort().join('|');
+  const sig = `${pairs.map((x) => x.join('=')).sort().join('|')}#${asThen}`;
   if (E.antiFor(C, planCtx) || sig !== CEsig) {
     CE = E.aliasCourses(C, pairs);
     equiv = E.equivOf(CE);
@@ -490,9 +624,31 @@ function analyze() {
       let miss = [];
       if (key === null) issues.push([notYet(g) ? 'warn' : 'bad', gradeNote(g), 'grade']);
       if (E.isPlaceholder(code)) issues.push(['ph', `A placeholder for ${phText(code)}. Type the course here once you pick it.`, 'ph']);
-      else if (!c) issues.push([taken || o?.a ? 'check' : 'bad', taken ? 'Not in the current calendar: check how it counts' : o?.a ? 'Not in the current calendar (a transfer credit, or another university’s course)' : 'Not in the current calendar', 'gone']);
-      else {
-        if (c[7]) issues.push([taken ? 'check' : 'bad', taken ? 'No longer in the calendar: check how it counts' : 'No longer in the calendar', 'gone']);
+      else if (!c) {
+        // (A course that left since 2021–22 with nothing in its place, and no plan that names it: only when is known.)
+        const gone = GONE.get(code);
+        const then = gone && Number(termOf(i)) < E.fallOf(gone.left);
+        issues.push([taken || o?.a || then ? 'check' : 'bad', gone ? `Left the calendar in Fall ${gone.left}${then ? ', after this term: check how it counts' : taken ? ': check how it counts' : ''}` : taken ? 'Not in the current calendar: check how it counts' : o?.a ? 'Not in the current calendar (a transfer credit, or another university’s course)' : 'Not in the current calendar', 'gone']);
+      } else {
+        const termNo = Number(termOf(i));
+        // A code that left since 2021–22 was a course until the Fall it left: in a term before that, it's fine.
+        const gone = c[7] ? GONE.get(code) : null;
+        const then = Boolean(gone && termNo < E.fallOf(gone.left));
+        if (c[7]) {
+          const to = gone?.now.filter((x) => C[x]).map(fmt).join(' and ');
+          if (then) {
+            // in the calendar when it's taken
+          } else if (to) issues.push([taken ? 'check' : 'bad', `${gone.how === 'renumbered' ? `Now ${to}` : `No longer a code for this course, which carries on as ${to}`}, from Fall ${gone.left}${taken ? ': check how it counts' : `. Plan ${to} here instead`}`, 'gone']);
+          else issues.push([taken ? 'check' : 'bad', `No longer in the calendar${gone ? `, from Fall ${gone.left}` : ''}${taken ? ': check how it counts' : ''}`, 'gone']);
+        } else {
+          // Changed since the calendar your plans follow, and in effect by this term: a rule written for the course
+          // as it was may come up short.
+          const x = changedSince(code);
+          const bits = [];
+          if (x?.units && termNo >= E.fallOf(x.when.units)) bits.push(`worth ${units(x.units[1])} units from Fall ${x.when.units} (${units(x.units[0])} in the ${labelOf(calYear)} calendar your plans follow)`);
+          if (x?.lost && termNo >= E.fallOf(x.when.lost)) bits.push(`no longer also ${x.lost.map(fmt).join(', ')}`);
+          if (bits.length) issues.push(['warn', `Changed since your calendar: ${bits.join('; ')}. Ask your advisor how it counts for you`, 'chg']);
+        }
         const ctx = E.ownCtx(code, { level: lvAt[i], plans: planCtx, equiv, grades: gradesBefore, same });
         const pre = taken || !c[2] ? true : E.holds(c[2], before, ctx);
         if (pre === false) {
@@ -512,8 +668,8 @@ function analyze() {
         const sn = c[5];
         const total = sn[0] + sn[1] + sn[2];
         const name = { F: 'Fall', W: 'Winter', S: 'Spring' }[season];
-        if (taken) {
-          // taken: nothing to warn about the season
+        if (taken || then) {
+          // taken, or a course from before its code left: nothing to warn about the season
         } else if (total && !sn['FWS'.indexOf(season)]) issues.push(['warn', `Hasn’t run in ${name} lately (last 4 years: Fall ${sn[0]}, Winter ${sn[1]}, Spring ${sn[2]})`, 'season']);
         else if (!total) issues.push(['warn', 'No sections in the last 4 years', 'season']);
         // Antirequisites run one way (engine.js): this course is stopped by the ones it lists that are done or in
@@ -538,7 +694,10 @@ function analyze() {
         // The grid also holds a course you've said counts as this one.
         // Cross-listed codes are one course under two names (SOC 306 and LS 306).
         const twins = key !== null ? (c?.[6] ?? []).filter((x) => x !== code && planned.has(x)) : [];
-        if (twins.length) issues.push(['warn', `Cross-listed with ${twins.map(fmt).join(', ')}, also in your grid: the same course under another code, so only one counts`, 'dup']);
+        const olds = twins.filter((x) => formerOf(code, x));
+        const listed = twins.filter((x) => !olds.includes(x));
+        if (listed.length) issues.push(['warn', `Cross-listed with ${listed.map(fmt).join(', ')}, also in your grid: the same course under another code, so only one counts`, 'dup']);
+        if (olds.length) issues.push(['warn', `${olds.map(fmt).join(', ')}, also in your grid, is the same course under ${c[7] ? 'its code today' : 'the code it used to have'}, so only one counts`, 'dup']);
         const stand = key !== null ? [...ovrOf].filter(([x, v]) => v.a === code && x !== code && planned.has(x)).map(([x]) => x) : [];
         if (stand.length) issues.push(['warn', `${stand.map(fmt).join(', ')} already counts as ${fmt(code)} in your grid: only one of them counts`, 'dup']);
         if (r.k === 'c' && !E.WORK_COURSE.test(code) && !taken) issues.push(['check', 'On a work term: check that it’s offered online that term and that your faculty allows a course while you work', 'wt']);
@@ -573,8 +732,37 @@ function analyze() {
       if (code && g != null && !E.isPlaceholder(code) && !E.WORK_COURSE.test(code)) graded.push({ code, g, v: avgValue(g), u: C[code]?.[1] ?? 0.5, row: i });
     });
   });
-  A = { lv, lvAt, planned, plans, planCtx, asPicked, avail, evals, flags, capped, absent, keys, graded, asFor, waived, fac, who, pre: came, had, pools: null, needed: null, ready: null };
+  A = { lv, lvAt, planned, plans, planCtx, asPicked, avail, evals, flags, capped, absent, keys, graded, asFor, waived, fac, who, pre: came, had, pools: null, needed: null, ready: null, changed: null };
   return A;
+}
+/**
+ * What changed since the calendar your plans follow, among the courses in your grid and the ones your plans name:
+ * [{code, x (engine.js's changesSince), at: in the grid, term: where, early: there before the change (so it counts
+ * as it was), bites}], what touches your grid first, then by what costs most (units, a code lost, a code dropped,
+ * a course gone, a new code).
+ */
+function changedList() {
+  if (A.changed) return A.changed;
+  const out = [];
+  if (calYear < LAST_CHANGE) {
+    const weight = (x) => (x.units ? 0 : x.lost ? 1 : x.how === 'listing' ? 2 : x.how === 'gone' ? 3 : 4);
+    const rowOf = new Map([...A.planned].map(([k, v]) => [E.baseCode(k), v.row]));
+    // The plans' courses under today's codes, and under the codes their own calendar wrote (todaysCodes).
+    const theirs = A.plans.flatMap((p) => Object.values(bySlug.get(p.s)?.was ?? {}));
+    for (const code of new Set([...rowOf.keys(), ...namedByPlans(A.plans), ...theirs])) {
+      if (E.isPlaceholder(code)) continue;
+      const x = changedSince(code);
+      // (A code gained is nothing to check.)
+      if (!x || (!x.units && !x.lost && x.left == null)) continue;
+      const at = rowOf.has(code);
+      const term = at && rowOf.get(code) >= 0 ? Number(termOf(rowOf.get(code))) : null;
+      const last = Math.max(x.left ?? 0, x.units ? x.when.units : 0, x.lost ? x.when.lost : 0);
+      const early = term != null && term < E.fallOf(last);
+      out.push({ code, x, at, term, early, bites: at && !early });
+    }
+    out.sort((a, b) => b.bites - a.bites || b.at - a.at || weight(a.x) - weight(b.x) || (a.code < b.code ? -1 : 1));
+  }
+  return (A.changed = out);
 }
 /** How far over a usual load a study term is (0, 1 an overload, 2 heavier): engine.js overload, by your faculty's
  *  count (a lab rides along with its lecture; Mathematics and Science count units too). */
@@ -752,6 +940,26 @@ function plansHtml() {
   if (joint.length && majors.length === 1) warns.push(`<strong>${esc(joint[0].n)}</strong> is half of a degree: it goes with a second major (another joint honours plan, or a major it’s listed with).`);
   for (const s of A.absent) warns.push(`<strong>${esc([...sets.values()].flat().find((p) => p.s === s)?.n ?? s)}</strong> isn’t in the ${esc(labelOf(calYear))} calendar by that name. <button type="button" class="pw-linkbtn" data-unplan="${esc(s)}">Remove it</button>`);
   const notes = [];
+  // What the calendars changed since the one these plans follow, for the grid's courses and the plans' own: the
+  // ones that bear on the grid as rows, the rest in a line each.
+  const changed = changedList();
+  let chgHtml = '';
+  if (changed.length) {
+    const words = (it) => E.changeWords(it.x, fmt, units).join('; ');
+    const link = (it) => `<a href="/${it.code.toLowerCase()}/">${esc(fmt(it.code))}</a>`;
+    const row = (it) => `<li>${link(it)} <span>${esc(words(it))}</span></li>`;
+    const moved = (it) => it.x.how === 'renumbered' && !it.x.units;
+    const bites = changed.filter((it) => it.bites);
+    const early = changed.filter((it) => it.at && !it.bites);
+    const named = changed.filter((it) => !it.at && !moved(it));
+    const codes = changed.filter((it) => !it.at && moved(it));
+    const more = (list, most, html) => `${list.slice(0, most).map(html).join(' · ')}${list.length > most ? ` · and ${list.length - most} more` : ''}`;
+    chgHtml = `<div class="pw-chg${bites.length ? '' : ' quiet'}"><p><b>Changed since the ${esc(labelOf(calYear))} calendar your plans follow.</b> Your plans’ rules are that calendar’s, and the courses run as today’s has them: ask your advisor how a changed one counts for you. <a href="/changes/">What changed, year by year</a></p>
+${bites.length ? `<ul>${bites.map(row).join('')}</ul>` : ''}
+${early.length ? `<p class="t">In your grid before the change, so counted as ${early.length === 1 ? 'it was' : 'they were'}: ${more(early, 8, (it) => `${link(it)} (${esc(words(it))})`)}</p>` : ''}
+${named.length ? `<p class="t">Among the courses your plans name:</p><ul>${named.slice(0, 6).map(row).join('')}</ul>${named.length > 6 ? `<p class="t">and ${more(named.slice(6), 12, link)}</p>` : ''}` : ''}
+${codes.length ? `<p class="t">New codes: ${more(codes, 10, (it) => `${esc(fmt(it.code))} → ${it.x.now.map((c) => `<a href="/${c.toLowerCase()}/">${esc(fmt(c))}</a>`).join(', ')}`)}</p>` : ''}</div>`;
+  }
   // No faculty caps the number of minors; the limit is that a course counts toward two plans at most.
   const academic = A.plans.filter((p) => p.t !== 'Degree Requirements');
   if (academic.length >= 3) {
@@ -782,7 +990,7 @@ ${undo ? `<p class="pw-offer" role="status"><span>${undo.text ? esc(undo.text) :
 ${deg ? `<p class="pw-hint">Add the <button type="button" class="pw-linkbtn" data-plan="${esc(deg.s)}">${esc(deg.n)}</button> too, for the degree’s own rules.</p>` : ''}
 ${streamsHtml()}
 ${notes.map((w) => `<p class="pw-hint">${w}</p>`).join('')}
-${warns.map((w) => `<p class="pw-warn">${w}</p>`).join('')}</div>`;
+${warns.map((w) => `<p class="pw-warn">${w}</p>`).join('')}${chgHtml}</div>`;
 }
 
 /** Units the whole degree takes: from its degree requirements (15.0 for a three-year general BA, else the most). */
@@ -1493,7 +1701,13 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
   const pre = reqText(c?.[2]);
   const co = reqText(c?.[3]);
   const anti = (c?.[4] || []).map(fmt).join(', ');
-  const cross = (c?.[6] || []).map(fmt).join(', ');
+  // A code it used to have, or has now, isn't a listing beside it: that's said under Changed.
+  const cross = (c?.[6] || []).filter((x) => !formerOf(code, x)).map(fmt).join(', ');
+  // What the calendars changed for it: since the one your plans follow, and the latest one in any case.
+  const chg = changedSince(code, Math.min(calYear, LAST_CHANGE - 1));
+  const chgAt = chg && at ? Number(termOf(at.r)) : null;
+  const chgEarly = chgAt != null && chgAt < E.fallOf(Math.max(chg.left ?? 0, chg.units ? chg.when.units : 0, chg.lost ? chg.when.lost : 0));
+  const chgRow = chg ? `<dt>Changed</dt><dd>${esc(E.changeWords(chg, fmt, units).join('; ').replace(/^./, (x) => x.toUpperCase()))}. ${changeLink(code, chg)}${chgEarly ? ` <span class="t">· here in ${esc(E.termName(String(chgAt)))}, before that, it counts as it was then</span>` : ''}</dd>` : '';
   // Not in the grid: does the grid have what it needs?
   let status = '';
   if (at) status = issues ? `<ul class="pw-issues">${issues}</ul>` : g != null ? '' : '<p class="t pw-ok">No problems found: its prerequisites are in earlier terms and it runs in this season.</p>';
@@ -1525,7 +1739,7 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
 <p class="pw-dsub">${c ? `${units(c[1])} units · ` : ''}<b>${esc(where)}</b> <span class="pw-seasons" aria-label="Terms with sections in the last 4 years">${seasons}</span> ${acts}${at && liveOn() ? ' <span class="t pw-linkkey">In the grid: <i style="background:var(--d1)"></i>what it needs <i style="background:var(--d2)"></i>what needs it</span>' : ''}</p></div>
 <div class="pw-dcols"><div class="pw-dmain">
 <div id="pw-dpage" data-code="${esc(code)}">${pagePart(code)}</div>
-${pre || co || anti || cross ? `<dl class="pw-reqs">${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}
+${pre || co || anti || cross || chgRow ? `<dl class="pw-reqs">${chgRow}${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}
 ${status}${at ? overridePart(code, f) : ''}${gradeBox}</div>
 <div class="pw-dside">${c ? countsPart(code, key) : ''}${c ? leadsPart(code) : ''}</div></div></div>`;
 }
@@ -1611,8 +1825,23 @@ function sideHtml() {
 }
 
 function chip(code, state_, mark = null) {
-  const title = E.isPlaceholder(E.baseCode(code)) ? `Placeholder for ${phText(code)}` : C[code]?.[0] ?? '';
-  return `<button type="button" class="pw-chip ${state_}${E.isPlaceholder(E.baseCode(code)) ? ' ph' : ''}${mark ? ` ${mark.cls}` : ''}" data-add="${esc(code)}" title="${esc(`${title}${mark ? ` · ${mark.why}` : ''}${state_ === 'no' ? ' · click to put it in the grid' : state_ === 'ok' ? ' · in your grid' : ''}`)}">${esc(fmt(code))}</button>`;
+  const ph = E.isPlaceholder(E.baseCode(code));
+  const title = ph ? `Placeholder for ${phText(code)}` : C[code]?.[0] ?? '';
+  return `<button type="button" class="pw-chip ${state_}${ph ? ' ph' : ''}${mark ? ` ${mark.cls}` : ''}${!ph && changeTip(code) ? ' chg' : ''}" data-add="${esc(code)}" title="${esc(`${title}${ph ? '' : changeTip(code)}${mark ? ` · ${mark.why}` : ''}${state_ === 'no' ? ' · click to put it in the grid' : state_ === 'ok' ? ' · in your grid' : ''}`)}">${esc(fmt(code))}</button>`;
+}
+/**
+ * What a chip's tip says of a course that changed since the calendar your plans follow: its units, a code it lost,
+ * the code it had in that calendar. '' when nothing did.
+ */
+function changeTip(code) {
+  if (calYear >= LAST_CHANGE) return '';
+  const bits = [];
+  // (A code it only shared, and lost, is said below as a listing lost.)
+  const olds = [...(FORMER.get(code) ?? [])].filter((old) => GONE.get(old).left > calYear && GONE.get(old).how === 'renumbered');
+  if (olds.length) bits.push(`${olds.map(fmt).join(', ')} in the ${labelOf(calYear)} calendar`);
+  const x = changedSince(code);
+  if (x && (x.left != null || x.units || x.lost)) bits.push(...E.changeWords({ ...x, gained: undefined }, fmt, units));
+  return bits.length ? ` · ${bits.join('; ')}` : '';
 }
 
 /** A course's override in the grid, by its code. */
