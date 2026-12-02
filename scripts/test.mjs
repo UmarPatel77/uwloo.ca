@@ -32,6 +32,15 @@ test('academic year codes', () => {
 const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs', 'math'], gradTerms: ['1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'] };
 const to = (p) => resolve(p, meta).to;
 
+test('every page links the changelog from its header and footer', async () => {
+  const { shell } = await import('./lib/render.mjs');
+  const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
+  assert.match(page('/cs135/'), /<a class="nav-plan" href="\/changes\/">Changes<\/a>/);
+  assert.match(page('/changes/2627/'), /<a class="nav-plan" href="\/changes\/" aria-current="page">Changes<\/a>/);
+  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/changes\/">What changed between calendars<\/a>/);
+  assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Changes/, 'a page with no path of its own');
+});
+
 test('router: the changelog', () => {
   assert.equal(to('/changes/2627/avia416'), '/changes/2627/#AVIA416');
   assert.equal(to('/changes/2627/AVIA/416/'), '/changes/2627/#AVIA416');
@@ -4651,7 +4660,7 @@ test('changes: a record that didn’t load, units that vary, and differences too
 
 test('changelog: a course page’s note, a subject’s list and the year’s page', async () => {
   const { diffCatalogs } = await import('./lib/changes.mjs');
-  const { courseChangeNote, carriedOnNote, subjectChangesSection, changesYearPage, changesIndexPage, statWords } = await import('./lib/changelog.mjs');
+  const { courseChangeNote, carriedOnNote, subjectChangesSection, changesYearPage, changesIndexPage, statWords, yearChangesLink, programChangesSection } = await import('./lib/changelog.mjs');
   const prev = chgCat('2025–26', 2025, [
     kCourse('AVIA416', 'Aviation Sustainability', { units: 1, crossListed: ['GEOG416'] }),
     kCourse('GEOG416', 'Aviation Sustainability', { units: 1, crossListed: ['AVIA416'] }),
@@ -4681,8 +4690,23 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   const subj = subjectChangesSection(d, 'AVIA', known);
   assert.match(subj, /Changed in 2026–27<\/h2> <span class="t">2 courses, against 2025–26/);
   assert.match(subj, /Airline &lt;Planning&gt;/);
-  assert.equal(subjectChangesSection(d, 'CS', known), '');
+  // A subject nothing changed for still points at the year; a year with nothing before it has nothing to point at.
+  assert.equal(subjectChangesSection(d, 'CS', known), '<p class="chg-link t">Nothing uwloo compares changed for CS in 2026–27. <a href="/changes/2627/">What changed in other subjects</a></p>');
   assert.equal(subjectChangesSection(null, 'CS', known), '');
+  // The line a year's own page carries, with its numbers.
+  assert.equal(yearChangesLink(d), '<p class="chg-link"><a href="/changes/2627/">What changed in 2026–27</a> <span class="t">against 2025–26: 1 course worth different units, 2 cross-listings added or dropped, 1 code renumbered, 1 course gone, and more</span></p>');
+  assert.equal(yearChangesLink(null), '');
+  // A program's page lists its own courses that changed in a way a plan can feel, and links the year either way.
+  const prog = programChangesSection(d, ['AVIA416', 'GEOG416', 'AVIA470', 'MSE211', 'CS135', 'AVIA416'], known);
+  assert.match(prog, /<h2 id="pc-h">3 courses it names changed in 2026–27<\/h2>/);
+  assert.match(prog, /<li class="key"[^>]*><a class="cc" href="\/avia416\/">AVIA 416<\/a> <span class="ct">Aviation Sustainability<\/span> <span class="cw">0\.50 units \(was 1\.00\); no longer also /);
+  assert.match(prog, /GEOG 416<\/a> <span class="ct">Aviation Sustainability<\/span> <span class="cw">this listing dropped/);
+  assert.match(prog, /MSE 211<\/a> <span class="ct">Organizational Behaviour<\/span> <span class="cw">was /);
+  assert.doesNotMatch(prog, /AVIA 470/, 'a new course is nothing to check');
+  assert.match(prog, /<a href="\/changes\/2627\/">What changed in 2026–27<\/a>/);
+  assert.match(programChangesSection(d, ['CS135'], known), /^<p class="chg-link t">None of the courses it names changed units or codes in 2026–27\. <a href="\/changes\/2627\/">What changed in 2026–27<\/a><\/p>$/);
+  assert.match(programChangesSection(d, ['AVIA416', 'GEOG416', 'MSE211'], known, 2), /And 1 more\. /);
+  assert.equal(programChangesSection(null, ['AVIA416'], known), '');
   const page = changesYearPage({ diff: d, diffs: [d], names: (s) => ({ AVIA: 'Aviation', GEOG: 'GEOG' })[s], facultyOf: (s) => ({ AVIA: 'env', GEOG: 'env', MSCI: 'eng', MSE: 'eng' })[s] ?? null, known, builtAt: new Date('2026-12-01'), version: 'v' });
   assert.match(page, /<h1>What changed in 2026–27<\/h1>/);
   assert.match(page, /Check these against your plan/);

@@ -765,7 +765,7 @@ export function fitsHtml(text, { courses, subjects, yearCode }) {
   return `<details class="fits"><summary>${codes.length === 1 ? '1 course fits' : `${codes.length} courses fit`}</summary><p class="fits-l">${links}</p>${subj.length && yearCode ? `<p class="t">${subj.map((x) => `<a href="/${yearCode}/${slug(x)}/">Every ${esc(x)} course</a>`).join(' · ')}, with descriptions and requisites.</p>` : ''}</details>`;
 }
 
-export function programPage({ p, programs, combos, cat, known, courses = null, subjects = null, builtAt, version }) {
+export function programPage({ p, programs, combos, cat, known, courses = null, subjects = null, changes = '', builtAt, version }) {
   const { byId } = programs;
   const systems = [p.regular && 'Regular', p.coop && 'Co-op'].filter(Boolean).join(', ');
   const open = openTo(p, byId);
@@ -815,6 +815,7 @@ export function programPage({ p, programs, combos, cat, known, courses = null, s
   <p class="plan-link"><a href="/pathways/#add=${esc(p.slug)}">Map it out term by term in Pathways</a>${p.type === 'Degree Requirements' ? '' : ` <span class="t">or</span> <a href="/pathways/#show=${esc(p.slug)}">pick electives from its courses</a>`}</p>
 </header>
 ${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}
+${changes}
 ${prose('graduationRequirements', 'Graduation requirements', 'grad-h')}
 ${sections ? `<section aria-labelledby="req-h"><h2 id="req-h">Courses</h2>${sections}</section>` : ''}
 ${prose('degreeRequirements', 'Degree requirements', 'deg-h')}
@@ -908,7 +909,7 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
     .join('');
   const body = `<h1>Programs</h1>
 <p class="lede">Every major, minor, option, specialization, diploma and certificate in the ${esc(cat.label)} Undergraduate Calendar: ${counts.map(([t, n]) => `${n} ${esc(typePlural(t).toLowerCase())}`).join(', ')}.</p>
-<p><a href="/pathways/">Map out your degree in Pathways</a> · <a href="/pathways/#browse">Pick electives from any of these there</a> · <a href="/programs/combinations/">What can’t be combined</a>${grad ? ' · <a href="/programs/grad/">Graduate programs</a>' : ''}</p>
+<p><a href="/pathways/">Map out your degree in Pathways</a> · <a href="/pathways/#browse">Pick electives from any of these there</a> · <a href="/programs/combinations/">What can’t be combined</a> · <a href="/changes/">What changed in the calendar</a>${grad ? ' · <a href="/programs/grad/">Graduate programs</a>' : ''}</p>
 <div class="pfilter"><label for="pf">Filter</label><input id="pf" type="search" placeholder="economics, minor, co-op…" autocomplete="off" spellcheck="false"></div>
 ${groups}
 <p class="none" id="pnone" hidden>No program matches.</p>

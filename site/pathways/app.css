@@ -62,6 +62,7 @@ main:has(.pw) { max-width: 84rem; }
 .pw-csugg { right: auto; width: 22rem; max-width: 90vw; }
 .pw-hint { margin: 0.5rem 0 0; font-size: 0.95rem; }
 .pw-warn { margin: 0.5rem 0 0; padding: 0.45rem 0.7rem; border-left: 4px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--paper)); border-radius: 0 6px 6px 0; }
+.pw-callink { color: var(--ink); font-weight: 600; white-space: nowrap; text-decoration-color: var(--gold); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 /* What the calendars changed since the one your plans follow: amber when it touches a course in the grid. */
 .pw-chg { margin: 0.5rem 0 0; padding: 0.45rem 0.7rem; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 8%, var(--paper)); border-radius: 0 6px 6px 0; font-size: 0.95rem; }
 .pw-chg.quiet { border-left-color: var(--rule); background: none; }

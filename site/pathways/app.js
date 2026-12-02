@@ -156,6 +156,16 @@ function changedSince(code, from = calYear) {
 }
 /** (A number in use again today isn't the course that left.) */
 const known = (x) => (x?.left != null && C[x.code] && !C[x.code][7] ? null : x);
+/**
+ * Beside the calendar your plans follow: what the calendars have changed since it, or (on the newest) in it.
+ * Nothing when this copy of the data has no changes in it.
+ */
+function calLink() {
+  if (!LAST_CHANGE) return '';
+  const yy = (n) => String(n % 100).padStart(2, '0');
+  if (calYear < LAST_CHANGE) return ` · <a class="pw-callink" href="/changes/" title="Your plans’ rules are the ${esc(labelOf(calYear))} calendar’s; courses run as today’s has them">what’s changed since</a>`;
+  return CH[calYear] ? ` · <a class="pw-callink" href="/changes/${yy(calYear)}${yy(calYear + 1)}/">what changed in it</a>` : '';
+}
 /** "2026–27 changes", linked to the changelog's line for a course: the last calendar that changed it. */
 function changeLink(code, x) {
   const y = Math.max(x.left ?? 0, ...Object.values(x.when));
@@ -890,7 +900,7 @@ function barHtml() {
   const short = (n) => n.replace(/\s*\(.*$/, '');
   return `<div class="pw-bar">
   <label>Starts <select id="pw-start">${starts.map((t) => `<option value="${t}"${t === state.start ? ' selected' : ''}>${esc(E.termName(t))}</option>`).join('')}</select></label>
-  <span class="pw-cal t" title="Requirements follow the calendar of the year you started">${esc(labelOf(calYear))} rules${calYear > startYear() ? ' (the earliest here)' : calYear < startYear() ? ' (the newest here)' : ''}</span>
+  <span class="pw-cal t" title="Requirements follow the calendar of the year you started">${esc(labelOf(calYear))} rules${calYear > startYear() ? ' (the earliest here)' : calYear < startYear() ? ' (the newest here)' : ''}${calLink()}</span>
   <label>Terms <select id="pw-seq">${cur ? '' : '<option value="" selected>Your own terms</option>'}<option value="regular"${cur === 'regular' ? ' selected' : ''}>Regular: Fall and Winter, Spring off · ${esc(yearsText(regLen.terms))}</option><option value="all"${cur === 'all' ? ' selected' : ''}>Every term, no breaks</option>${groups.map((g) => `<optgroup label="Co-op: ${esc(short(g.p.n))}">${g.opts.map((o) => `<option value="${esc(o.id)}"${cur === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <label class="pw-from" title="Switching partway (out of co-op, into it, honours to general): terms before this stay as they are">from <select id="pw-from"><option value="0">the start</option>${state.rows.map((_, i) => (i ? `<option value="${i}"${seqFrom === i ? ' selected' : ''}>${esc(E.termName(termOf(i)))}${A.lv[i] ? ` (${A.lv[i]})` : ''}</option>` : '')).join('')}</select></label>
   <button type="button" class="pw-termsbtn" data-act="terms" title="Which terms you study, work or take off, one by one: an 8-month work term, a switch of sequence, the terms you’ve already done">Term by term…</button>

@@ -37,6 +37,7 @@ ${head}
   <a class="mark" href="/">uwloo</a>
   <a class="nav-plan nav-path" href="/pathways/"${path === '/pathways/' ? ' aria-current="page"' : ''}>Pathways</a>
   <a class="nav-plan" href="/timetable/"${path === '/timetable/' ? ' aria-current="page"' : ''}>Timetable<span class="nav-count" aria-hidden="true"></span></a>
+  <a class="nav-plan" href="/changes/"${path?.startsWith('/changes/') ? ' aria-current="page"' : ''}>Changes</a>
   <form class="jump" action="/" role="search">
     <label class="vh" for="q">Go to a course code</label>
     <span aria-hidden="true">uwloo.ca/</span><input id="q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -46,7 +47,7 @@ ${head}
 ${body}
 </main>
 <footer>
-  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements.</p>
+  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>.</p>
   <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <a href="${BMC}">Buy me a coffee</a> · <a href="${SPONSORS}">Sponsor on GitHub</a></p>
 </footer>
@@ -275,6 +276,7 @@ ${version ? '' : ctx.reddit ?? ''}
 <section aria-labelledby="ver-h">
   <h2 id="ver-h">Calendar versions</h2>
   ${versions}
+  <p class="chg-link"><a href="/changes/">What changed in each calendar</a> <span class="t">every course, year by year</span></p>
 </section>
 </article>`;
 
@@ -502,10 +504,11 @@ export const subjectList = (base, subjects) =>
     })
     .join('')}</ul>`;
 
-export function yearPage({ cat, catalogs, gradCat, subjects, builtAt, version }) {
+export function yearPage({ cat, catalogs, gradCat, subjects, changes = '', builtAt, version }) {
   const body = `<header class="cal-head">
   <h1>${esc(cat.label)} calendar</h1>
   <p>Courses by subject: the ${esc(cat.label)} Undergraduate Calendar${gradCat ? ` and the ${esc(gradCat.label)} Graduate Calendar` : ''}. Each subject is one page, like the old ucalendar.</p>
+  ${changes}
   ${yearNav(catalogs, cat)}
 </header>
 ${subjectList(`/${cat.yearCode}/`, subjects)}`;
@@ -546,10 +549,10 @@ export function homePage({ current, catalogs, gradCatalogs, groups, courseCount,
 <p class="lede">Prerequisites, what a course leads to, and when it actually runs, for ${courseCount.toLocaleString('en-CA')} Waterloo undergraduate and graduate courses.</p>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
 ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${esc(planner)} timetable</a> <span class="t">Add your courses; see every schedule that fits, best first.</span></p>` : ''}
+${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">${changes.stats?.length ? `${esc(changes.stats.join(', '))}. ` : ''}Check the courses your plan counts on${changes.upcoming ? ` before it takes effect on September 1` : ''}.</span></p>` : ''}
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
-${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">Courses worth different units, cross-listings dropped, codes renumbered, new and gone, by subject.</span></p>` : ''}
 <div class="home-grid">
 ${groups
   .map(
@@ -558,7 +561,7 @@ ${groups
       .join('')}</ul></section>`,
   )
   .join('\n')}
-<section aria-labelledby="cal-h"><h2 id="cal-h">Undergraduate Calendar</h2>${yearNav(catalogs, current)}</section>
+<section aria-labelledby="cal-h"><h2 id="cal-h">Undergraduate Calendar</h2>${yearNav(catalogs, current)}${changes ? `<p class="chg-link"><a href="/changes/">What changed in each</a> <span class="t">units, codes, cross-listings, new and gone</span></p>` : ''}</section>
 ${gradCatalogs.length ? `<section aria-labelledby="gcal-h"><h2 id="gcal-h">Graduate Calendar</h2>${termNav(gradCatalogs, gradCatalogs.find((t) => t.status === 'current'))}</section>` : ''}
 </div>`;
   return shell({

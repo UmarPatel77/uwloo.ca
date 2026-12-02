@@ -11,7 +11,7 @@ import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlan
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
 import { compactChanges, diffAll } from './lib/changes.mjs';
-import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, statWords, subjectChangesSection } from './lib/changelog.mjs';
+import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
@@ -353,7 +353,7 @@ async function main() {
       console.warn(`! General combination rules left off the program pages (${err.message})`);
     }
     for (const p of programs.list) {
-      pages.push([`programs/${p.slug}/index.html`, programsLib.programPage({ ...ctxBase, p, programs, combos: byProgram, cat: progCat, known: linkable, courses: progCat.courses, subjects: new Set(progCat.subjects) })]);
+      pages.push([`programs/${p.slug}/index.html`, programsLib.programPage({ ...ctxBase, p, programs, combos: byProgram, cat: progCat, known: linkable, courses: progCat.courses, subjects: new Set(progCat.subjects), changes: programChangesSection(diffInto.get(progCat), programsLib.courseRoles(p).keys(), linkable) })]);
       sitemap.push(`/programs/${p.slug}/`);
     }
     pages.push(['programs/index.html', programsLib.programsIndexPage({ ...ctxBase, programs, cat: progCat, grad: Boolean(gradCurrent) })]);
@@ -650,7 +650,7 @@ async function main() {
       if (cat === current) sitemap.push(`/${cat.yearCode}/${slug(subject)}/`);
     }
     yearSubjects.set(cat.yearCode, rows);
-    pages.push([`${cat.yearCode}/index.html`, yearPage({ ...ctxBase, cat, catalogs: ugNav, gradCat, subjects: rows })]);
+    pages.push([`${cat.yearCode}/index.html`, yearPage({ ...ctxBase, cat, catalogs: ugNav, gradCat, subjects: rows, changes: yearChangesLink(diffInto.get(cat)) })]);
     sitemap.push(`/${cat.yearCode}/`);
   }
 
@@ -666,7 +666,7 @@ async function main() {
       sitemap.push(`/${cat.yearCode}/${slug(subject)}/`);
       ugOldPages++;
     }
-    pages.push([`${cat.yearCode}/index.html`, ugOldYearPage({ ...ctxBase, cat, nav: yearNavHtml(cat) })]);
+    pages.push([`${cat.yearCode}/index.html`, ugOldYearPage({ ...ctxBase, cat, nav: yearNavHtml(cat), changes: yearChangesLink(diffInto.get(cat)) })]);
     sitemap.push(`/${cat.yearCode}/`);
   }
 
@@ -763,7 +763,7 @@ async function main() {
   console.log(`Planner: ${planTerms.map((t) => `${t.name} (${t.courses} courses)`).join(', ') || 'no terms with sections'}`);
   pages.push(['about/links/index.html', linksAboutPage({ ...ctxBase, repo, meta: foundFile && { links: foundFile.links.length, courses: foundFor.size, generated: foundFile.generated } })]);
   const latestDiff = diffInto.get(nextCat ?? current) ?? null;
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending } })]);
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
   sitemap.push('/');
 
   const meta = {

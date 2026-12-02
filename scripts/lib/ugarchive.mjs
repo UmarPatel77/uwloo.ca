@@ -134,13 +134,14 @@ ${courses.map((c) => entryHtml(c, cat, linker, linkable)).join('\n')}`;
   });
 }
 
-export function ugOldYearPage({ cat, nav, builtAt, version }) {
+export function ugOldYearPage({ cat, nav, changes = '', builtAt, version }) {
   const rows = [...cat.bySubject.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([subject, list]) => ({ subject, name: cat.names.get(subject) ?? '', ug: list.length, grad: 0 }));
   const body = `<header class="cal-head">
   <h1>${esc(cat.label)} calendar</h1>
   <p>${countLine(cat, `${plural(cat.courses.size, 'course')} in ${plural(rows.length, 'subject')}`)} Each subject is one page, like the old ucalendar.</p>
+  ${changes}
   ${nav}
 </header>
 ${subjectList(`/${cat.yearCode}/`, rows)}`;

@@ -199,10 +199,37 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 export function subjectChangesSection(d, subject, known) {
   if (!d) return '';
   const list = [...d.items.values()].filter((e) => e.subject === subject).sort(byCode);
-  if (!list.length) return '';
+  // Nothing for this subject: still one line to the year's changes.
+  if (!list.length) return `<p class="chg-link t">Nothing uwloo compares ${d.pending ? 'changes' : 'changed'} for ${esc(subject)} in ${esc(d.to.label)}. <a href="/changes/${d.to.yearCode}/">What ${d.pending ? 'changes' : 'changed'} in other subjects</a></p>`;
   return `<section class="subj-chg" aria-labelledby="sc-h"><details${list.length <= 6 ? ' open' : ''}><summary><h2 id="sc-h">${d.pending ? 'Changing' : 'Changed'} in ${esc(d.to.label)}</h2> <span class="t">${plural(list.length, 'course')}, against ${esc(d.from.label)}</span></summary>
 <ul class="chg">${lines(list, known, { id: false })}</ul>
 <p class="t"><a href="/changes/${d.to.yearCode}/#${esc(subject)}">Every subject’s ${esc(d.to.label)} changes</a></p></details></section>`;
+}
+
+/**
+ * "What changed in 2026–27", with the year's numbers: the line a year's own page carries, and the home page.
+ */
+export function yearChangesLink(d, most = 4) {
+  if (!d) return '';
+  const stats = statWords(d);
+  return `<p class="chg-link"><a href="/changes/${d.to.yearCode}/">What ${d.pending ? 'changes' : 'changed'} in ${esc(d.to.label)}</a> <span class="t">against ${esc(d.from.label)}: ${stats.length ? `${stats.slice(0, most).join(', ')}${stats.length > most ? ', and more' : ''}` : 'nothing uwloo compares'}</span></p>`;
+}
+
+/** Whether a change is one a plan can feel: units, a code lost or dropped, a code that changed, a course gone. */
+const felt = (e) => Boolean(e.units || e.lost || e.was || e.state === 'gone');
+
+/**
+ * A program page's list of its own courses that the newest calendar changed (codes: the courses it names), the
+ * ones a plan can feel. With none, one line that says so and links the year.
+ */
+export function programChangesSection(d, codes, known, most = 8) {
+  if (!d) return '';
+  const year = `<a href="/changes/${d.to.yearCode}/">${d.pending ? 'What changes' : 'What changed'} in ${esc(d.to.label)}</a>`;
+  const list = [...new Set(codes)].map((c) => d.items.get(c)).filter((e) => e && felt(e)).sort(byCode);
+  if (!list.length) return `<p class="chg-link t">None of the courses it names ${d.pending ? 'changes' : 'changed'} units or codes in ${esc(d.to.label)}. ${year}</p>`;
+  return `<section class="subj-chg" aria-labelledby="pc-h"><h2 id="pc-h">${plural(list.length, 'course')} it names ${d.pending ? (list.length === 1 ? 'changes' : 'change') : 'changed'} in ${esc(d.to.label)}</h2>${d.pending ? `<p class="t">In effect ${effective(d.to)}.</p>` : ''}
+<ul class="chg">${list.slice(0, most).map((e) => line(e, known, { id: false })).join('')}</ul>
+<p class="t">${list.length > most ? `And ${list.length - most} more. ` : ''}${year} <span class="t">· A plan follows the calendar of the year you started or declared it: ask your advisor how a changed course counts for you.</span></p></section>`;
 }
 
 /**
