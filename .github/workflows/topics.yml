@@ -1,0 +1,47 @@
+name: Topics
+
+# Reads departments' term-by-term course pages for what each topics course is about (scripts/topics.mjs) into
+# data/topics/, so CS 886's four seminars, ECE 750's numbered topics and English's special topics show on their
+# course pages and /topics/. Weekly, and by hand any time. When something changed, it rebuilds the site.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only these sources, e.g. cs-grad,ece-grad (blank for all)
+        default: ""
+  schedule:
+    - cron: "41 9 * * 3" # Wednesdays, ~5 a.m. in Waterloo
+
+permissions:
+  contents: write # commit data/topics
+  actions: write # start the site rebuild
+
+concurrency:
+  group: topics
+  cancel-in-progress: false
+
+jobs:
+  topics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Read the pages
+        run: node scripts/topics.mjs ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+      - name: Commit
+        run: |
+          # sources.json changes every run (when each page was read); the site is rebuilt only for new topics.
+          if [ -n "$(git status --porcelain -- data/topics)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/topics
+            terms="$(git diff --cached --name-only -- 'data/topics/1*.json' | sed 's#data/topics/##; s#\.json##' | tr '\n' ' ')"
+            git commit -m "Topics: ${terms:-pages checked, nothing new}"
+            for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
+            if [ -n "$terms" ]; then gh workflow run deploy.yml --ref main; fi
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

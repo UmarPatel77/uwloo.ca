@@ -13,6 +13,7 @@ import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs'
 import { compactChanges, diffAll } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
+import { officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
@@ -279,6 +280,28 @@ async function main() {
   };
   const linkable = { has: (c) => known.has(c) || retired.has(c), href: (c) => (known.has(c) || retired.has(c) ? `/${slug(c)}/` : null), retired };
 
+  // Topics courses (CS 886, ECE 750, ENGL 486…): what each offering is about. Departments' term-by-term pages
+  // (data/topics, kept weekly by scripts/topics.mjs), and the Graduate Calendar's numbered topic lists to Winter
+  // 2024 (data/grad-topics.json, and data/grad-archive's older calendars).
+  const readJsonFile = async (path, fallback) => JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) ?? fallback;
+  const topicFiles = [];
+  for (const f of (await readdir('data/topics').catch(() => [])).filter((f) => /^\d{4}\.json$/.test(f)).sort()) topicFiles.push(await readJsonFile(`data/topics/${f}`, {}));
+  const topicSources = await readJsonFile('data/topics/sources.json', {});
+  const official = officialTopics({ archive: await readJsonFile('data/grad-topics.json', null), entries: await readJsonFile('data/grad-archive/entries.json', {}) });
+  const titleOf = (c) => primary.get(c)?.course.title ?? retired.get(c)?.od?.title ?? retired.get(c)?.ga?.latest.title ?? retired.get(c)?.arch?.latest.title ?? null;
+  const topics = topicsByCourse(topicFiles, { titleOf, official });
+  // A cross-listed course has its other listings' topics for the terms its own department didn't post.
+  for (const [code, { course }] of primary) {
+    for (const x of course.crossListed ?? []) {
+      if (!topics.has(x) || !titleOf(code)) continue;
+      const own = topics.get(code) ?? new Map();
+      for (const [term, list] of topics.get(x)) if (!own.has(term)) own.set(term, list);
+      topics.set(code, own);
+    }
+  }
+  const topicsFor = (code) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [] });
+  console.log(`Topics: ${topics.size} courses with ${[...topics.values()].reduce((n, m) => n + [...m.values()].reduce((k, l) => k + l.length, 0), 0)} offerings named, from ${Object.keys(topicSources).length} departments' pages; ${official.size} numbered lists`);
+
   // Course resources (data/resources/, see tools/resources/). Hosted PDFs come from the "files" release;
   // one that isn't there yet is hidden, so a page never links to a missing file.
   const res = await loadResources();
@@ -507,7 +530,7 @@ async function main() {
           return { term, state, now: term === curTerm, future };
         })
       : null;
-    const sectionsByTerm = Object.entries(sections).map(([term, data]) => ({ term, list: data[code] ?? [] }));
+    const sectionsByTerm = Object.entries(sections).map(([term, data]) => ({ term, list: data[code] ?? [], topics: topics.get(code)?.get(term) ?? [] }));
     const leads = leadsList(leadsTo.get(code), (c) => primary.get(c).course.title);
     pages.push([
       `${slug(code)}/index.html`,
@@ -534,6 +557,7 @@ async function main() {
         resources: resourcesSection(code, resourcesFor.get(code), { known: linkable, repo, found: foundFor.get(code) }),
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
         changeNote: changeNoteFor(code, cat),
+        topics: topicsFor(code),
       }),
     ]);
     sitemap.push(`/${slug(code)}/`);
@@ -552,7 +576,7 @@ async function main() {
   for (const r of retired.values()) {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
-    const extra = flowSection(r.code, flow?.courses[r.code], { repo }) + redditSection(r.code, mentions, reddit.meta, { repo, slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) });
+    const extra = topicsFor(r.code) + flowSection(r.code, flow?.courses[r.code], { repo }) + redditSection(r.code, mentions, reddit.meta, { repo, slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) });
     pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
@@ -737,7 +761,7 @@ async function main() {
 
   // /cs → the current year's CS page (or the newest page that has the subject), as a real file so it isn't a 404.
   // Subjects only in older Graduate Calendars go to the newest term that has them.
-  const RESERVED = new Set(['about', 'archive', 'changes', 'files', 'reddit', 'search', 'vendor']);
+  const RESERVED = new Set(['about', 'archive', 'changes', 'files', 'reddit', 'search', 'topics', 'vendor']);
   const allSubjects = new Set();
   for (const cat of [...ug, ...grad, ...oldCats]) for (const s of cat.subjects) if (!RESERVED.has(slug(s))) allSubjects.add(s);
   for (const s of allSubjects) {
@@ -763,7 +787,17 @@ async function main() {
   console.log(`Planner: ${planTerms.map((t) => `${t.name} (${t.courses} courses)`).join(', ') || 'no terms with sections'}`);
   pages.push(['about/links/index.html', linksAboutPage({ ...ctxBase, repo, meta: foundFile && { links: foundFile.links.length, courses: foundFor.size, generated: foundFile.generated } })]);
   const latestDiff = diffInto.get(nextCat ?? current) ?? null;
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
+  // /topics/: every topics course's sections this term and the next few.
+  pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources, official })]);
+  sitemap.push('/topics/');
+  const topicsNow = (() => {
+    for (const t of [curTerm, shiftTerm(curTerm, 1)]) {
+      const codes = [...topics].filter(([, m]) => m.has(t)).map(([c]) => c);
+      if (codes.length) return `CS 886, ECE 750, ENGL 486 and ${codes.length - 3 > 0 ? `${codes.length - 3} more` : 'others'} in ${termName(t)}: each section’s topic, who teaches it and its course site.`;
+    }
+    return null;
+  })();
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, topics: topicsNow, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
   sitemap.push('/');
 
   const meta = {
@@ -788,7 +822,9 @@ async function main() {
     const addLinks = (code, list) => links.set(code, [...(links.get(code) ?? []), ...list]);
     for (const [code, list] of foundFor) addLinks(code, list.map((l) => ({ title: l.title, url: l.url })));
     for (const e of shown) for (const [path, p] of entryPages(e)) if (p) for (const c of e.codes) addLinks(c, [{ title: p.title ? `${e.title}: ${p.title}` : e.title, url: path }]);
-    const docs = searchDocs({ primary, older: [...ugOld, ...oldCats], retired, reddit: reddit.map, links });
+    const topicTitles = new Map([...topics].map(([c, m]) => [c, [...new Set([...m.values()].flat().map((x) => x.t))]]));
+    for (const [c, list] of official) topicTitles.set(c, [...new Set([...(topicTitles.get(c) ?? []), ...list.map((x) => x.t)])]);
+    const docs = searchDocs({ primary, older: [...ugOld, ...oldCats], retired, reddit: reddit.map, links, topics: topicTitles });
     const { files, stats } = searchIndex(docs);
     pages.push(...files);
     pages.push(['search/index.html', searchPage({ ...ctxBase, count: docs.length })]);

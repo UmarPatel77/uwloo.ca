@@ -576,3 +576,26 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--gold); outline-offset:
 .og-src { margin-top: 0.4rem; font-size: 0.85rem; }
 .scan-who { margin: 0.35rem 0; font-size: 0.93rem; }
 .ver-older { margin: 0.6rem 0 0.2rem; }
+
+/* Topics: a course page's "Topics" (what each offering is about) and /topics/ */
+.tps th[scope="rowgroup"] { text-align: left; font-weight: 700; font-stretch: 87.5%; white-space: nowrap; color: var(--ink); padding: 0.45rem 1rem 0.45rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.tps td:first-child { font-weight: inherit; font-stretch: inherit; }
+.tps tbody + tbody > tr:first-child > * { border-top: 2px solid var(--rule); }
+.sec td.tp { white-space: normal; min-width: 13rem; font-weight: 550; }
+.tp-d { font-weight: 400; margin-top: 0.15rem; }
+.tp-d summary { font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+.tp-d p { font-size: 0.9rem; max-width: 65ch; margin: 0.3rem 0 0.2rem; }
+.tp-old, .tp-all { margin-top: 0.6rem; }
+.tp-list { columns: 2 20rem; column-gap: 2.5rem; margin: 0.5rem 0 0; padding-left: 2.4rem; font-size: 0.92rem; }
+.tp-list li { break-inside: avoid; }
+.tp-src { font-size: 0.88rem; margin: 0.6rem 0 0; }
+.tp-jump a { margin-right: 1.2rem; font-weight: 650; }
+.tp-term h3 { margin: 1.2rem 0 0.2rem; font-size: 1rem; }
+.tpl { list-style: none; margin: 0; padding: 0; }
+.tpl li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0 0.9rem; padding: 0.4rem 0; border-bottom: 1px solid var(--rule); max-width: none; }
+.tpl .tpc .t { display: block; font-size: 0.84rem; }
+.tpl .tpt { font-weight: 550; }
+.tpl .tpt .t { font-weight: 400; font-size: 0.88rem; margin-left: 0.25rem; }
+.tpl small { display: block; color: var(--muted); font-weight: 400; font-size: 0.84rem; }
+.tp-srcs { columns: 2 22rem; column-gap: 2.5rem; padding-left: 1.2rem; font-size: 0.92rem; }
+@media (max-width: 34rem) { .tpl li { grid-template-columns: 1fr; } .tpl .tpc .t { display: inline; margin-left: 0.3rem; } .sec td.tp { min-width: 8.5rem; } .tps td, .tps th { padding-right: 0.7rem; } }

@@ -21,6 +21,7 @@
 //   /changes/2627/avia416             → /changes/2627/#AVIA416  that course's line in what changed that year
 //   /changes/avia416                  → /avia416/  (its page says what changed, year by year)
 //   /changelog, /changes/9900         → /changes/
+//   /topics/cs886                     → /cs886/#topics-h  (each offering's topic); /topic, /topics/x → /topics/
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -156,6 +157,12 @@ export function resolve(pathname, meta) {
     if (has) return done({ type: 'redirect', to: `/changes/${y.code}/` });
     const own = a === 'changes' && !y ? normalizeCode(segs.slice(1).join('')) : null;
     return done({ type: 'redirect', to: own ? `/${own}/` : '/changes/' });
+  }
+
+  // Topics courses (/topics/): a course under it is its page's Topics; anything else, the list.
+  if (a === 'topics' || a === 'topic') {
+    const own = normalizeCode(segs.slice(1).join(''));
+    return done({ type: 'redirect', to: own ? `/${own}/#topics-h` : '/topics/' });
   }
 
   if (segs.length === 1) {

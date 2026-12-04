@@ -47,7 +47,7 @@ ${head}
 ${body}
 </main>
 <footer>
-  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>.</p>
+  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>.</p>
   <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <a href="${BMC}">Buy me a coffee</a> · <a href="${SPONSORS}">Sponsor on GitHub</a></p>
 </footer>
@@ -98,7 +98,30 @@ function meetText(m) {
   return esc([when, time].filter(Boolean).join(' ')) || '<span class="t">Time to be announced</span>';
 }
 
-function sectionsHtml(term, list, course) {
+/**
+ * Which topic each section has (topics: that term's, from data/topics): by section number, or the one topic when
+ * the course runs as one section. → Map section → topic, and the topics no section claims.
+ */
+function sectionTopics(list, topics = []) {
+  const bySec = new Map();
+  const free = [];
+  for (const x of topics) {
+    const s = x.sec && list.find((s) => x.sec === `${s.comp} ${s.sec}` || (/^\d{3}$/.test(x.sec) && x.sec === s.sec && s.comp === list[0].comp));
+    if (s && !bySec.has(s)) bySec.set(s, x);
+    else free.push(x);
+  }
+  const main = list.filter((s) => s.comp === list[0]?.comp);
+  if (!bySec.size && free.length === 1 && main.length === 1) bySec.set(main[0], free.pop());
+  return { bySec, free };
+}
+
+function sectionsHtml(term, list, course, topics = []) {
+  const { bySec, free } = sectionTopics(list, topics);
+  const tcell = (s) => {
+    if (!bySec.size) return '';
+    const x = bySec.get(s);
+    return `<td class="tp">${x ? (x.u ? `<a href="${esc(x.u)}">${esc(x.t)}</a>` : esc(x.t)) : ''}</td>`;
+  };
   const rows = list
     .map((s) => {
       const pct = s.cap ? Math.min(100, Math.round((100 * (s.enrl ?? 0)) / s.cap)) : 0;
@@ -106,7 +129,7 @@ function sectionsHtml(term, list, course) {
         s.cap != null
           ? `<span class="seats">${s.enrl ?? 0} / ${s.cap}<span class="meter${pct >= 100 ? ' full' : ''}" aria-hidden="true"><i style="width:${pct}%"></i></span></span>`
           : '<span class="t">n/a</span>';
-      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}</td><td>${s.cls ?? ''}</td><td>${seats}</td><td>${s.meets.map(meetText).join('<br>') || '<span class="t">Online or by arrangement</span>'}</td></tr>`;
+      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}</td>${tcell(s)}<td>${s.cls ?? ''}</td><td>${seats}</td><td>${s.meets.map(meetText).join('<br>') || '<span class="t">Online or by arrangement</span>'}</td></tr>`;
     })
     .join('');
   const level = Number.parseInt(course.number, 10) >= 600 ? 'grad' : 'under';
@@ -114,8 +137,8 @@ function sectionsHtml(term, list, course) {
   return `<section aria-labelledby="sec-${term}">
   <h2 id="sec-${term}">${esc(termName(term))} sections</h2>
   <div class="scroll"><table class="sec">
-    <caption>Enrolment from UW Open Data, which can trail Quest by up to two days. Instructors and rooms: <a href="${esc(soc)}">Schedule of Classes</a>.</caption>
-    <thead><tr><th scope="col">Section</th><th scope="col">Class</th><th scope="col">Enrolled</th><th scope="col">Meets</th></tr></thead>
+    <caption>Enrolment from UW Open Data, which can trail Quest by up to two days. Instructors and rooms: <a href="${esc(soc)}">Schedule of Classes</a>.${free.length ? ` Topics this term: ${free.map((x) => esc(x.t)).join('; ')} (<a href="#topics-h">which section</a> isn’t posted).` : ''}</caption>
+    <thead><tr><th scope="col">Section</th>${bySec.size ? '<th scope="col">Topic</th>' : ''}<th scope="col">Class</th><th scope="col">Enrolled</th><th scope="col">Meets</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>
 </section>`;
@@ -210,7 +233,7 @@ export function coursePage(ctx) {
     : '<p class="none">No course lists it as a requisite.</p>';
 
   const notes = sanitize(c.notesHtml, known);
-  const sectionBlocks = version ? '' : sectionsByTerm.filter((s) => s.list.length).map((s) => sectionsHtml(s.term, s.list, c)).join('\n');
+  const sectionBlocks = version ? '' : sectionsByTerm.filter((s) => s.list.length).map((s) => sectionsHtml(s.term, s.list, c, s.topics)).join('\n');
   const out = elsewhereLinks(c, cat, linkTerm, curTerm);
 
   const verItems = (items) =>
@@ -264,6 +287,7 @@ ${desc ? `<p class="desc">${linkCodes(desc, known)}</p>` : ''}
   <section aria-labelledby="leads-h"><h2 id="leads-h">Leads to</h2>${leads}</section>
 </div>
 ${version ? '' : ctx.counts ?? ''}
+${version ? '' : ctx.topics ?? ''}
 ${sectionBlocks}
 ${version ? '' : ctx.offerings ?? ''}
 ${version ? '' : ctx.resources ?? ''}
@@ -539,7 +563,7 @@ ${subjectList(`/${cat.term}/`, subjects)}`;
   });
 }
 
-export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null, topics = null }) {
   // The page opens on its search box; the heading is there for screen readers and for anything that reads outlines.
   const body = `<h1 class="vh">uwloo: Waterloo courses, what they need and when they run</h1>
 <form class="go" action="/" role="search">
@@ -550,6 +574,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, courseCount,
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
 ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${esc(planner)} timetable</a> <span class="t">Add your courses; see every schedule that fits, best first.</span></p>` : ''}
 ${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">${changes.stats?.length ? `${esc(changes.stats.join(', '))}. ` : ''}Check the courses your plan counts on${changes.upcoming ? ` before it takes effect on September 1` : ''}.</span></p>` : ''}
+${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topics course is about</a> <span class="t">${esc(topics)}</span></p>` : ''}
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}

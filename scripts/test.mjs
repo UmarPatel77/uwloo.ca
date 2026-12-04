@@ -38,6 +38,7 @@ test('every page links the changelog from its header and footer', async () => {
   assert.match(page('/cs135/'), /<a class="nav-plan" href="\/changes\/">Changes<\/a>/);
   assert.match(page('/changes/2627/'), /<a class="nav-plan" href="\/changes\/" aria-current="page">Changes<\/a>/);
   assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/changes\/">What changed between calendars<\/a>/);
+  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/topics\/">Topics courses this term<\/a>/);
   assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Changes/, 'a page with no path of its own');
 });
 
@@ -46,6 +47,10 @@ test('router: the changelog', () => {
   assert.equal(to('/changes/2627/AVIA/416/'), '/changes/2627/#AVIA416');
   assert.equal(to('/changes/avia416'), '/avia416/', 'its own page says what changed, year by year');
   assert.equal(to('/changelog'), '/changes/');
+  assert.equal(to('/topics/CS886'), '/cs886/#topics-h', 'a course under /topics/ is its page’s Topics');
+  assert.equal(to('/topics/cs/886'), '/cs886/#topics-h');
+  assert.equal(to('/topic'), '/topics/');
+  assert.equal(to('/topics/nothing'), '/topics/');
   assert.equal(to('/changes/9900/'), '/changes/', 'a year the changelog doesn’t have');
   assert.equal(to('/changes/2425/cs135'), '/changes/', 'the first year uwloo has is compared with nothing');
   assert.equal(to('/changes/2627/nonsense/here'), '/changes/2627/');
@@ -4830,4 +4835,261 @@ test('pathways: what changed since the calendar a plan follows', async () => {
   assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1261'), ['ENVS416', 'GEOG416']);
   assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1239'), ['GEOG416'], 'before ENVS 416 was added');
   assert.deepEqual(PE.listedAt(ch, 'AVIA416', '1269'), []);
+});
+
+test('topics: codes, sections and topic numbers at the start of a line', async () => {
+  const { leadingCodes } = await import('./lib/topics.mjs');
+  const lc = (s, bare, o) => {
+    const r = leadingCodes(s, bare, o);
+    return r && [r.codes.join('/'), r.sec, r.num, r.rest];
+  };
+  assert.deepEqual(lc('CS 886 SEM 001 Adv Topics in AI: Learning Theory'), ['CS886', 'SEM 001', null, 'Adv Topics in AI: Learning Theory']);
+  assert.deepEqual(lc('ECE 750 Topic 29 Topics in Software Engineering'), ['ECE750', null, 29, 'Topics in Software Engineering']);
+  assert.deepEqual(lc('ECE 750T35 Formal Methods'), ['ECE750', null, 35, 'Formal Methods']);
+  assert.deepEqual(lc('PSCI 683-001: Gender and Politics'), ['PSCI683', '001', null, 'Gender and Politics'], 'a hyphen and a lower number: a section');
+  assert.deepEqual(lc('GER 601-701 Approaches in Linguistics'), ['GER601/GER701', null, null, 'Approaches in Linguistics'], 'a hyphen and a higher level: two courses');
+  assert.deepEqual(lc('HIST 691B Sec 04 Readings'), ['HIST691B', '004', null, 'Readings']);
+  assert.deepEqual(lc('ARCH 684_002 Coding Design'), ['ARCH684', '002', null, 'Coding Design']);
+  assert.deepEqual(lc('PMATH 433/733 - Model Theory'), ['PMATH433/PMATH733', null, null, 'Model Theory']);
+  assert.deepEqual(lc('PD 98 Technical Skills in the Workplace'), ['PD98', null, null, 'Technical Skills in the Workplace']);
+  assert.deepEqual(lc('700 - Rhetorical Studies (RCD/XDM/LIT)', 'ENGL'), ['ENGL700', null, null, 'Rhetorical Studies (RCD/XDM/LIT)'], 'English’s bare numbers');
+  assert.equal(lc('CS497 is a project-based course in which', null, { strict: true }), null, 'running text isn’t an offering');
+});
+
+test('topics: what an offering is about, against the course’s calendar title', async () => {
+  const { topicOf, topicList } = await import('./lib/topics.mjs');
+  const AI = 'Advanced Topics in Artificial Intelligence';
+  assert.equal(topicOf(['Adv Topics in AI: Learning Theory for Modern AI - Transformers and Large Language Models'], AI), 'Learning Theory for Modern AI - Transformers and Large Language Models', 'the abbreviated title is the course’s; its own dash stays');
+  assert.equal(topicOf(['Adv Topics in AI: Topics in Language Modelling'], AI), 'Topics in Language Modelling');
+  assert.equal(topicOf(['Advanced Topics in Data Structures: Time and Space Efficiency', 'Advanced Topics in Data Structures: Time and Space Efficiency course introduction on YouTube'], 'Advanced Topics in Data Structures'), 'Time and Space Efficiency');
+  assert.equal(topicOf(['Special Topics in History', 'Topic: Canada in War and Peace'], 'Special Topics in History'), 'Canada in War and Peace');
+  assert.equal(topicOf(['Topics in Combinatorics:', 'Random Graphs'], 'Topics in Combinatorics'), 'Random Graphs', 'C&O: the topic on the line after');
+  assert.equal(topicOf(['Structural Dynamics and Earthquake Engineering'], 'Topics in Structural Engineering'), 'Structural Dynamics and Earthquake Engineering', 'a topics course’s whole line');
+  assert.equal(topicOf(['Modular Forms - online delivery'], 'Topics in Number Theory'), 'Modular Forms');
+  assert.equal(topicOf(['Austen’s Rhetorics (LIT/RCD)'], 'Studies in the Restoration and Eighteenth Century'), 'Austen’s Rhetorics', 'English’s stream tags go');
+  assert.equal(topicOf(['Advanced Topics in Software Engineering'], 'Advanced Topics in Software Engineering'), null, 'just the title');
+  assert.equal(topicOf(['Topics in Sociolinguistics', 'Prerequisite: previous coursework in linguistics'], 'Topics in Sociolinguistics'), null, 'a note isn’t a topic');
+  assert.equal(topicOf(['Topics in Combinatorics', 'TBA'], 'Topics in Combinatorics'), null);
+  // Other courses: only what the page marks as the topic.
+  assert.equal(topicOf(['Measure Theory', '2:30-3:20MWF MC 4020'], 'Measure Theory'), null, 'when and where it runs');
+  assert.equal(topicOf(['Fundamentals of Optimization', 'Hybrid'], 'Fundamentals of Optimization'), null);
+  assert.equal(topicOf(['Thesis Research and Design I Studio - Organic & Anorganic Architecture'], 'Thesis Research and Design Studio I'), 'Organic & Anorganic Architecture', 'a studio’s theme after its whole title');
+  assert.equal(topicOf(['Advanced Rhetorical Study', 'Topic: Literature for an Ailing Planet'], 'Advanced Rhetorical Study'), 'Literature for an Ailing Planet');
+  // The Graduate Calendar's numbered lists.
+  assert.deepEqual(topicList('\n<div class="field-item even">1 Probabalistic Methods in Discrete Math<br>\r\n2 Random Structures<br>\r\n13 Graph Spectra &amp\r\nQuantum Walk<br>\r\n2 Again'), [
+    { n: 1, t: 'Probabalistic Methods in Discrete Math' },
+    { n: 2, t: 'Random Structures' },
+    { n: 13, t: 'Graph Spectra & Quantum Walk' },
+  ]);
+});
+
+test('topics: reading departments’ pages', async () => {
+  const { readPage, termLinks } = await import('./lib/topics.mjs');
+  const brief = (rows) => rows.map((r) => [r.term, r.codes.join('/'), r.sec, r.num, r.lines.join(' | '), r.people, r.url]);
+  // CS: a table per term, a link on the code to the course's own site (anchor and all).
+  const cs = readPage(
+    `<main><h2>Fall 2026</h2><table><thead><tr><th>Instructor</th><th>Area</th><th>Number</th><th>Title</th></tr></thead><tbody>
+    <tr><td>&nbsp;</td><td>Artificial Intelligence</td><td><a href="https://watcl-lab.github.io/cs886-learning-theory/#paper-presentations">CS 886 SEM 001</a></td><td>Adv Topics in AI: Learning Theory for Modern AI</td></tr>
+    <tr><td>Wong, A.</td><td>Artificial Intelligence</td><td>CS 886 SEM 002</td><td>Adv Topics in AI: Vision-Language Models</td></tr></tbody></table>
+    <h2>Winter 2027</h2><p>CS497 is a project-based course in which students build.</p></main>`,
+    { url: 'https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings/fall-2026' },
+  );
+  assert.deepEqual(brief(cs), [
+    ['1269', 'CS886', 'SEM 001', null, 'Adv Topics in AI: Learning Theory for Modern AI', null, 'https://watcl-lab.github.io/cs886-learning-theory/#paper-presentations'],
+    ['1269', 'CS886', 'SEM 002', null, 'Adv Topics in AI: Vision-Language Models', 'Wong, A.', null],
+  ]);
+  // SYDE: a row per topic under the course's.
+  const syde = readPage(
+    `<main><h1>Winter 2022 Courses</h1><table><tr><td>SYDE 750</td><td>Topics in Systems Modelling</td><td>&nbsp;</td></tr>
+    <tr><td>&nbsp;</td><td><a href="/x/syde_750-29.pdf">Topic 29: Non-Linear Systems (PDF)</a></td><td><a href="/systems-design-engineering/profile/eabdel">Eihab Abdel-Rahman</a></td></tr>
+    <tr><td>&nbsp;</td><td>Topic 47: Humanoid Robotics</td><td>Katja Mombaur</td></tr>
+    <tr><td>SYDE 720</td><td>Topics in Computation</td><td></td></tr><tr><td></td><td>None</td><td></td></tr></table></main>`,
+    { url: 'https://uwaterloo.ca/systems-design-engineering/winter-2022-courses' },
+  );
+  assert.deepEqual(
+    brief(syde).map((r) => r.slice(0, 6)),
+    [
+      ['1221', 'SYDE750', null, null, 'Topics in Systems Modelling', null],
+      ['1221', 'SYDE750', null, 29, 'Topics in Systems Modelling | Topic: Non-Linear Systems (PDF)', 'Eihab Abdel-Rahman'],
+      ['1221', 'SYDE750', null, 47, 'Topics in Systems Modelling | Topic: Humanoid Robotics', 'Katja Mombaur'],
+      ['1221', 'SYDE720', null, null, 'Topics in Computation', null],
+    ],
+  );
+  // German: the term in a sentence; two courses in one cell; a professor in brackets; "Topic title:" as a heading.
+  const ger = readPage(
+    `<main><p>Below are the seminars available during the Winter 2026 term.</p><h2>GER 613/713: Topics in Discourse Analysis</h2><h3>Topic title: Grammar and Cooperation: Games</h3>
+    <h2>Fall 2021 Graduate Seminars</h2><table><tr><td><p>GER 620 / 720</p><p>Topics in German Literature &amp; Culture: Kafka Classical Short Stories</p><p>(Malone)</p><p>GER 600 / 700</p><p>Methods of Research</p><p>(Skidmore)</p></td><td>TBA</td></tr></table></main>`,
+    { url: 'https://uwaterloo.ca/germanic-slavic-studies/graduate/graduate-seminars' },
+  );
+  assert.deepEqual(
+    brief(ger).map((r) => r.slice(0, 6)),
+    [
+      ['1261', 'GER613/GER713', null, null, 'Topics in Discourse Analysis | Topic title: Grammar and Cooperation: Games', null],
+      ['1219', 'GER620/GER720', null, null, 'Topics in German Literature & Culture: Kafka Classical Short Stories TBA', 'Malone'].slice(0, 4).concat(brief(ger)[1].slice(4, 6)),
+      ['1219', 'GER600/GER700', null, null, brief(ger)[2][4], 'Skidmore'],
+    ],
+  );
+  assert.match(brief(ger)[1][4], /^Topics in German Literature & Culture: Kafka Classical Short Stories/);
+  assert.equal(brief(ger)[1][5], 'Malone');
+  // Pure Math: a link to someone's page is who teaches it; Political Science: a table's caption is its term.
+  const pm = readPage(
+    `<main><h2>Spring 2025</h2><ul><li><a href="https://uwaterloo.ca/academic-calendar/x">PMATH 450/650</a>&nbsp;- Measure Theory - <a href="https://uwaterloo.ca/pure-mathematics/contacts/blake-madill">Blake Madill</a></li>
+    <li>PMATH 940 - Fermat’s Last Theorem - Instructor: <a href="https://uwaterloo.ca/pure-mathematics/contacts/x">Ann Lee</a></li></ul>
+    <table><caption>Spring 2022 graduate courses</caption><thead><tr><th>Course code</th><th>Course name</th></tr></thead><tbody><tr><td>PSCI 672</td><td>Special Topics in Political Science</td></tr></tbody></table></main>`,
+    { url: 'https://uwaterloo.ca/pure-mathematics/past-course-offerings' },
+  );
+  assert.deepEqual(brief(pm).map((r) => r.slice(0, 6)), [
+    ['1255', 'PMATH450/PMATH650', null, null, 'Measure Theory', 'Blake Madill'],
+    ['1255', 'PMATH940', null, null, 'Fermat’s Last Theorem', 'Ann Lee'],
+    ['1225', 'PSCI672', null, null, 'Special Topics in Political Science', null],
+  ]);
+  // Index pages: links whose text names a term.
+  assert.deepEqual(termLinks('<a href="/x/fall-2026">Fall 2026</a> <a href="https://elsewhere.ca/w27">Winter 2027</a> <a href="/x/about">About</a> <a href="/x/w2014">Winter 2014 Courses</a>', 'https://cs.uwaterloo.ca/x/'), [
+    { url: 'https://cs.uwaterloo.ca/x/fall-2026', term: '1269' },
+    { url: 'https://cs.uwaterloo.ca/x/w2014', term: '1141' },
+  ]);
+});
+
+test('topics: kept rows, merged by term, and what the site makes of them', async () => {
+  const { mergeTerm, toKept, topicsByCourse, officialTopics, topicsSection, topicsPage } = await import('./lib/topics.mjs');
+  const row = (codes, sec, num, lines, extra = {}) => ({ term: '1269', codes, sec, num, lines, desc: null, people: null, url: null, ...extra });
+  const old = mergeTerm(null, '1269', new Map([['cs-grad', [toKept(row(['CS886'], 'SEM 001', null, ['Adv Topics in AI: Old']), 'cs-grad')]], ['ece-grad', [toKept(row(['ECE750'], null, 29, ['Topics in Software Engineering']), 'ece-grad')]]]), '2026-09-01');
+  assert.deepEqual(old.rows[0], { s: 'cs-grad', c: ['CS886'], k: 'SEM 001', x: ['Adv Topics in AI: Old'] });
+  assert.equal(toKept(row(['GER615'], null, null, ['Topics in Language Education'], { desc: 'If you have questions, contact James Skidmore (js@uwaterloo.ca) or x.y@gmail.com.' }), 'ger-grad').d, 'If you have questions, contact James Skidmore or.', 'no email addresses kept');
+  // A source read again replaces its rows for the term; another's stay.
+  const next = mergeTerm(old, '1269', new Map([['cs-grad', [toKept(row(['CS886'], 'SEM 001', null, ['Adv Topics in AI: Learning Theory'], { url: 'https://x.ca/886' }), 'cs-grad'), toKept(row(['CS886'], 'SEM 002', null, ['Adv Topics in AI: Vision-Language Models']), 'cs-grad')]]]), '2026-09-08');
+  assert.deepEqual(next.rows.map((r) => `${r.s} ${r.c} ${r.k ?? ''} ${r.x}`), ['cs-grad CS886 SEM 001 Adv Topics in AI: Learning Theory', 'cs-grad CS886 SEM 002 Adv Topics in AI: Vision-Language Models', 'ece-grad ECE750  Topics in Software Engineering']);
+  assert.equal(next.read, '2026-09-08');
+  assert.equal(mergeTerm(next, '1269', new Map([['cs-grad', next.rows.filter((r) => r.s === 'cs-grad')]]), '2026-09-15').read, '2026-09-08', 'unchanged keeps its date');
+  // Numbered offerings take the Graduate Calendar's name for their number.
+  const official = officialTopics({ archive: { nodes: { a: { s: 'ECE', cat: '750', topics: '<div>28 Program Analysis<br>29 Automated Program Verification</div>' } } }, entries: { 'CO739~0000aaaa': { x: ['1 Probabilistic Methods', '2 Random Structures'], d: [] } } });
+  assert.deepEqual(official.get('ECE750'), [{ n: 28, t: 'Program Analysis' }, { n: 29, t: 'Automated Program Verification' }]);
+  assert.equal(official.get('CO739').length, 2);
+  const titles = { CS886: 'Advanced Topics in Artificial Intelligence', ECE750: 'Topics in Software Engineering' };
+  const topics = topicsByCourse([next], { titleOf: (c) => titles[c] ?? null, official });
+  assert.deepEqual(topics.get('CS886').get('1269'), [
+    { sec: 'SEM 001', num: null, t: 'Learning Theory', u: 'https://x.ca/886', p: null, d: null, src: 'cs-grad' },
+    { sec: 'SEM 002', num: null, t: 'Vision-Language Models', u: null, p: null, d: null, src: 'cs-grad' },
+  ]);
+  assert.equal(topics.get('ECE750').get('1269')[0].t, 'Automated Program Verification');
+  // A course page's Topics.
+  const html = topicsSection('CS886', topics.get('CS886'), { curTerm: '1269', official: [] });
+  assert.match(html, /<th scope="rowgroup" rowspan="2">Fall 2026<\/th><td>SEM 001<\/td><td class="tp"><a href="https:\/\/x\.ca\/886">Learning Theory<\/a><\/td><\/tr>/);
+  assert.doesNotMatch(html, /Taught by/, 'no empty column');
+  assert.match(html, /From <a href="https:\/\/cs\.uwaterloo\.ca\/[^"]+">Cheriton School of Computer Science: graduate course offerings<\/a>/);
+  const list = topicsSection('ECE750', new Map(), { curTerm: '1269', official: official.get('ECE750') });
+  assert.match(list, /<ol class="tp-list"><li value="28">Program Analysis<\/li><li value="29">Automated Program Verification<\/li><\/ol>/);
+  assert.equal(topicsSection('CS135', new Map(), { curTerm: '1269' }), '');
+  // /topics/.
+  const page = topicsPage({ topics, curTerm: '1269', titleOf: (c) => titles[c], facultyOf: (c) => (c.startsWith('CS') ? 'mat' : 'eng'), sources: { 'cs-grad': { read: '2026-12-01' } }, official, builtAt: new Date(), version: 'v' });
+  assert.match(page, /<li><span class="tpc"><a class="cc" href="\/cs886\/#topics-h">CS 886<\/a> <span class="t">SEM 001<\/span><\/span><span class="tpt"><a href="https:\/\/x\.ca\/886">Learning Theory<\/a><small>Advanced Topics in Artificial Intelligence<\/small><\/span><\/li>/);
+  assert.match(page, /<h3>Engineering<\/h3>[\s\S]*ECE 750[\s\S]*Topic 29/);
+  assert.match(page, /read 2026-12-01/);
+  const bySubject = topicsPage({ topics, curTerm: '1269', titleOf: (c) => titles[c], facultyOf: () => null, subjectName: (s) => ({ CS: 'Computer Science' })[s], builtAt: new Date(), version: 'v' });
+  assert.match(bySubject, /<h3>CS · Computer Science<\/h3>/, 'by subject when faculties aren’t known');
+  assert.doesNotMatch(bySubject, /<h3>Other<\/h3>/);
+});
+
+test('topics: a section table names each section’s topic', async () => {
+  const { coursePage } = await import('./lib/render.mjs');
+  const course = { code: 'CS886', subject: 'CS', number: '886', subjectName: 'Computer Science', title: 'Advanced Topics in Artificial Intelligence', units: 0.5, crossListed: [], prereq: null, antireq: null, coreq: null, description: '', notesHtml: '' };
+  const sec = (s, cls) => ({ comp: 'SEM', sec: s, cls, cap: 30, enrl: 10, meets: [] });
+  const page = (list, topics) =>
+    coursePage({ course, cat: { level: 'grad', label: 'Fall 2026', status: 'current', pageUrl: 'https://x/' }, known: { has: () => false }, leadsTo: [], history: { ug: [], grad: [], old: [] }, strip: null, hint: null, sectionsByTerm: [{ term: '1269', list, topics }], curTerm: '1269', subjectHref: '/1269/cs/', builtAt: new Date(), version: 'v', topics: '<section id="tp"></section>' });
+  const two = page([sec('001', 4001), sec('002', 4002)], [{ sec: 'SEM 002', t: 'Vision-Language Models', u: 'https://v.ca/' }, { sec: 'SEM 001', t: 'Learning Theory' }]);
+  assert.match(two, /<th scope="col">Section<\/th><th scope="col">Topic<\/th><th scope="col">Class<\/th>/);
+  assert.match(two, /<tr><td>SEM 001<\/td><td class="tp">Learning Theory<\/td><td>4001<\/td>/);
+  assert.match(two, /<tr><td>SEM 002<\/td><td class="tp"><a href="https:\/\/v\.ca\/">Vision-Language Models<\/a><\/td>/);
+  assert.match(two, /<section id="tp"><\/section>\s*<section aria-labelledby="sec-1269">/, 'Topics, then the sections');
+  assert.match(page([sec('001', 4001)], [{ sec: null, t: 'Graph Neural Networks' }]), /<td class="tp">Graph Neural Networks<\/td>/, 'one section, one topic');
+  const loose = page([sec('001', 4001), sec('002', 4002)], [{ sec: null, t: 'A' }, { sec: null, t: 'B' }]);
+  assert.doesNotMatch(loose, /<th scope="col">Topic/);
+  assert.match(loose, /Topics this term: A; B \(<a href="#topics-h">which section<\/a> isn’t posted\)\./);
+  assert.doesNotMatch(page([sec('001', 4001)], []), /<th scope="col">Topic|class="tp"|Topics this term/);
+});
+
+test('topics: the weekly reader follows robots.txt, keeps every term, and reads past terms once', async () => {
+  const { mkdtemp, readFile: rf, rm: rmr } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { fetcher, main } = await import('./topics.mjs');
+  // robots.txt: a disallowed path isn't fetched; a host without one is fine.
+  const asked = [];
+  const fake = async (url) => {
+    asked.push(url);
+    if (url === 'https://a.ca/robots.txt') return { ok: true, status: 200, url, text: async () => 'User-agent: *\nDisallow: /private/\n' };
+    if (url === 'https://b.ca/robots.txt') return { ok: false, status: 404, url, text: async () => '' };
+    return { ok: true, status: 200, url, text: async () => '<main>ok</main>' };
+  };
+  const get = fetcher({ fetchImpl: fake, pause: 0, log: { warn() {} } });
+  assert.equal((await get('https://a.ca/private/x')).status, 'robots');
+  assert.equal((await get('https://a.ca/public/x')).status, 200);
+  assert.equal((await get('https://b.ca/x')).status, 200);
+  assert.ok(!asked.includes('https://a.ca/private/x'));
+  // Two runs over a CS-like index: the second sees a term dropped from the page and keeps it.
+  const dir = await mkdtemp(`${tmpdir()}/topics-`);
+  try {
+    const index = 'https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings';
+    const page = (term, title) => `<main><h1>${term} course offerings</h1><table><tr><td>CS 886 SEM 001</td><td>Adv Topics in AI: ${title}</td></tr></table></main>`;
+    const site = (terms) => {
+      const pages = { [index]: `<main>${terms.map(([t]) => `<a href="${index}/${t.toLowerCase().replace(' ', '-')}">${t}</a>`).join(' ')}</main>` };
+      for (const [t, title] of terms) pages[`${index}/${t.toLowerCase().replace(' ', '-')}`] = page(t, title);
+      return async (url) => (pages[url] ? { status: 200, url, html: pages[url] } : { status: 404, url, html: '' });
+    };
+    const quiet = { log() {}, warn() {} };
+    await main(['--only', 'cs-grad'], { now: new Date('2026-12-04'), dir, get: site([['Fall 2026', 'Learning Theory'], ['Winter 2027', 'Graph Neural Networks']]), log: quiet });
+    const f = JSON.parse(await rf(`${dir}/1269.json`, 'utf8'));
+    assert.deepEqual(f.rows, [{ s: 'cs-grad', c: ['CS886'], k: 'SEM 001', x: ['Adv Topics in AI: Learning Theory'] }]);
+    await main(['--only', 'cs-grad'], { now: new Date('2027-02-04'), dir, get: site([['Winter 2027', 'Graph Neural Networks (changed)']]), log: quiet });
+    assert.deepEqual(JSON.parse(await rf(`${dir}/1269.json`, 'utf8')).rows, f.rows, 'Fall 2026 stays after the page drops it');
+    assert.match(JSON.parse(await rf(`${dir}/1271.json`, 'utf8')).rows[0].x[0], /\(changed\)/);
+    const meta = JSON.parse(await rf(`${dir}/sources.json`, 'utf8'));
+    assert.equal(meta['cs-grad'].read, '2027-02-04');
+  } finally {
+    await rmr(dir, { recursive: true, force: true });
+  }
+});
+
+test('topics: data files are well-formed', async () => {
+  const { readdir: rd, readFile: rf } = await import('node:fs/promises');
+  const { sourceById } = await import('./lib/topics.mjs');
+  for (const f of (await rd('data/topics')).filter((f) => /^\d{4}\.json$/.test(f))) {
+    const d = JSON.parse(await rf(`data/topics/${f}`, 'utf8'));
+    assert.equal(d.term, f.slice(0, 4));
+    assert.match(d.read, /^\d{4}-\d{2}-\d{2}$/);
+    for (const r of d.rows) {
+      assert.ok(sourceById.has(r.s), `${f}: source ${r.s}`);
+      assert.ok(r.c.length && r.c.every((c) => /^[A-Z]{2,8}\d{1,3}[A-Z]{0,2}$/.test(c)), `${f}: ${r.c}`);
+      assert.ok(Array.isArray(r.x), f);
+      if (r.u) assert.match(r.u, /^https?:\/\//);
+    }
+  }
+  const meta = JSON.parse(await rf('data/topics/sources.json', 'utf8'));
+  for (const id of Object.keys(meta)) assert.ok(sourceById.has(id), id);
+  const g = JSON.parse(await rf('data/grad-topics.json', 'utf8'));
+  assert.ok(Object.keys(g.nodes).length > 300);
+  for (const n of Object.values(g.nodes)) assert.match(`${n.s}${n.cat}`, /^[A-Z]{2,8}\d{3}[A-Z]?$/);
+  // Nothing the security rules keep out: no off-limits hosts read, no personal address anywhere.
+  for (const s of sourceById.values()) for (const u of [s.home, ...(typeof s.pages === 'function' ? s.pages(new Date()) : (s.pages ?? [])), ...(s.index ?? [])]) assert.doesNotMatch(u, /classes\.uwaterloo|outline\.uwaterloo|ucalendar\.uwaterloo/);
+});
+
+test('topics: the Graduate Calendar archive’s subject and course pages', async () => {
+  const { nodeTopics, subjectCourses } = await import('./grad-topics.mjs');
+  const subject = `<div class="views-row"><div class="field-content"><a name="739"></a><h2><a name="739">Combinatorics &amp; Optimization (CO) 739 </a><a href="../../node/5630.html">Topics in Combinatorics</a> (0.50) LEC</h2>
+<div class="course_id">Course ID: 000273</div></div></div><div class="views-row"><div class="field-content"><h2><a name="743">Combinatorics &amp; Optimization (CO) 743 </a><a href="../../node/5631.html">Matroid Theory</a> (0.50) LEC</h2></div></div>`;
+  assert.deepEqual(subjectCourses(subject, 'CO'), [
+    { num: '739', path: '/graduate-studies/archive-winter-2024/node/5630.html', title: 'Topics in Combinatorics' },
+    { num: '743', path: '/graduate-studies/archive-winter-2024/node/5631.html', title: 'Matroid Theory' },
+  ]);
+  const node = `<div class="field field-name-field-course-catalog-number field-type-text field-label-above"><div class="field-label">Catalog number:&nbsp;</div><div class="field-items"><div class="field-item even">739</div></div></div>
+<div class="field field-name-field-course-topic-titles field-type-text-long field-label-above">
+      <div class="field-label">Topic titles:&nbsp;</div>
+    <div class="field-items">
+            <div class="field-item even">1 Probabalistic Methods in Discrete Math<br>\r\n2 Random Structures<br>\r\n13 Graph Spectra &amp\r\nQuantum Walk</div>
+      </div>
+</div>`;
+  const t = nodeTopics(node);
+  assert.equal(t.cat, '739');
+  const { topicList } = await import('./lib/topics.mjs');
+  assert.deepEqual(topicList(t.topics).map((x) => x.n), [1, 2, 13]);
+  assert.equal(nodeTopics(node.replace(/1 Probabalistic[\s\S]*Quantum Walk/, 'N/A')), null);
 });

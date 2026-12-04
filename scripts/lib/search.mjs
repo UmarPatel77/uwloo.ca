@@ -347,7 +347,7 @@ export function searchIndex(docs) {
  * ([cat]: older undergraduate years and Graduate Calendar terms), retired (code → {od, ga}), reddit (code →
  * mentions), and links (code → [{title, url}]).
  */
-export function searchDocs({ primary, older = [], retired = new Map(), reddit = new Map(), links = new Map() }) {
+export function searchDocs({ primary, older = [], retired = new Map(), reddit = new Map(), links = new Map(), topics = new Map() }) {
   const docs = [];
   const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
   // A thread about many courses at once (a megathread, a bot's announcement) says nothing about any one of them.
@@ -381,6 +381,8 @@ export function searchDocs({ primary, older = [], retired = new Map(), reddit = 
   for (const [code, { cat, course }] of primary) {
     const desc = [clean(course.description)].filter((d) => d && !/^About [A-Z]+\d+[A-Z]?\.?$/.test(d));
     desc.push(...olderDesc(code, desc));
+    // A topics course is about its topics ("Learning Theory for Modern AI" finds CS 886).
+    if (topics.get(code)?.length) desc.push(clean(`Topics: ${topics.get(code).join('; ')}`));
     docs.push({ code, title: clean(course.title), subject: course.subject, subjectName: clean(course.subjectName), flags: cat.level === 'grad' ? 2 : 1, desc, links: linkList(code), reddit: redditText(code) });
   }
   // Courses no longer offered, with a description from Open Data or an older Graduate Calendar.
@@ -389,6 +391,7 @@ export function searchDocs({ primary, older = [], retired = new Map(), reddit = 
     const title = clean(r.od?.title ?? r.ga?.latest?.title ?? '');
     const desc = [clean(r.od?.description ?? r.ga?.latest?.description)].filter(Boolean);
     desc.push(...olderDesc(code, desc));
+    if (topics.get(code)?.length) desc.push(clean(`Topics: ${topics.get(code).join('; ')}`));
     if (!title || !desc.length) continue;
     const subject = /^[A-Z]+/.exec(code)?.[0] ?? '';
     docs.push({ code, title, subject, subjectName: '', flags: 4, desc, links: linkList(code), reddit: redditText(code) });
