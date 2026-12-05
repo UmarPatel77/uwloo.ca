@@ -19,7 +19,7 @@
 
 import { FACULTY_NAMES } from './opendata.mjs';
 import { shell } from './render.mjs';
-import { decodeEntities, esc, fmtCode, norm, parseHtml, slug, textOf } from './requisites.mjs';
+import { decodeEntities, esc, find, fmtCode, norm, parseHtml, slug, textOf } from './requisites.mjs';
 import { shiftTerm, termName } from './terms.mjs';
 
 // ---------------- terms ----------------
@@ -58,7 +58,7 @@ const COMPS = 'LEC|SEM|LAB|RDG|STU|TUT|PRJ|DIS|FLD|CLN|ESS|PRA|WRK|OLN|TST';
  * 684_002" → sec '001', '004', '002' (no component: it's the course's main one); "PMATH 433/733 - …" → two codes.
  * bare: a subject for a line that starts with the number alone ("700 - Rhetorical Studies" on English's page).
  */
-export function leadingCodes(line, bare = null, { strict = false } = {}) {
+export function leadingCodes(line, bare = null, { strict = false, loose = false } = {}) {
   let s = norm(line).replace(/^[*•·\-–—\s]+/, '');
   let m = CODE_AT.exec(s);
   let subject;
@@ -71,7 +71,7 @@ export function leadingCodes(line, bare = null, { strict = false } = {}) {
     // In running text a code starts a sentence ("CS497 is a project-based course…"): an offering's line goes on
     // with a separator, a section, a second code or nothing.
     if (strict && s.trim() && !/^\s*(?:[:\-–—(/,&|]|\b(?:and|Topic|Sec|LEC|SEM|LAB|RDG|STU|TUT|PRJ)\b|T\d|_\d|\d{3}\b)/.test(s)) return null;
-  } else if (bare && (m = new RegExp(`^(\\d{3}[A-Z]?)(?=\\s*[-–—:]\\s*\\S)`).exec(s))) {
+  } else if (bare && (m = (loose && !strict ? /^(\d{3}[A-Z]?)(?![a-z0-9])/ : new RegExp(`^(\\d{3}[A-Z]?)(?=\\s*[-–—:]\\s*\\S)`)).exec(s))) {
     subject = bare;
     number = m[1];
     s = s.slice(m[0].length);
@@ -100,7 +100,13 @@ export function leadingCodes(line, bare = null, { strict = false } = {}) {
   else if ((t = /^\s*[-_]\s?(\d{2,3})(?!\d)(?=\s|:|$|[-–—])/.exec(s))) sec = t[1].padStart(3, '0');
   else if ((t = /^\s*[—–-]\s*(\d{3})\s*(?=[:—–-])/.exec(s))) sec = t[1];
   else if ((t = /^\s+(\d{3})\s*(?=:)/.exec(s))) sec = t[1];
+  // "PSYCH 470 001", "PSYCH 101 004 J", "PSYCH 390 002 (PDF)": a section number on its own (they start with 0).
+  else if ((t = /^\s+(0\d\d)(?=\s*(?:$|\(|\/|,|&|and\b|[A-Z]{1,4}(?:\s|$)))/.exec(s))) sec = t[1];
   if (t) s = s.slice(t[0].length);
+  for (let x; sec && (x = MORE_CODE.exec(s)) && x[1] !== '-' && fullNumber(x[2] ?? subject, x[3]); ) {
+    codes.push((x[2] ?? subject) + x[3]);
+    s = s.slice(x[0].length).replace(/^\s*[-_]?\s*0\d\d\b/, '');
+  }
   if (num == null && (t = /^\s*(?:\(?\s*Topic\s*#?\s*|T\s?)(\d{1,3})\)?\b/i.exec(s))) {
     num = Number(t[1]);
     s = s.slice(t[0].length);
@@ -112,7 +118,7 @@ export function leadingCodes(line, bare = null, { strict = false } = {}) {
 const HREF_SKIP = /academic-calendar|classes\.uwaterloo|outline\.uwaterloo|quest\.|mailto:|^#|\/node\/\d+$|\/search\b/i;
 
 /** The page's main content as blocks in order: headings, and lines (with the link, if any, each one carries). */
-const PERSON_HREF = /\/(?:contacts?|profiles?|people|directory|person)\/[^/?#]+\/?$/i;
+const PERSON_HREF = /\/(?:contacts?|profiles?|people-profiles|people|directory|person)\/[^/?#]+\/?$/i;
 
 function blocks(root, base) {
   const out = [];
@@ -164,7 +170,9 @@ function blocks(root, base) {
     if (n.tag === 'table') {
       // A caption naming a term ("Spring 2022 graduate courses") heads the table's rows like a heading would.
       const cap = n.children.find((c) => c.tag === 'caption');
-      if (cap && norm(textOf(cap))) into.push({ kind: 'h', level: 6, text: norm(textOf(cap)) });
+      // Knowledge Integration's caption holds a whole table of its own, and the next term's name: read it as content.
+      if (cap && find(cap, (x) => x.tag === 'table')) walk(cap, into);
+      else if (cap && norm(textOf(cap))) into.push({ kind: 'h', level: 6, text: norm(textOf(cap)) });
       into.push(...tableRows(n, base));
       return;
     }
@@ -206,8 +214,12 @@ function tableRows(table, base) {
 }
 
 // Columns that aren't the course's title: who, where, when, what for.
-const NOT_TITLE = /instructor|professor|prof\b|area|background|location|campus|time|day|room|credit|weight|category|note|offered|outline|prereq|eligib|term\b|delivery|format|section|enrol/i;
+const NOT_TITLE = /instructor|professor|prof\b|area|background|location|campus|time|day|room|credit|weight|category|note|offered|outline|prereq|eligib|term\b|delivery|format|section|enrol|held|cross-?list|mode\b/i;
 const PEOPLE = /instructor|professor|prof\b|taught/i;
+// "Quinn Lewis", "David Benjamin Billedeau", "Deman, Malone": names, not a topic's words.
+const TOPIC_WORDS = /\b(?:theory|systems?|methods?|design|analysis|studies|research|topics?|history|science|engineering|psychology|art|arts|law|policy|ethics|data|learning|models?|introduction|advanced|applied|culture|society|health|music|literature|writing|project|seminar|workshop|studio|special|readings?|lab|field|practice|planning|management|development|environment|energy|computing|biology|chemistry|physics|mathematics|economics|philosophy|geography|language|media|film)\b/i;
+const personName = (s) => /^(?:(?:Dr\.?|Prof\.?)\s+)?[A-Z][a-zà-ÿ'’-]+(?:\s+[A-Z]\.?)?(?:\s+[A-Z][a-zà-ÿA-Z'’-]+){1,2}(?:\s*(?:,|&|and)\s*(?:[A-Z][a-zà-ÿ'’-]+\s+)?[A-Z][a-zà-ÿA-Z'’-]+)*$/.test(s) && !TOPIC_WORDS.test(s);
+const CAMPUS = /^(?:on[- ]campus|online|in[- ]person|in[- ]class|hybrid|blended|remote|st\.? ?jerome[’']?s(?: university)?|renison(?: university college)?|(?:conrad )?grebel(?: university college)?|united(?: college)?|stj|ren|cgc|utd|uw(?: u)?|onln[a-z]?|blnd[a-z]?|sju|see quest(?: for info)?|tba|tbd|arrange)$/i;
 const TIME_LINE = /^(?:\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?\s*[-–]\s*\d{1,2}:\d{2}|TBA|TBD|arrange|online|in[- ]person|UW U|STJ|REN|CGC|\(?PDF\)?)\b/i;
 
 /**
@@ -217,7 +229,7 @@ const TIME_LINE = /^(?:\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?\s*[-–]\s*\d{1,2}:\d{2}
  * opts.bare: a subject for lines that start with a number alone. opts.under: lines with no code under a heading
  * that names one course ("CHEM 400 course titles") are offerings of it.
  */
-export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bare = null, under = false } = {}) {
+export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bare = null, loose = false, under = false, first = null } = {}) {
   const src = String(html ?? '');
   const main = /<main\b[\s\S]*<\/main>/i.exec(src)?.[0] ?? src;
   const root = parseHtml(main);
@@ -228,6 +240,7 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
   let headCode = null;
   let last = null; // the offering the lines after it describe
   let parent = null; // the last table row with a code: rows of topics under it are its offerings
+  let byHeading = false; // the last offering was a heading's ("Winter 2026: Nanoscale…"), not a line's
   const push = (o) => {
     let lines = o.lines.filter(Boolean);
     // A term named in the offering itself ("Special Topics: Research for Social Action Spring 2021 (PDF)") is its
@@ -236,7 +249,7 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
     const own = lines.map((l) => termIn(l)).find(Boolean);
     if (own && own !== cur && lines.some((l) => /\b(Winter|Spring|Summer|Fall)\s+\d{4}\b/.test(l))) {
       term = own;
-      lines = lines.map((l) => norm(l.replace(/\s*\b(Winter|Spring|Summer|Fall)\s+\d{4}\b/g, '')));
+      lines = lines.map((l) => norm(l.replace(/\s*\([^()]*\b(?:Winter|Spring|Summer|Fall)\s+\d{4}\b[^()]*\)/g, '').replace(/\s*\b(Winter|Spring|Summer|Fall)\s+\d{4}\b/g, '')));
     }
     if (!term) return;
     // Long lines in a title's cell are its description.
@@ -252,10 +265,58 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
       last = row;
     }
   };
+  // Topic first, then its sections (Arts First's ARTS 160): under "Winter 2027 Arts 160 Topics", a topic in bold
+  // (or a heading of its own), the sections that have it ("SEM 002, In-person (Class Number 4015)"), what it's about.
+  const firstCode = first && /^([A-Z]+)(\d+)$/.exec(first);
+  const firstRe = firstCode && new RegExp(`\\b${firstCode[1]}\\s*${firstCode[2]}\\b`, 'i');
+  let tf = null; // {level, topic, group}
   for (const b of list) {
+    if (firstRe) {
+      if (b.kind === 'h' && termIn(b.text) && firstRe.test(b.text)) {
+        cur = termIn(b.text);
+        tf = { level: b.level, topic: null, group: [], about: '' };
+        continue;
+      }
+      if (tf && b.kind === 'h' && b.level > tf.level) {
+        Object.assign(tf, { topic: b.text, group: [], about: '' });
+        continue;
+      }
+      if (tf && b.kind === 'h') tf = null;
+      else if (tf && b.kind === 'line') {
+        const sec = /^(SEM|LEC|TUT|LAB)\s*(\d{3})\b/i.exec(b.text);
+        if (tf.topic && (sec || /\bclass number\b/i.test(b.text))) {
+          push({ codes: [first], sec: sec ? `${sec[1].toUpperCase()} ${sec[2]}` : null, lines: [`Topic: ${tf.topic}`] });
+          if (tf.about) last.desc = tf.about.slice(0, 600);
+          tf.group.push(last);
+          continue;
+        }
+        // A topic is a short bold line of its own ("PC to the Trashcan of History!"); what it's about comes before
+        // its sections, or after them.
+        if (b.strong && b.text.length <= 100) {
+          Object.assign(tf, { topic: b.text, group: [], about: '' });
+          continue;
+        }
+        if (TIME_LINE.test(b.text)) continue;
+        if (tf.group.length) {
+          for (const o of tf.group) if ((o.desc?.length ?? 0) < 600) o.desc = o.desc ? `${o.desc} ${b.text}` : b.text;
+        } else if (tf.topic) tf.about = tf.about ? `${tf.about} ${b.text}` : b.text;
+        continue;
+      }
+    }
     if (b.kind === 'h') {
       const t = termIn(b.text);
       const lc = leadingCodes(b.text, bare);
+      // Under a heading naming the course: "Winter 2026: Nanoscale and Quantum Biophysics" (Physics' PHYS 490).
+      const own = under && headCode && /^(Winter|Spring|Summer|Fall)\s+\d{4}\s*[:\-–—]\s*(\S.*)$/i.exec(b.text);
+      if (own) {
+        const save = cur;
+        cur = t;
+        push({ codes: headCode, lines: [own[2]] });
+        cur = save;
+        byHeading = true; // the lines under it describe it
+        continue;
+      }
+      byHeading = false;
       if (t && !lc) {
         cur = t;
         headCode = null;
@@ -264,7 +325,7 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
         continue;
       }
       if (lc) {
-        if (under && !lc.rest.replace(/course titles?|topics?|special topics|titles?/gi, '').trim()) {
+        if (under && !lc.rest.replace(/course titles?|topics?|special topics|titles?|courses?/gi, '').trim()) {
           headCode = lc.codes;
           last = null;
           continue;
@@ -282,7 +343,7 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
       continue;
     }
     if (b.kind === 'row') {
-      const rs = readRows(b, bare);
+      const rs = readRows(b, bare, loose);
       if (rs.length) {
         for (const r of rs) push(r);
         parent = last;
@@ -326,9 +387,8 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
       push({ codes: lc.codes, sec: lc.sec, num: lc.num, lines, people: people ?? teacher, url: b.href });
       continue;
     }
-    if (under && headCode && !TIME_LINE.test(b.text) && b.text.length < 160) {
+    if (under && headCode && !byHeading && !TIME_LINE.test(b.text) && b.text.length < 160 && !/^(?:Instructors?|Professors?|Taught by|Pre-?req|Anti-?req|Co-?req|Notes?|Held[- ]with|Cross-listed|Course description)\b/i.test(b.text)) {
       push({ codes: headCode, lines: [b.text.replace(/\s*\((?:course )?requires[^)]*\)\s*$/i, '')] });
-      last = null;
       continue;
     }
     // "Topic details: …", "Topic: …" under an offering: its topic.
@@ -340,11 +400,13 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
     }
     // "- held-with ENGL 491", "- cross-listed with DAC 400": not a description.
     if (last && /^[-–—\s]*(?:held[- ]with|cross[- ]listed with)\b/i.test(b.text)) continue;
-    const who = /^Instructors?\s*:\s*(.+)$/i.exec(b.text);
+    const who = /^(?:Instructors?|Professors?|Taught by)\s*:\s*(.+)$/i.exec(b.text);
     if (last && who) {
-      last.people ??= norm(who[1]);
+      last.people ??= norm(who[1].replace(/^(?:Professor|Prof\.?|Dr\.?)\s+/i, ''));
       continue;
     }
+    // A page's own notes after its list aren't the last course's description.
+    if (last && /^(?:view (?:the|a|all)|visit|see (?:the|our|quest)|for (?:more|additional|a complete|further)|click|please|this (?:list|information)|course offerings and formats|subject to change|(?:last )?updated\b|information (?:is|may))/i.test(b.text)) continue;
     if (last && !TIME_LINE.test(b.text)) {
       const add = b.text.replace(/^(?:Calendar|Instructor(?:'|’)s?) description:\s*/i, '');
       if ((last.desc?.length ?? 0) < 600) last.desc = last.desc ? `${last.desc} ${add}` : add;
@@ -356,29 +418,43 @@ export function readPage(html, { url = 'https://uwaterloo.ca/', term = null, bar
 
 /** A table row → its offerings: one, or one for each course a cell names on lines of its own (German's
  * "GER 620 / 720 | Topics…: Kafka… | (Malone) | GER 600 / 700 | Methods of Research"); none without a code. */
-function readRows(row, bare) {
-  const at = row.cells.findIndex((c) => leadingCodes(c.lines.join(' '), bare));
+// Which cell holds the course: one that names it ("CS 886 SEM 001"); or, for a source whose tables give numbers
+// without their subject ("631" under "Course number", "100 Religions of Asia" under "RCS Course"), the first cell
+// under a course header (or with no header) that starts with one. → {at, loose}
+function codeCell(row, bare, loose) {
+  const text = (k) => row.cells[k].lines.join(' ');
+  if (loose && bare) {
+    // The course's own column first: a "Held With" column's "GRK 102" isn't the row's course.
+    const at = row.cells.findIndex((c, k) => (!row.header?.[k] || /course|number|code|catalog|#/i.test(row.header[k])) && leadingCodes(text(k), bare, { loose: true }));
+    if (at >= 0) return { at, loose: true };
+  }
+  return { at: row.cells.findIndex((c, k) => leadingCodes(text(k), bare)), loose: false };
+}
+
+function readRows(row, bare, loose = false) {
+  const { at } = codeCell(row, bare, loose);
   if (at < 0) {
-    const r = readRow(row, bare);
+    const r = readRow(row, bare, loose);
     return r ? [r] : [];
   }
   const lines = row.cells[at].lines;
   const starts = lines.map((l, i) => (i === 0 || leadingCodes(l, bare, { strict: true }) ? i : -1)).filter((i) => i >= 0);
   if (starts.length < 2) {
-    const r = readRow(row, bare);
+    const r = readRow(row, bare, loose);
     return r ? [r] : [];
   }
   return starts
-    .map((s, k) => readRow({ ...row, cells: row.cells.map((c, i) => (i === at ? { ...c, lines: lines.slice(s, starts[k + 1]) } : c)) }, bare))
+    .map((s, k) => readRow({ ...row, cells: row.cells.map((c, i) => (i === at ? { ...c, lines: lines.slice(s, starts[k + 1]) } : c)) }, bare, loose))
     .filter(Boolean);
 }
 
 /** A table row → an offering, or null when no cell starts with a course code. */
-function readRow(row, bare) {
+function readRow(row, bare, loose = false) {
   const { cells, header } = row;
   const label = (i) => header?.[i] ?? '';
-  let codeAt = cells.findIndex((c) => leadingCodes(c.lines.join(' '), bare));
-  let lc = codeAt >= 0 ? leadingCodes(cells[codeAt].lines.join(' '), bare) : null;
+  const cc = codeCell(row, bare, loose);
+  let codeAt = cc.at;
+  let lc = codeAt >= 0 ? leadingCodes(cells[codeAt].lines.join(' '), bare, { loose: cc.loose }) : null;
   // "HIST | 422 | Special Topics …": the subject and the number in cells of their own.
   if (!lc) {
     for (let i = 0; i + 1 < cells.length; i++) {
@@ -403,10 +479,12 @@ function readRow(row, bare) {
       people = norm(text.join(', '));
       return;
     }
-    if (NOT_TITLE.test(label(i)) && !/title|name|course/.test(label(i))) return;
+    if ((NOT_TITLE.test(label(i)) || /^\s*(?:19|20)\d\d\b/.test(label(i))) && !/title|name|course/.test(label(i))) return;
+    // Where or how it runs, in a column with no header ("St Jerome's", "on campus", "Online").
+    if (text.every((l) => CAMPUS.test(norm(l)))) return;
     if (!header && i > codeAt + 1 && lines.length) {
       // Without a header, a later short cell with a name ("Gurfinkel,A", "D. Xiao") is who teaches it.
-      if (/^[A-Z][A-Za-z'’-]+,\s?[A-Z]{1,3}$|^[A-Z]{1,3}\.\s?[A-Z][A-Za-z'’-]+$/.test(norm(text.join(' ')))) {
+      if (/^[A-Z][A-Za-z'’-]+,\s?[A-Z]{1,3}$|^[A-Z]{1,3}\.\s?[A-Z][A-Za-z'’-]+$/.test(norm(text.join(' '))) || (i === codeAt + 2 && personName(norm(text.join(' '))))) {
         people = norm(text.join(' '));
         return;
       }
@@ -414,6 +492,8 @@ function readRow(row, bare) {
     for (const l of text) {
       // A title cell that starts with the code again ("ECE 700 Topic 11 Principals of Biomedical Imaging").
       const again = leadingCodes(l, bare);
+      // "GEOG 430C S23 (PDF)": the outline's label.
+      if (again && /^(?:[WSF]\d{2}\b|\(?(?:PDF|DOCX?)\)?$)|outline|syllabus/i.test(again.rest)) continue;
       if (again && again.codes[0] === lc.codes[0]) {
         lc.num ??= again.num;
         lc.sec ??= again.sec;
@@ -479,7 +559,7 @@ export function titleShare(head, title) {
 export const isTopicsTitle = (title) => /\b(topics?|special|selected|seminars?|readings?|studies in|directed)\b/i.test(String(title ?? ''));
 const GENERIC = /\b(topics?|special|selected|seminars?|readings?|studies|issues)\b/i;
 // Words that aren't a topic: what the page adds about format, audience or status.
-const NOISE = /\s*(?:\((?:PDF|online|in[- ]person|new|cancelled|MHI[^)]*|PHS[^)]*|[^)]*students only[^)]*)\)|\*?\s*new\b\s*:?|\bcancel+ed\b)\s*/gi;
+const NOISE = /\s*(?:\((?:\.?PDF|\.?DOCX?|online|in[- ]person|new|cancelled|MHI[^)]*|PHS[^)]*|[^)]*students only[^)]*)\)|\*?\s*new\b\s*:?|\bcancel+ed\b)\s*/gi;
 
 /**
  * What an offering's topic is, given the course's calendar title: the part of its title the calendar doesn't
@@ -500,9 +580,11 @@ export function topicOf(lines, title) {
       norm(
         String(l)
           .replace(/\s*\((?:held with|cross-listed with|also offered as)[^)]*\)/gi, '')
+          .replace(/\s*[,;]\s*(?:held[- ]with|cross-listed with)\b.*$/i, '')
           .replace(/\s*\|\s*\d(?:\.\d+)?\s*units?\s*$/i, '')
           // "… course introduction on YouTube" (CS's older pages), "… - online delivery" (Pure Math's).
           .replace(/\s+course (?:introduction|information) on YouTube\s*$/i, '')
+          .replace(/\s+VIDEO$/, '')
           .replace(/\s*[-–—,]\s*(?:online|in[- ]person|hybrid|remote)(?: delivery)?\s*$/i, ''),
       ),
     )
@@ -526,13 +608,21 @@ export function topicOf(lines, title) {
     if (m && generic(l.slice(0, m.index))) return finish(clean(m[1]), title);
   }
   const line = keep[0];
+  // The course's own title, word for word ("Directed Studies - Elective" is PSYCH 480's).
+  const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const exact = squash(line) === squash(title);
   // Split at a separator whose head is the title (or a generic name for it); of several, the first that works,
   // so "Adv Topics in Cryptography - Trustworthy ML: A systems-security approach" keeps its own colon.
-  const seps = [...line.matchAll(/\s*(?::\s|\s[-–—]\s|\s[-–—](?=[A-Z])|—)\s*/g)];
+  const seps = exact ? [] : [...line.matchAll(/\s*(?::\s|;\s|\s[-–—]\s|\s[-–—](?=[A-Z])|(?<=[a-z])[-–—]\s+(?=[A-Z])|—)\s*/g)];
   for (const m of seps) {
     const head = line.slice(0, m.index);
     const tail = clean(line.slice(m.index + m[0].length));
-    if (tail && generic(head)) return finish(tail, title);
+    if (tail && generic(head)) {
+      // "Honours Seminar: Developmental Psychology: Being Bilingual": the title's own words again come off too.
+      const inner = /^(.+?)(?::\s|\s[-–—]\s)\s*(.+)$/.exec(tail);
+      if (inner && titleShare(inner[1], title) >= 0.8) return finish(clean(inner[2]), title);
+      return finish(tail, title);
+    }
   }
   // The title on one line and the topic on the next (C&O's tables). Only a topics course has one: another
   // course's next line is when and how it runs ("Hybrid", "2:30-3:20MWF MC 4020", who teaches it).
@@ -540,6 +630,13 @@ export function topicOf(lines, title) {
     const rest = keep.slice(1).filter((l) => !same(l) && !/^(?:calendar|instructor)/i.test(l));
     if (rest.length) return finish(clean(rest[0]), title);
   }
+  // "Topics in Discourse Analysis (Questions and Answers in Social Interaction)": the title, then the topic in brackets.
+  const par = /^(.*\S)\s*\(([^()]{4,})\)$/.exec(line);
+  // Not a note ("by audition only") or English's stream tags ("RCD/XDM/LIT").
+  if (par && generic(par[1]) && !/^[A-Z/ ,&]+$/.test(par[2]) && !/\b(?:only|audition|required|requires|permission|consent|held with|cross-listed|online|in[- ]person|section|students|new|cancell?ed)\b/i.test(par[2])) return finish(clean(par[2]), title);
+  // "Special Topics in Italian Renaissance Art" for a course called "Special Topics in Visual Culture".
+  const sub = topics && !exact && /^(?:(?:advanced|adv\.?|special|selected|current)\s+)*(?:topics?|studies|seminar|issues)\s+(?:in|on)\s+(.+)$/i.exec(line);
+  if (sub && sub[1].split(/\s+/).length >= 2 && titleShare(sub[1], title) < 0.5) return finish(clean(sub[1]), title);
   if (same(line)) return null;
   // The whole line is the topic: only for a topics course, and not when it's a name for the course itself.
   if (topics && !generic(line)) return finish(clean(line), title);
@@ -556,9 +653,18 @@ const finish = (t, title) => {
   if (s.length > 160 || /^(?:pre-?req|anti-?req|co-?req|notes?\s*:|professors?\s*:|instructors?\s*:|(?:dates?|times?|locations?|rooms?)\s*[:/]|if you|contact|e-?mail|please|this (?:course|seminar)|the (?:course|seminar) (?:will|is|explores|examines)|students (?:will|must|should|who|are|may)|in this (?:course|seminar)|see (?:the|below|above)|for more)/i.test(s)) return null;
   // How or when it runs, or a note for a program ("Hybrid", "online delivery", "Elective for (2)*").
   if (/^(?:hybrid|online|in[- ]person|remote|blended|a?synchronous)(?:\s+(?:delivery|format|only|course|class))?$|^(?:elective|compulsory|required) for\b|^\d{1,2}:\d{2}/i.test(s)) return null;
+  // Where, when or how it runs ("St. Jerome's", "on campus", "Winter", "F, W, S"), or a file's label ("W25 Outline").
+  if (CAMPUS.test(s) || /^(?:(?:winter|spring|summer|fall|[fws])\b[\s,/&]*)+$/i.test(s) || /^(?:[WSF]\d{2}\s+)?(?:course\s+)?(?:outline|syllabus)$/i.test(s)) return null;
+  // Just words for any topic ("Special Subjects", "Selected Topics").
+  if (/^(?:(?:advanced|adv\.?|special|selected|current|directed|dir\.?)\s+)*(?:topics?|subjects?|studies|readings?|seminars?|issues)$/i.test(s)) return null;
   // A section's label isn't a topic ("Workshop 1", "Part 2").
   if (/^(?:workshop|part|section|group|module|stream|cohort)\s*[\w]{1,3}$/i.test(s)) return null;
   if (titleShare(s, title) >= 0.9 && titleShare(title, s) >= 0.9) return null;
+  // Nothing the title doesn't already say, word for word ("Personality & Clinical Psychology" for its Honours Seminar).
+  const words = (x) => x.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^(?:and|of|in|on|the|a|an|for|to)$/.test(w));
+  const own = new Set(words(title));
+  if (words(s).length && words(s).every((w) => own.has(w))) return null;
+  if (!/[A-Za-z]{2}/.test(s)) return null;
   return s;
 };
 
@@ -624,25 +730,40 @@ export function officialTopics({ archive = null, entries = {} } = {}) {
  * (a link whose text names a term), which are read too. Each is credited by name on the pages that use it.
  */
 export const SOURCES = [
-  { id: 'cs-grad', name: 'Cheriton School of Computer Science: graduate course offerings', home: 'https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings', index: ['https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings'] },
-  { id: 'cs-new', name: 'Cheriton School of Computer Science: new course offerings', home: 'https://cs.uwaterloo.ca/current-undergraduate-students/majors/cs-course-enrollment/new-course-offerings', pages: ['https://cs.uwaterloo.ca/current-undergraduate-students/majors/cs-course-enrollment/new-course-offerings'] },
+  // Its older term pages (2017–2021, moved to uwaterloo.ca/computer-science) give course numbers without "CS".
+  { id: 'cs-grad', name: 'Cheriton School of Computer Science: graduate course offerings', home: 'https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings', index: ['https://cs.uwaterloo.ca/current-graduate-students/courses/current-course-offerings'], bare: 'CS', loose: true },
+  { id: 'cs-new', name: 'Cheriton School of Computer Science: new course offerings', home: 'https://uwaterloo.ca/computer-science/current-undergraduate-students/majors/cs-course-enrollment/new-course-offerings', pages: ['https://cs.uwaterloo.ca/current-undergraduate-students/majors/cs-course-enrollment/new-course-offerings', 'https://uwaterloo.ca/computer-science/current-undergraduate-students/majors/cs-course-enrollment/new-course-offerings'] },
   { id: 'co-grad', name: 'Combinatorics and Optimization: term-by-term graduate offerings', home: 'https://uwaterloo.ca/combinatorics-and-optimization/graduate-studies-combinatorics-and-optimization/term-term-course-offerings', pages: ['https://uwaterloo.ca/combinatorics-and-optimization/graduate-studies-combinatorics-and-optimization/term-term-course-offerings'] },
   { id: 'pmath-grad', name: 'Pure Mathematics: graduate course offerings', home: 'https://uwaterloo.ca/pure-mathematics/graduate-studies/current-students/course-offeringsdescriptions', pages: ['https://uwaterloo.ca/pure-mathematics/graduate-studies/current-students/course-offeringsdescriptions', 'https://uwaterloo.ca/pure-mathematics/course-offeringsdescriptions-full-information', 'https://uwaterloo.ca/pure-mathematics/past-course-offerings'] },
   { id: 'ece-grad', name: 'Electrical and Computer Engineering: graduate courses offered', home: 'https://uwaterloo.ca/electrical-computer-engineering/graduate-studies/current-students/courses', index: ['https://uwaterloo.ca/electrical-computer-engineering/graduate-studies/current-students/courses', 'https://uwaterloo.ca/electrical-computer-engineering/ece-graduate-course-archive'] },
   { id: 'me-grad', name: 'Mechanical and Mechatronics Engineering: graduate courses by term', home: 'https://uwaterloo.ca/mechanical-mechatronics-engineering/graduate-studies/current-students/courses-term', pages: ['https://uwaterloo.ca/mechanical-mechatronics-engineering/graduate-studies/current-students/courses-term'] },
   { id: 'cive-grad', name: 'Civil and Environmental Engineering: graduate courses by term', home: 'https://uwaterloo.ca/civil-environmental-engineering/graduate-studies/current-students/courses-term', pages: ['https://uwaterloo.ca/civil-environmental-engineering/graduate-studies/current-students/courses-term'] },
   { id: 'syde-grad', name: 'Systems Design Engineering: graduate courses by term', home: 'https://uwaterloo.ca/systems-design-engineering/graduate-studies/current-students/courses', pages: ['https://uwaterloo.ca/systems-design-engineering/winter-2019-courses', 'https://uwaterloo.ca/systems-design-engineering/graduate-students/current/winter-2021-courses', 'https://uwaterloo.ca/systems-design-engineering/winter-2022-courses'] },
+  { id: 'phys-ug', name: 'Physics and Astronomy: undergraduate course offerings', home: 'https://uwaterloo.ca/physics-astronomy/undergraduate-students/undergraduate-phys-course-offerings', pages: ['https://uwaterloo.ca/physics-astronomy/undergraduate-students/undergraduate-phys-course-offerings'], under: true },
+  { id: 'amath-ug', name: 'Applied Mathematics: undergraduate course list', home: 'https://uwaterloo.ca/applied-mathematics/current-undergraduates/undergraduate-course-list', pages: ['https://uwaterloo.ca/applied-mathematics/current-undergraduates/undergraduate-course-list'], under: true },
   { id: 'chem-ug', name: 'Chemistry: CHEM 400 and CHEM 430 special topics', home: 'https://uwaterloo.ca/chemistry/undergraduate-studies/program-electives', pages: ['https://uwaterloo.ca/chemistry/undergraduate-studies/program-electives'], under: true },
   { id: 'engl-ug', name: 'English Language and Literature: this year’s courses', home: 'https://uwaterloo.ca/english/undergrad-this-years-courses', pages: ['https://uwaterloo.ca/english/undergrad-this-years-courses'] },
   { id: 'engl-grad', name: 'English Language and Literature: graduate courses', home: 'https://uwaterloo.ca/english/graduate-studies/current-graduate-courses', pages: ['https://uwaterloo.ca/english/graduate-studies/current-graduate-courses'], bare: 'ENGL' },
   { id: 'hist-ug', name: 'History: undergraduate courses', home: 'https://uwaterloo.ca/history/undergraduate/courses', pages: ['https://uwaterloo.ca/history/undergraduate/courses'] },
   { id: 'hist-grad', name: 'Tri-University History graduate program: course descriptions', home: 'https://uwaterloo.ca/tri-university-history-graduate-program/', pages: (now) => academicYears(now).map((y) => `https://uwaterloo.ca/tri-university-history-graduate-program/course-descriptions-${y}-${y + 1}`) },
+  { id: 'phil-ug', name: 'Philosophy: undergraduate courses', home: 'https://uwaterloo.ca/philosophy/undergraduate-studies/undergraduate-courses', pages: ['https://uwaterloo.ca/philosophy/undergraduate-studies/undergraduate-courses'] },
+  { id: 'fine-ug', name: 'Fine Arts: undergraduate courses', home: 'https://uwaterloo.ca/fine-arts/undergraduate/courses', pages: ['https://uwaterloo.ca/fine-arts/undergraduate/courses'] },
+  { id: 'psych-ug', name: 'Psychology: course outlines by term', home: 'https://uwaterloo.ca/psychology/current-psychology-undergraduate-students/psychology-courses/syllabus-archive', index: ['https://uwaterloo.ca/psychology/current-psychology-undergraduate-students/psychology-courses/syllabus-archive'] },
+  { id: 'sju', name: 'St. Jerome’s University: this year’s courses, by department', home: 'https://uwaterloo.ca/st-jeromes/', pages: ['english', 'health-humanities', 'history', 'human-sciences', 'italian-french-studies', 'medieval-studies', 'philosophy', 'psychology', 'religious-studies', 'srf', 'sociology-legal-studies'].map((d) => `https://uwaterloo.ca/st-jeromes/${d}`) },
+  { id: 'ts-grad', name: 'Conrad Grebel: Theological Studies course offerings', home: 'https://uwaterloo.ca/theological-studies/ts-course-offerings', pages: ['https://uwaterloo.ca/theological-studies/ts-course-offerings'] },
+  { id: 'econ-ug', name: 'Economics: current course offerings', home: 'https://uwaterloo.ca/economics/undergraduate/programs/current-course-offerings', pages: ['https://uwaterloo.ca/economics/undergraduate/programs/current-course-offerings'] },
+  { id: 'arts160', name: 'Arts First: ARTS 160 topics', home: 'https://uwaterloo.ca/arts/undergraduate/programs/ba-degree-requirements-overview/undergraduate-communication-requirement-arts-first', pages: ['https://uwaterloo.ca/arts/undergraduate/programs/ba-degree-requirements-overview/undergraduate-communication-requirement-arts-first'], first: 'ARTS160' },
+  // Its Fall and Spring pages answer "Access denied" to everyone (December 2026); they're read if they come back.
+  { id: 'rcs-ug', name: 'Religion, Culture, and Spirituality: courses by term', home: 'https://uwaterloo.ca/religion-culture-spirituality/undergraduate-studies/courses', pages: ['winter', 'spring', 'fall'].map((t) => `https://uwaterloo.ca/religious-studies/undergraduate-studies/courses/${t}-courses`), bare: 'RCS', loose: true },
   { id: 'ger-grad', name: 'Germanic and Slavic Studies: graduate seminars', home: 'https://uwaterloo.ca/germanic-slavic-studies/graduate/graduate-seminars', pages: ['https://uwaterloo.ca/germanic-slavic-studies/graduate/graduate-seminars'] },
   { id: 'phil-grad', name: 'Philosophy: graduate courses', home: 'https://uwaterloo.ca/philosophy/graduate/graduate-courses', pages: ['https://uwaterloo.ca/philosophy/graduate/graduate-courses'] },
   { id: 'psci-grad', name: 'Political Science: graduate course offerings', home: 'https://uwaterloo.ca/political-science/graduate/graduate-courses', pages: ['https://uwaterloo.ca/political-science/graduate/graduate-courses', 'https://uwaterloo.ca/political-science/graduate/graduate-courses/past-graduate-course-offerings'] },
   { id: 'arch', name: 'Architecture: course outlines by term', home: 'https://uwaterloo.ca/architecture/bachelor-architectural-studies-bas/current-undergraduate-students/courses/undergraduate-course-outlines-archive', pages: ['https://uwaterloo.ca/architecture/bachelor-architectural-studies-bas/current-undergraduate-students/courses/undergraduate-course-outlines-archive'] },
   { id: 'grebel', name: 'Conrad Grebel University College: course offerings', home: 'https://uwaterloo.ca/grebel/academics/course-offerings', pages: ['https://uwaterloo.ca/grebel/academics/course-offerings'] },
   { id: 'blkst', name: 'Black Studies: upcoming courses', home: 'https://uwaterloo.ca/arts/undergraduate/majors-and-minors/black-studies', pages: ['https://uwaterloo.ca/arts/undergraduate/majors-and-minors/black-studies'] },
+  { id: 'ers-grad', name: 'Environment, Resources and Sustainability: graduate courses by term', home: 'https://uwaterloo.ca/environment-resources-and-sustainability/graduate/graduate-course-outlines', pages: ['https://uwaterloo.ca/environment-resources-and-sustainability/graduate/graduate-course-outlines'] },
+  { id: 'integ-ug', name: 'Knowledge Integration: course offerings', home: 'https://uwaterloo.ca/knowledge-integration/current-undergraduates/course-offerings', pages: ['https://uwaterloo.ca/knowledge-integration/current-undergraduates/course-offerings'] },
+  { id: 'geog-ug', name: 'Geography and Environmental Management: course outlines by term', home: 'https://uwaterloo.ca/geography-environmental-management/undergraduate/course-outlines', index: ['https://uwaterloo.ca/geography-environmental-management/undergraduate/course-outlines'] },
   { id: 'pacs-grad', name: 'Master of Peace and Conflict Studies: course offerings', home: 'https://uwaterloo.ca/master-peace-conflict-studies/current-students/course-offerings', pages: ['https://uwaterloo.ca/master-peace-conflict-studies/current-students/course-offerings'] },
   { id: 'centre-new', name: 'The Centre: new courses for undergraduate students', home: 'https://uwaterloo.ca/the-centre/academics/academics-undergraduate-students/registering-courses/new-courses-undergraduate-students', pages: ['https://uwaterloo.ca/the-centre/academics/academics-undergraduate-students/registering-courses/new-courses-undergraduate-students'] },
 ];
@@ -659,10 +780,32 @@ export function academicYears(now = new Date()) {
 export function termLinks(html, base) {
   const out = [];
   const seen = new Set();
-  for (const m of String(html ?? '').matchAll(/<a\b[^>]*href\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+  const src = String(html ?? '');
+  const links = [];
+  for (const m of src.matchAll(/<a\b[^>]*href\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
     const text = norm(decodeEntities(m[2].replace(/<[^>]+>/g, ' ')));
-    const term = /^(Winter|Spring|Summer|Fall)\s+(19|20)\d\d(\s+(Graduate\s+)?Courses?(\s+Offered)?)?$/i.test(text) ? termIn(text) : null;
+    if (/^(Winter|Spring|Summer|Fall)\s+(19|20)\d\d(\s+(Graduate\s+)?(Courses?|Course Outlines|Course Archive|Outlines)(\s+Offered)?)?$/i.test(text)) links.push([m[1], termIn(text)]);
+  }
+  // A table of years under a header of seasons ("Fall | Winter | Spring", then "2023 | 2023 | 2023"): Psychology's.
+  for (const t of src.matchAll(/<table\b[\s\S]*?<\/table>/gi)) {
+    let seasons = null;
+    for (const tr of t[0].matchAll(/<tr\b[\s\S]*?<\/tr>/gi)) {
+      const cells = [...tr[0].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => c[1]);
+      const texts = cells.map((c) => norm(decodeEntities(c.replace(/<[^>]+>/g, ' '))));
+      if (texts.length && texts.every((x) => /^(Winter|Spring|Summer|Fall)$/i.test(x))) {
+        seasons = texts;
+        continue;
+      }
+      if (!seasons) continue;
+      cells.forEach((c, i) => {
+        const a = /<a\b[^>]*href\s*=\s*"([^"]+)"[^>]*>\s*((?:19|20)\d\d)\s*<\/a>/i.exec(c);
+        if (a && seasons[i]) links.push([a[1], termIn(`${seasons[i]} ${a[2]}`)]);
+      });
+    }
+  }
+  for (const [href, term] of links) {
     if (!term) continue;
+    const m = [null, href];
     let url;
     try {
       url = new URL(decodeEntities(m[1]), base).href;
@@ -688,7 +831,9 @@ export const toKept = (r, src) => {
   o.x = r.lines.map(noEmail).filter(Boolean);
   const desc = r.desc && noEmail(r.desc);
   if (desc) o.d = desc;
-  if (r.people) o.p = r.people;
+  // Who, without when ("Craig Hardiman, Tuesdays-Thursdays 4:00pm – 5:20pm").
+  const people = r.people && norm(r.people.replace(/[,;]?\s*(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)days?\b|\d{1,2}(?::\d{2})?\s*[ap]\.?m\b).*$/i, ''));
+  if (people) o.p = people;
   if (r.url) o.u = r.url;
   return o;
 };
@@ -733,7 +878,8 @@ export function topicsByCourse(files, { titleOf, official = new Map() }) {
         const list = byTerm.get(file.term);
         const sec = r.k ?? null;
         // The same topic from two pages (or twice on one) is one offering; a section number is worth keeping.
-        const twin = list.find((x) => x.t.toLowerCase() === t.toLowerCase() && (!x.sec || !sec || x.sec === sec));
+        const key = (s) => s.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '');
+        const twin = list.find((x) => key(x.t) === key(t) && (!x.sec || !sec || x.sec === sec));
         if (twin) {
           twin.sec ??= sec;
           twin.u ??= r.u ?? null;

@@ -1013,18 +1013,9 @@ function degreeTotalOf(plans) {
 }
 const degreeTotal = () => degreeTotalOf(A.plans);
 
-/** The degree requirements a chosen major belongs to, if not already chosen. */
+/** The degree requirements a chosen major belongs to, if not already chosen (engine.js works it out). */
 function degreeFor(plans) {
-  if (plans.some((p) => p.t === 'Degree Requirements')) return null;
-  // The first major that names its degree ("Economics (Bachelor of Arts - Honours)"; Arts and Business doesn't).
-  for (const major of plans.filter((p) => p.t === 'Major')) {
-    const deg = /\((Bachelor of [A-Za-z ]+?)\s*-/.exec(major.n)?.[1];
-    if (!deg) continue;
-    const hits = P.filter((p) => p.t === 'Degree Requirements' && p.n.startsWith(deg));
-    const hit = hits.find((p) => p.n.includes(major.f.replace('Faculty of ', ''))) ?? hits[0];
-    if (hit) return hit;
-  }
-  return null;
+  return E.degreeReqsFor(plans, P);
 }
 
 function cellHtml(r, i, j, term) {
@@ -2173,7 +2164,10 @@ function fieldLabel(p, field) {
 function allHtml(withYours) {
   const { fac, name, entry } = exFilter();
   const parts = [];
-  if (entry) parts.push(`<p class="pw-exnote"><b>${esc(name)}</b> is an entry program: first-years in it choose one of these ${entry.majors.length} majors (shown with their minors and specializations), as Waterloo’s <a href="https://uwaterloo.ca/future-students/programs/majors-and-entry-programs">majors and entry programs</a> list them.</p>`);
+  if (entry) {
+    const own = entryOwnPlan(name);
+    parts.push(`<p class="pw-exnote"><b>${esc(name)}</b> is an entry program: first-years in it choose one of these ${entry.majors.length} majors (shown with their minors and specializations), as Waterloo’s <a href="https://uwaterloo.ca/future-students/programs/majors-and-entry-programs">majors and entry programs</a> list them.${own ? ` It is also a plan in its own right, with ${own.tu ? `${own.tu.toFixed(1)} units of` : ''} required courses of its own that you keep alongside the major you choose — it’s in your plans now.` : ''}</p>`);
+  }
   if (withYours.length)
     parts.push(
       `<section class="pw-exgroup pw-exwith"><h3>With your plans</h3>${withYours
@@ -5047,7 +5041,7 @@ function planSuggest(input) {
   // An entry program first-years apply to ("Life Sciences") isn't a plan: it opens its majors in the list below.
   let n = 0;
   const opt = (attrs, body) => `<li role="option" id="pw-po${n}" ${attrs} aria-selected="${n++ === 0}">${body}</li>`;
-  const entryRows = entries.map((e) => opt(`data-entry="${esc(e.name)}"`, `<b>${esc(e.name)}</b> <span>Entry program · see its ${E.entryProgram(e.name, P)?.majors.length ?? 0} majors</span>`)).join('');
+  const entryRows = entries.map((e) => opt(`data-entry="${esc(e.name)}"`, `<b>${esc(e.name)}</b> <span>Entry program · ${e.plan ? 'adds its own required courses, then choose one of' : 'see'} its ${E.entryProgram(e.name, P)?.majors.length ?? 0} majors</span>`)).join('');
   const planRows = () => shown.map((p) => opt(`data-plan="${esc(p.s)}"`, `<b>${esc(p.n)}</b> <span>${esc(p.t)}${esc(faculty(p.f))}</span>`)).join('') + (typed && hits.length > shown.length ? `<li class="pw-smore" aria-hidden="true">${hits.length - shown.length} more ${planType ? kindName(planType).toLowerCase() : 'plans'}: keep typing${planType ? '' : ', or pick a kind below'}</li>` : '');
   const gradRows = () =>
     gshown.length
@@ -5070,8 +5064,21 @@ function closePlanSugg() {
   input?.setAttribute('aria-expanded', 'false');
   input?.removeAttribute('aria-activedescendant');
 }
+/** An entry program that is also a plan of its own: Honours Arts and Business. */
+const entryOwnPlan = (name) => {
+  const slug = E.ENTRY_PROGRAMS.find((x) => x.name === name)?.plan;
+  return slug ? P.find((p) => p.s === slug) ?? null : null;
+};
 /** An entry program's majors, in the list under the plan box. */
 function openEntry(name) {
+  // Honours Arts and Business is an entry program *and* a plan: its own required courses are kept alongside
+  // whichever Arts major is chosen, so picking it adds them rather than only narrowing the list below.
+  const own = entryOwnPlan(name);
+  if (own && !state.plans.includes(own.s)) {
+    state.plans.push(own.s);
+    analyze();
+    adopt(own.s);
+  }
   state.exfac = `entry:${name}`;
   state.exview = 'all';
   dirAll = false;

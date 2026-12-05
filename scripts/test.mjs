@@ -3715,6 +3715,24 @@ test('pathways: who a plan is for, options by degree, entry programs, other name
   assert.ok(life.has({ t: 'Minor', fi: 'Biology' }) && !life.has(psychBA));
   assert.deepEqual(PE.entryProgram('Honours Arts', programs).majors.map((p) => p.s), ['h-psych-ba']);
   assert.equal(PE.entryProgram('Nope', programs), null);
+  // Honours Arts and Business is the one entry program that is also a plan: picking it adds its own courses.
+  assert.equal(PE.ENTRY_PROGRAMS.find((e) => e.name === 'Honours Arts and Business').plan, 'arts-and-business');
+  assert.ok(PE.ENTRY_PROGRAMS.filter((e) => e.plan).length === 1, 'only Arts and Business has its own plan');
+
+  // Which faculty's degree requirements a major belongs to.
+  const dreq = (n, f) => ({ s: `dr-${n}`, n: `${n} Degree Requirements`, t: 'Degree Requirements', f });
+  const reqs = [dreq('Bachelor of Arts', 'Faculty of Arts'), dreq('Bachelor of Science (Science)', 'Faculty of Science'), dreq('Bachelor of Mathematics', 'Faculty of Mathematics'), dreq('Bachelor of Computer Science', 'Faculty of Mathematics')];
+  const mj = (n, f) => ({ s: n, n, t: 'Major', f });
+  const reqFor = (majors) => PE.degreeReqsFor(majors, [...reqs, ...majors])?.n ?? null;
+  assert.equal(reqFor([mj('Economics (Bachelor of Arts - Honours)', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements');
+  assert.equal(reqFor([mj('Mathematics (Bachelor of Mathematics, Three-Year General)', 'Faculty of Mathematics')]), 'Bachelor of Mathematics Degree Requirements', 'the comma form names a degree too');
+  assert.equal(reqFor([mj('Arts and Business', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements', 'names no degree: its faculty has one set');
+  assert.equal(reqFor([mj('Biology (Joint Honours)', 'Faculty of Science')]), 'Bachelor of Science (Science) Degree Requirements');
+  assert.equal(reqFor([mj('Statistics (Joint Honours)', 'Faculty of Mathematics')]), null, 'BMath or BCS: undecided');
+  assert.equal(reqFor([mj('Optometry (Doctor of Optometry)', 'Faculty of Science')]), null, 'a professional degree has no set, and takes no BSc');
+  assert.equal(reqFor([mj('SDS and Social Work Double Degree (Bachelor of Arts - Honours and Bachelor of Social Work - Honours)', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements', 'a double degree: the first with a set');
+  assert.equal(reqFor([mj('Arts and Business', 'Faculty of Arts'), mj('Economics (Bachelor of Arts - Honours)', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements');
+  assert.equal(PE.degreeReqsFor([{ t: 'Degree Requirements', n: 'picked' }], reqs), null, 'one picked already');
 
   assert.deepEqual(PE.planQueries('Geomatics minor'), [['geomatics', 'minor'], ['geospatial', 'data', 'science', 'minor']]);
   assert.equal(PE.planQueries('economics').length, 1);
@@ -5049,6 +5067,85 @@ test('topics: the weekly reader follows robots.txt, keeps every term, and reads 
   }
 });
 
+test('topics archive: reads saved copies, fills gaps, lets live win', async () => {
+  const { mkdtemp, readFile: rf, rm: rmr } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { main, readArchived, cdxUrl, snapshotUrl, parseCdx, pickSnapshots, DEFAULT_ARCHIVE } = await import('./topics-archive.mjs');
+
+  // The two Wayback addresses, built right.
+  assert.match(cdxUrl('https://uwaterloo.ca/x', { from: 2015 }), /web\.archive\.org\/cdx\/search\/cdx\?url=https%3A%2F%2Fuwaterloo\.ca%2Fx&.*&from=2015/);
+  assert.equal(snapshotUrl('20200101000000', 'https://u/x'), 'https://web.archive.org/web/20200101000000id_/https://u/x');
+
+  // CDX parsing, then one snapshot per distinct content, HTML only, capped and spread.
+  const cdx = (orig, caps) => JSON.stringify([['timestamp', 'original', 'statuscode', 'digest', 'mimetype'], ...caps.map(([ts, d, m]) => [ts, orig, '200', d, m ?? 'text/html'])]);
+  const parsed = parseCdx(cdx('https://u/x', [['20190101000000', 'A'], ['20190601000000', 'A'], ['20200101000000', 'B'], ['20200601000000', 'C', 'application/pdf']]));
+  assert.equal(parsed.length, 4);
+  assert.deepEqual(pickSnapshots(parsed, { max: 24 }).map((r) => r.digest), ['A', 'B'], 'dedupe by digest, drop non-HTML');
+  const many = parseCdx(cdx('https://u/x', Array.from({ length: 50 }, (_, i) => [String(20000101000000 + i), `D${i}`])));
+  assert.equal(pickSnapshots(many, { max: 10 }).length, 10, 'capped');
+
+  // An off-limits address is never even looked up on the Wayback Machine.
+  const asked = [];
+  const spyGet = async (url) => {
+    if (/cdx\/search/.test(url)) asked.push(new URL(url).searchParams.get('url'));
+    return { status: 200, url, html: JSON.stringify([['timestamp', 'original', 'statuscode', 'digest']]) };
+  };
+  await readArchived({ id: 'z', name: 'z', pages: ['https://classes.uwaterloo.ca/foo', 'https://outline.uwaterloo.ca/bar', 'https://uwaterloo.ca/ok'] }, spyGet, { budget: { n: 400 }, log: { warn() {}, log() {} } });
+  assert.deepEqual(asked, ['https://uwaterloo.ca/ok'], 'off-limits hosts skipped');
+
+  // An index source: it follows the term links a saved copy of the index had, then reads those pages.
+  const IDX = 'https://dept.ca/idx';
+  const FALL = 'https://dept.ca/fall-2020';
+  const idxGet = async (url) => {
+    if (/cdx\/search/.test(url)) {
+      const o = new URL(url).searchParams.get('url');
+      return { status: 200, url, html: cdx(o, [['20201001000000', 'H1']]) };
+    }
+    if (url === snapshotUrl('20201001000000', IDX)) return { status: 200, url, html: `<main><a href="${FALL}">Fall 2020</a></main>` };
+    if (url === snapshotUrl('20201001000000', FALL)) return { status: 200, url, html: '<main><h1>Fall 2020 courses</h1><table><tr><td>CS 886 SEM 001</td><td>Special Topics: Widgets</td></tr></table></main>' };
+    return { status: 404, url, html: '' };
+  };
+  const idxRes = await readArchived({ id: 'y', name: 'y', index: [IDX] }, idxGet, { budget: { n: 400 }, log: { warn() {}, log() {} } });
+  assert.ok(idxRes.rows.some((r) => r.term === '1209' && r.codes.includes('CS886')), 'index term page read from the archive');
+
+  // End to end: a live row for one term is kept; an empty term is filled from a saved copy.
+  const WIN = 'https://uwaterloo.ca/religious-studies/undergraduate-studies/courses/winter-courses';
+  const page = (term, rows) => `<main><h1>${term} course offerings</h1><table><tr><th>RCS Course</th><th>Title</th></tr>${rows.map(([c, t]) => `<tr><td>${c}</td><td>${t}</td></tr>`).join('')}</table></main>`;
+  const snaps = {
+    [snapshotUrl('20240115000000', WIN)]: page('Winter 2024', [['100', 'Religions of Asia']]),
+    [snapshotUrl('20250115000000', WIN)]: page('Winter 2025', [['100', 'Religions of Asia'], ['220', 'Buddhist Traditions']]),
+  };
+  const get = async (url) => {
+    if (/cdx\/search/.test(url)) {
+      const o = new URL(url).searchParams.get('url');
+      return { status: 200, url, html: o === WIN ? cdx(o, [['20240115000000', 'W1'], ['20250115000000', 'W2']]) : JSON.stringify([['timestamp', 'original', 'statuscode', 'digest']]) };
+    }
+    return snaps[url] ? { status: 200, url, html: snaps[url] } : { status: 404, url, html: '' };
+  };
+  const quiet = { log() {}, warn() {} };
+  const dir = await mkdtemp(`${tmpdir()}/arc-`);
+  try {
+    assert.ok(DEFAULT_ARCHIVE.includes('rcs-ug'));
+    await import('node:fs/promises').then((fs) => fs.writeFile(`${dir}/1241.json`, JSON.stringify({ term: '1241', read: '2026-12-01', rows: [{ s: 'rcs-ug', c: ['RCS100'], x: ['Religions of Asia (live)'] }] })));
+    const r = await main(['--only', 'rcs-ug'], { now: new Date('2026-12-04'), dir, get, log: quiet });
+    assert.deepEqual(r, { terms: 2, written: 1, added: 2 });
+    // Winter 2024 keeps its live row untouched.
+    assert.deepEqual(JSON.parse(await rf(`${dir}/1241.json`, 'utf8')).rows, [{ s: 'rcs-ug', c: ['RCS100'], x: ['Religions of Asia (live)'] }]);
+    // Winter 2025 was empty, so the saved copy fills it.
+    const w25 = JSON.parse(await rf(`${dir}/1251.json`, 'utf8')).rows;
+    assert.deepEqual(w25.map((r) => r.c[0]).sort(), ['RCS100', 'RCS220']);
+    // A report is written beside the term files, and isn't itself a term file.
+    const rep = JSON.parse(await rf(`${dir}/archive.json`, 'utf8'));
+    assert.deepEqual(rep.sources['rcs-ug'].terms, ['1241', '1251']);
+    assert.doesNotMatch('archive.json', /^\d{4}\.json$/);
+    // Running again changes nothing (the gap is now filled).
+    const again = await main(['--only', 'rcs-ug'], { now: new Date('2026-12-05'), dir, get, log: quiet });
+    assert.equal(again.written, 0, 'idempotent');
+  } finally {
+    await rmr(dir, { recursive: true, force: true });
+  }
+});
+
 test('topics: data files are well-formed', async () => {
   const { readdir: rd, readFile: rf } = await import('node:fs/promises');
   const { sourceById } = await import('./lib/topics.mjs');
@@ -5092,4 +5189,147 @@ test('topics: the Graduate Calendar archive’s subject and course pages', async
   const { topicList } = await import('./lib/topics.mjs');
   assert.deepEqual(topicList(t.topics).map((x) => x.n), [1, 2, 13]);
   assert.equal(nodeTopics(node.replace(/1 Probabalistic[\s\S]*Quantum Walk/, 'N/A')), null);
+});
+
+test('topics: the colleges’ and more departments’ pages', async () => {
+  const { leadingCodes, readPage, termLinks, topicOf } = await import('./lib/topics.mjs');
+  const lc = (s) => {
+    const r = leadingCodes(s);
+    return r && [r.codes.join('/'), r.sec, r.rest];
+  };
+  assert.deepEqual(lc('PSYCH 470 001'), ['PSYCH470', '001', '']);
+  assert.deepEqual(lc('PSYCH 101 004 J'), ['PSYCH101', '004', 'J']);
+  assert.deepEqual(lc('PSYCH 389 002/PSYCH 397 001 (PDF)'), ['PSYCH389/PSYCH397', '002', '(PDF)']);
+  // What a topic is, in the ways these pages put it.
+  assert.equal(topicOf(['Directed Studies - Elective'], 'Directed Studies - Elective'), null, 'the title itself, separator and all');
+  assert.equal(topicOf(['Honours Seminar: Developmental Psychology: Being Bilingual'], 'Honours Seminar in Developmental Psychology'), 'Being Bilingual');
+  assert.equal(topicOf(['Honours Seminar: Personality & Clinical Psychology'], 'Honours Seminar in Personality and Clinical Psychology'), null, 'only the title’s own words');
+  assert.equal(topicOf(['Topics in Creative Writing (Section 002)', 'Topic: Writers on Creative Writing'], 'Topics in Creative Writing'), 'Writers on Creative Writing');
+  assert.equal(topicOf(['Topics in Applied Psychology- Shy Children Secret Strength'], 'Special Topics in Applied Psychology'), 'Shy Children Secret Strength');
+  assert.equal(topicOf(['Special Topics in Italian Renaissance Art'], 'Topics in Visual Culture'), 'Italian Renaissance Art');
+  assert.equal(topicOf(['Topics in Crytography'], 'Topics in Cryptography'), null, 'one word after "Topics in" is the title misspelled, not a topic');
+  assert.equal(topicOf(['Topics in Discourse Analysis (Questions and Answers in Social Interaction)'], 'Topics in Discourse Analysis'), 'Questions and Answers in Social Interaction');
+  assert.equal(topicOf(['Music Ensemble (by audition only)'], 'Music Ensemble'), null);
+  assert.equal(topicOf(['Advanced Topics in Artificial Intelligence; Theoretical Foundations of Clustering'], 'Advanced Topics in Artificial Intelligence'), 'Theoretical Foundations of Clustering');
+  assert.equal(topicOf(['Studies in Medieval Philosophy', "St Jerome's"], 'Studies in Medieval Philosophy'), null, 'where it runs');
+  assert.equal(topicOf(['Topics in Feminist Philosophy', 'Winter'], 'Topics in Feminist Philosophy'), null, 'when it runs');
+  const brief = (rows) => rows.map((r) => [r.term, r.codes.join('/'), r.sec, r.lines.join(' | '), r.people]);
+  // St. Jerome's: a table a term, campus and instructor columns.
+  const sju = readPage(
+    `<main><p>The following courses are offered at St. Jerome's University in the 2026-2027 academic year.</p><h3>Winter 2027</h3>
+    <table><thead><tr><th>Course</th><th>Course title</th><th>Campus</th><th>Instructor</th></tr></thead><tbody>
+    <tr><td><a href="https://uwaterloo.ca/academic-calendar/x">PSYCH 363</a></td><td>Special Subjects: Criminal Investigations</td><td>STJ</td><td>McArthur</td></tr>
+    <tr><td>RCS 220/PSCI 253</td><td>Religion and Politics</td><td>STJ</td><td>Celestini</td></tr></tbody></table></main>`,
+    { url: 'https://uwaterloo.ca/st-jeromes/psychology' },
+  );
+  assert.deepEqual(brief(sju), [
+    ['1271', 'PSYCH363', null, 'Special Subjects: Criminal Investigations', 'McArthur'],
+    ['1271', 'RCS220/PSCI253', null, 'Religion and Politics', 'Celestini'],
+  ]);
+  // Physics: a term and topic as headings under the course's; Applied Math: the term in brackets after the topic.
+  const phys = readPage(
+    `<main><h2>PHYS 490 Special Topics Courses</h2><h3>Winter 2026: Nanoscale and Quantum Biophysics</h3><p><em><strong>Instructor: Zoya Leonenko</strong></em></p><p>This course will introduce advanced topics in biophysics.</p>
+    <h3>AMATH 495/900</h3><ul><li><strong>Introduction to the Mathematics of Deep Learning</strong> (next scheduled offering is Winter 2026)<ul><li>Instructor: Professor Jun Liu</li></ul></li></ul></main>`,
+    { url: 'https://uwaterloo.ca/physics-astronomy/x', under: true },
+  );
+  assert.deepEqual(brief(phys), [
+    ['1261', 'PHYS490', null, 'Nanoscale and Quantum Biophysics', 'Zoya Leonenko'],
+    ['1261', 'AMATH495/AMATH900', null, 'Introduction to the Mathematics of Deep Learning', 'Jun Liu'],
+  ]);
+  assert.match(readPage(`<main><h2>PHYS 490 Special Topics Courses</h2><h3>Winter 2026: Nanoscale</h3><p>This course will introduce advanced topics.</p></main>`, { url: 'https://x.ca/', under: true })[0].desc, /introduce advanced topics/);
+  // Knowledge Integration: a term's table inside another table's caption, then the next term's name.
+  const ki = readPage(
+    `<main><table><caption><table><caption><p><strong>Fall 2026</strong></p></caption><thead><tr><th>Course</th><th>Instructor</th></tr></thead><tbody>
+    <tr><td><a href="/ki/integ-375"><em>INTEG 375: Technology Arts Studio, held with FINE 392 &amp; SYDE 599</em></a></td><td>Matt Borland</td></tr></tbody></table>
+    <p><strong>Winter 2027</strong></p></caption><thead><tr><th>Course</th><th>Instructor</th></tr></thead><tbody><tr><td>INTEG 475: Hard Problems</td><td>Vanessa Schweizer</td></tr></tbody></table></main>`,
+    { url: 'https://uwaterloo.ca/knowledge-integration/x' },
+  );
+  assert.deepEqual(brief(ki), [
+    ['1269', 'INTEG375', null, 'Technology Arts Studio, held with FINE 392 & SYDE 599', 'Matt Borland'],
+    ['1271', 'INTEG475', null, 'Hard Problems', 'Vanessa Schweizer'],
+  ]);
+  assert.equal(topicOf(brief(ki)[0][3].split(' | '), 'Special Topics in Knowledge Integration'), 'Technology Arts Studio');
+  // The same topic from History's page and St. Jerome's is one offering, "&" or "and".
+  const { topicsByCourse } = await import('./lib/topics.mjs');
+  const twins = topicsByCourse([{ term: '1269', rows: [{ s: 'hist-ug', c: ['HIST422'], k: 'SEM 002', x: ['Special Topics in History', 'Topic: Gender & Writing of History'] }, { s: 'sju', c: ['HIST422'], x: ['Special Topics in History: Gender and Writing of History'], p: 'Nicholas' }] }], { titleOf: () => 'Special Topics in History' });
+  assert.deepEqual(twins.get('HIST422').get('1269').map((x) => [x.sec, x.t, x.p]), [['SEM 002', 'Gender & Writing of History', 'Nicholas']]);
+  // Psychology's syllabus archive: years under a header of seasons; GEM's "Winter 2026 Course Outlines".
+  assert.deepEqual(termLinks('<table><tr><th>Fall</th><th>Winter</th><th>Spring</th></tr><tr><td><a href="/psychology/psychology-course-outlines-fall-2023">2023</a></td><td><a href="/psychology/node/1283">2023</a></td><td>2023</td></tr></table><a href="/gem/winter-2026-course-outlines">Winter 2026 Course Outlines</a>', 'https://uwaterloo.ca/psychology/x'), [
+    { url: 'https://uwaterloo.ca/gem/winter-2026-course-outlines', term: '1261' },
+    { url: 'https://uwaterloo.ca/psychology/psychology-course-outlines-fall-2023', term: '1239' },
+    { url: 'https://uwaterloo.ca/psychology/node/1283', term: '1231' },
+  ]);
+});
+
+test('topics: Economics, ARTS 160, Religion, Culture and Spirituality, and pages closed to everyone', async () => {
+  const { readPage, topicOf, SOURCES } = await import('./lib/topics.mjs');
+  const { readSource } = await import('./topics.mjs');
+  const brief = (rows) => rows.map((r) => [r.term, r.codes.join('/'), r.sec, r.lines.join(' | '), r.people]);
+  // Economics: the topic on a line of its own in the course's cell.
+  const econ = readPage(
+    `<main><h2>Winter 2027 courses</h2><table><thead><tr><th>Course</th><th># of sections</th><th>Location</th><th>Instructor</th></tr></thead><tbody>
+    <tr><td>ECON 406</td><td>1</td><td>In-Person</td><td>Lam</td></tr>
+    <tr><td><p>ECON 483<br>Topic: <em>Financial Economics</em></p></td><td>1</td><td>In-Person</td><td>Teeple</td></tr></tbody></table></main>`,
+    { url: 'https://uwaterloo.ca/economics/undergraduate/programs/current-course-offerings' },
+  );
+  assert.deepEqual(brief(econ), [
+    ['1271', 'ECON406', null, '', 'Lam'],
+    ['1271', 'ECON483', null, 'Topic: Financial Economics', 'Teeple'],
+  ]);
+  assert.equal(topicOf(econ[1].lines, 'Topics in Economics'), 'Financial Economics');
+  // Religion, Culture and Spirituality: numbers without the subject, the title in the same cell.
+  const rcs = readPage(
+    `<main><h1>Winter 2026 course offerings</h1><h3>RCS 100s</h3><table><thead><tr><th>RCS Course</th><th>Held With</th><th>Mode</th></tr></thead><tbody>
+    <tr><td>100 Religions of Asia</td><td></td><td>Online</td></tr><tr><td>102 Introductory Ancient Greek 2</td><td>GRK 102</td><td>Online</td></tr>
+    <tr><td>288Health, Medicine, and Spirituality</td><td>HHUM 288</td><td>In Class</td></tr><tr><td>398 Dir Readings: Special Subjects</td><td></td><td></td></tr></tbody></table>
+    <p>100 | 200 | 300 | 400</p></main>`,
+    { url: 'https://uwaterloo.ca/religious-studies/undergraduate-studies/courses/winter-courses', bare: 'RCS', loose: true },
+  );
+  assert.deepEqual(brief(rcs), [
+    ['1261', 'RCS100', null, 'Religions of Asia', null],
+    ['1261', 'RCS102', null, 'Introductory Ancient Greek 2', null],
+    ['1261', 'RCS288', null, 'Health, Medicine, and Spirituality', null],
+    ['1261', 'RCS398', null, 'Dir Readings: Special Subjects', null],
+  ]);
+  assert.equal(topicOf(rcs[3].lines, 'Directed Readings'), null, '"Special Subjects" says nothing');
+  assert.equal(readPage('<main><h1>Winter 2026</h1><table><tr><td>100 Religions of Asia</td></tr></table></main>', { url: 'https://x.ca/', bare: 'RCS' }).length, 0, 'bare numbers need a separator unless the source says');
+  // CS's 2017–2021 pages: the number alone under "Course number"; a number in another column isn't a course.
+  const cs = readPage(
+    `<main><table><thead><tr><th>Instructor</th><th>Area</th><th>Recommended background</th><th>Course number</th><th>Course title</th></tr></thead><tbody>
+    <tr><td>E. Law</td><td>HCI</td><td>300 level</td><td>889</td><td>Advanced Topics in Human-Computer Interaction: Advanced Interaction Design</td></tr></tbody></table></main>`,
+    { url: 'https://cs.uwaterloo.ca/computer-science/courses/current-course-offerings/winter-2018-course-offerings', bare: 'CS', loose: true },
+  );
+  assert.deepEqual(brief(cs), [['1181', 'CS889', null, 'Advanced Topics in Human-Computer Interaction: Advanced Interaction Design', 'E. Law']]);
+  // ARTS 160: a topic, then the sections that have it, then what it's about.
+  const arts = readPage(
+    `<main><h2>Winter 2027 Arts 160 Topics</h2><p><strong>Conspiracy Theories &amp; Social Media</strong></p><ul><li>SEM 002, In-person (Class Number 4015)</li><li>SEM 005, In-person (Class Number 4018)</li></ul>
+    <p>How do conspiracy theories spread on social media, and why do they seem so believable?</p><p><strong><em>Student Life: Telling our Story</em></strong></p><ul><li>SEM 001, In-person (Class Number 4014)</li></ul>
+    <h2>Spring 2026 Arts 160 Topics</h2><h3>Myths of the Mind</h3><ul><li>Online (class number 4566)</li></ul><h2>About ARTS 160: Inquiry and Knowledge Creation</h2><p>Seminar topics for Fall 2026 will be posted after July 20.</p></main>`,
+    { url: 'https://uwaterloo.ca/arts/x', first: 'ARTS160' },
+  );
+  assert.deepEqual(brief(arts), [
+    ['1271', 'ARTS160', 'SEM 002', 'Topic: Conspiracy Theories & Social Media', null],
+    ['1271', 'ARTS160', 'SEM 005', 'Topic: Conspiracy Theories & Social Media', null],
+    ['1271', 'ARTS160', 'SEM 001', 'Topic: Student Life: Telling our Story', null],
+    ['1265', 'ARTS160', null, 'Topic: Myths of the Mind', null],
+  ]);
+  assert.match(arts[0].desc, /^How do conspiracy theories spread/);
+  assert.equal(arts[1].desc, arts[0].desc, 'every section of the topic');
+  assert.equal(topicOf(arts[2].lines, 'Inquiry and Knowledge Creation'), 'Student Life: Telling our Story');
+  // On the real page what it's about comes first, and a topic can end in "!" or "?".
+  const arts2 = readPage(
+    `<main><h2>Winter 2027 Arts 160 Topics</h2><p><strong>Improvisation &amp; Creativity</strong><br><br><span>How do we create spontaneously?</span><br> SEM 017 In-person (Class Number 4031)<br> SEM 018 In-person (Class Number 4032)</p>
+    <p><strong>PC to the Trashcan of History!</strong></p><p>PC here stands for political correctness.<br><br> SEM 008, In-person (Class Number 4021)</p></main>`,
+    { url: 'https://uwaterloo.ca/arts/x', first: 'ARTS160' },
+  );
+  assert.deepEqual(arts2.map((r) => [r.sec, r.lines[0], r.desc]), [
+    ['SEM 017', 'Topic: Improvisation & Creativity', 'How do we create spontaneously?'],
+    ['SEM 018', 'Topic: Improvisation & Creativity', 'How do we create spontaneously?'],
+    ['SEM 008', 'Topic: PC to the Trashcan of History!', 'PC here stands for political correctness.'],
+  ]);
+  // A page closed to everyone ("Access denied") isn't the source failing.
+  const source = SOURCES.find((s) => s.id === 'rcs-ug');
+  const winter = source.pages.find((u) => /winter/.test(u));
+  const res = await readSource(source, async (url) => (url === winter ? { status: 200, url, html: '<main><h1>Winter 2026 course offerings</h1><table><tr><th>RCS Course</th></tr><tr><td>100 Religions of Asia</td></tr></table></main>' } : { status: 403, url: url.replace('religious-studies', 'religion-culture-spirituality'), html: '' }), { log: { warn() {} } });
+  assert.deepEqual([res.rows.length, res.failed, res.closed], [1, 0, 2]);
 });

@@ -3210,6 +3210,33 @@ export function degreeNames(major) {
     .filter(Boolean)
     .flatMap((d) => [d, `${d} (${g})`]);
 }
+/**
+ * The degree requirements a chosen major belongs to (the faculty's own rules: breadth, units at the 200-level
+ * and up, the communication requirement), when none is picked already. A major usually names its degree
+ * ("Economics (Bachelor of Arts - Honours)", and the comma form "… , Three-Year General"); a double degree
+ * names two, and the first with a set of its own wins. A major that names no degree at all (Arts and Business,
+ * a joint honours) takes its faculty's, but only where that faculty has one set, so Arts gives the BA and
+ * Science the BSc while Mathematics (BMath or BCS) and Health (BA or BSc) stay undecided. A professional
+ * degree (Doctor of Optometry) names its own and has no set, so it lands on nothing rather than on a BSc.
+ */
+export function degreeReqsFor(plans, programs) {
+  if (plans.some((p) => p.t === 'Degree Requirements')) return null;
+  const majors = plans.filter((p) => p.t === 'Major');
+  const reqs = programs.filter((p) => p.t === 'Degree Requirements');
+  const pick = (hits, major) => hits.find((p) => p.n.includes(String(major.f ?? '').replace('Faculty of ', ''))) ?? hits[0];
+  for (const major of majors) {
+    for (const deg of planParts(major).of.split(/ and (?=Bachelor of |Doctor of )/).filter(Boolean)) {
+      const hit = pick(reqs.filter((p) => p.n.startsWith(deg)), major);
+      if (hit) return hit;
+    }
+  }
+  for (const major of majors) {
+    if (planParts(major).of) continue;
+    const hits = reqs.filter((p) => p.f === major.f);
+    if (hits.length === 1) return hits[0];
+  }
+  return null;
+}
 /** The options open to a major's degree: an engineering major's thirteen, a BSc in Science's five. */
 export function optionsFor(major, programs) {
   const names = new Set(degreeNames(major));
@@ -3238,9 +3265,11 @@ export function whoFor(p, majors = []) {
 // programs, as of November 2026; the calendar has majors, not these). Honours Arts leads to any Faculty of Arts BA
 // major; Honours Arts and Business to the honours ones it's taken with (takenWith). The rest are fields, with the
 // degree when a field has majors in two (Psychology's BSc is Life Sciences', its BA Honours Arts').
+// plan: an entry program that is also a plan of its own, whose requirements are kept alongside the major chosen.
+// Honours Arts and Business is the one: 7.0 units of ARBUS, AFM, COMMST and ECON courses on top of an Arts major.
 export const ENTRY_PROGRAMS = [
   { name: 'Honours Arts', arts: 'all' },
-  { name: 'Honours Arts and Business', arts: 'arbus' },
+  { name: 'Honours Arts and Business', arts: 'arbus', plan: 'arts-and-business' },
   { name: 'Mathematics', fields: ['Actuarial Science', 'Applied Mathematics', 'Biostatistics', 'Combinatorics and Optimization', 'Computational Mathematics', ['Data Science', 'BMath'], 'Information Technology Management', ['Mathematical Economics', 'BMath'], 'Mathematical Finance', 'Mathematical Optimization', ['Mathematical Physics', 'BMath'], 'Mathematical Studies', 'Mathematics', 'Mathematics and Teaching', 'Pure Mathematics', 'Statistics'] },
   { name: 'Computer Science', fields: [['Computer Science', 'BCS'], ['Data Science', 'BCS']] },
   { name: 'Life Sciences', fields: ['Biochemistry', 'Biology', 'Biomedical Sciences', ['Psychology', 'BSc']] },

@@ -1,0 +1,55 @@
+name: Topics archive
+
+# Backfills topics from the Wayback Machine (scripts/topics-archive.mjs) for the department pages whose live
+# copies have lost history — Religion, Culture and Spirituality's term pages, ARTS 160's past terms, Systems
+# Design's old term pages, the Registrar's new-courses page. It fills only the gaps the weekly live run leaves,
+# so a live reading always wins. Runs by hand, and monthly. When it adds a term, it rebuilds the site.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only these sources, e.g. rcs-ug,arts160 (blank for the default set)
+        default: ""
+      all:
+        description: Every source (overrides "only")
+        type: boolean
+        default: false
+      since:
+        description: Only saved copies from this year on, e.g. 2015 (blank for all)
+        default: ""
+  schedule:
+    - cron: "41 9 6 * *" # the 6th of the month, ~5 a.m. in Waterloo
+
+permissions:
+  contents: write # commit data/topics
+  actions: write # start the site rebuild
+
+concurrency:
+  group: topics-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Read saved copies
+        run: node scripts/topics-archive.mjs ${{ (inputs.all && '--all') || (inputs.only && format('--only {0}', inputs.only)) || '' }} ${{ inputs.since && format('--since {0}', inputs.since) || '' }}
+      - name: Commit
+        run: |
+          # archive.json changes every run; the site is rebuilt only when a term file gains topics.
+          if [ -n "$(git status --porcelain -- data/topics)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/topics
+            terms="$(git diff --cached --name-only -- 'data/topics/1*.json' | sed 's#data/topics/##; s#\.json##' | tr '\n' ' ')"
+            git commit -m "Topics archive: ${terms:-saved copies checked, nothing new}"
+            for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
+            if [ -n "$terms" ]; then gh workflow run deploy.yml --ref main; fi
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
