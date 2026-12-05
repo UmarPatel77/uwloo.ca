@@ -6,8 +6,9 @@ import { kindOf, phrases } from './changes.mjs';
 import { FACULTY_NAMES } from './opendata.mjs';
 import { shell } from './render.mjs';
 import { esc, fmtCode, hrefFor, slug } from './requisites.mjs';
+import { num } from './fmt.mjs';
 
-const plural = (n, w, many = `${w}s`) => `${n.toLocaleString('en-CA')} ${n === 1 ? w : many}`;
+const plural = (n, w, many = `${w}s`) => `${num(n)} ${n === 1 ? w : many}`;
 const byCode = (a, b) => a.code.localeCompare(b.code, 'en', { numeric: true });
 const REGISTRAR = 'https://uwaterloo.ca/academic-calendar-curriculum-management-resources/curriculum-management/undergraduate-studies-academic-calendar';
 const SUC = 'https://uwaterloo.ca/secretariat/undergraduate-council-agenda-minutes';

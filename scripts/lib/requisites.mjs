@@ -21,8 +21,12 @@ export function decodeEntities(s) {
   });
 }
 
-export const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const NEEDS_ESC = /[&<>"']/;
+export const esc = (s) => {
+  const t = String(s ?? '');
+  return NEEDS_ESC.test(t) ? t.replace(/[&<>"']/g, (c) => ESCAPES[c]) : t;
+};
 
 export const norm = (s) => String(s ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 

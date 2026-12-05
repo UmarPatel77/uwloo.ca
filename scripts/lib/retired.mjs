@@ -91,7 +91,14 @@ export function mentionsOf(primary, retired) {
 
 const REQ = /^\s*(prereq|coreq|antireq|pre-?requisite|co-?requisite|anti-?requisite|also offered|cross-?listed|note)/i;
 const STOP = new Set(['and', 'the', 'for', 'with', 'from', 'into', 'are', 'will', 'this', 'that', 'its', 'which']);
-const words = (s) => new Set(String(s ?? '').toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((w) => w.length > 2 && !STOP.has(w)));
+// Read-only sets, one per distinct text: the scanned calendars compare the same entries' words many times over.
+const wordSets = new Map();
+const words = (s) => {
+  const k = String(s ?? '');
+  let w = wordSets.get(k);
+  if (!w) wordSets.set(k, (w = new Set(k.toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((x) => x.length > 2 && !STOP.has(x)))));
+  return w;
+};
 function overlap(a, b) {
   if (!a.size || !b.size) return 0;
   let n = 0;

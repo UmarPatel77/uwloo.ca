@@ -372,9 +372,14 @@ Environment variables for `scripts/build.mjs`:
 | `SECTION_TERMS` | 2 | How many terms (from the current one) get a sections table |
 | `HISTORY_TERMS_BACK` | 21 | How far back `courses.csv` looks for the last term a course ran |
 | `HISTORY_TERMS_PER_BUILD` | 24 | Past terms of Open Data added to the course history each build |
-| `KUALI_MAX_AGE_DAYS` | 7 | How often the live calendar's course details are refetched |
+| `KUALI_MAX_AGE_DAYS` | 7 | The longest a live calendar's course or program goes unchecked; each comes due on its own day of the week, so a daily build rechecks about a seventh (a changed one is caught sooner by its version id) |
 | `KUALI_CONCURRENCY` / `OPENDATA_CONCURRENCY` | 6 / 3 | Parallel requests; keep these low |
 | `UWFLOW` / `UWFLOW_MAX_AGE_DAYS` | on / 7 | `off` leaves out UW Flow reviews; how often they're refetched |
+| `NET_BUDGET_MIN` | unset (30 in the workflow) | Minutes of network time for the whole build; past them every request falls back to its cached copy, so a slow night publishes yesterday's data instead of timing out |
+| `NET_BREAKER` | 10 | Failures in a row after which a host (Kuali, Open Data) isn't asked again that build |
+| `BUILT_AT` | now | An ISO time to build as of, so two builds of the same data can be compared byte for byte |
+
+Sections and seats are read daily while a term is enrolling (before it starts and for five weeks from the first of its first month), weekly after that, when its classes barely change; the enrolling term is read first. A read cut short keeps the last copy for the courses it didn't reach and is read in full next build. The same calendar data always makes the same files, so a deploy only changes what changed.
 
 ## Files
 

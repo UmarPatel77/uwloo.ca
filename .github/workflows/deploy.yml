@@ -19,7 +19,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # The build's network time is capped (NET_BUDGET_MIN below), so a slow night ends in about half an hour with
+    # yesterday's data rather than running two hours into a timeout and publishing nothing.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -59,6 +61,9 @@ jobs:
         id: build
         run: node scripts/build.mjs
         env:
+          # Minutes of network time; past them every request falls back to its cached copy (scripts/lib/http.mjs).
+          # A normal day needs a few. Anything not reached is fetched by the next build.
+          NET_BUDGET_MIN: 30
           UW_API_KEY: ${{ secrets.UW_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }} # downloads resource PDFs from the "files" release
 

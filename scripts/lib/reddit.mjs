@@ -2,6 +2,7 @@
 // data/reddit/removed.txt lists what people asked to take down; the build drops it before rendering.
 import { readdir, readFile } from 'node:fs/promises';
 import { groupThreads, listHtml } from '../../site/reddit.js';
+import { dateFmt, num } from './fmt.mjs';
 
 const fmtCode = (code) => code.replace(/^([A-Z]+)([0-9])/, '$1 $2');
 export const SHOWN = 12; // threads in the page; the rest load on "Show all"
@@ -101,7 +102,8 @@ export function overrideTalk(map, { threads = 2 } = {}) {
   return out;
 }
 
-const monthYear = (t) => new Date(t * 1000).toLocaleDateString('en-CA', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const longMonth = dateFmt({ month: 'long', year: 'numeric', timeZone: 'UTC' });
+const monthYear = (t) => longMonth(new Date(t * 1000));
 
 /** The "Discussed on r/uwaterloo" section for one course page, or '' when nobody mentioned it. */
 export function redditSection(code, entries, meta, { repo, slug, version = '' }) {
@@ -111,7 +113,7 @@ export function redditSection(code, entries, meta, { repo, slug, version = '' })
   const search = `https://www.reddit.com/r/uwaterloo/search/?q=${encodeURIComponent(`"${fmtCode(code)}" OR ${code}`)}&restrict_sr=1&sort=new`;
   const n = entries.length;
   const threads = groupThreads(entries).length;
-  const s = (k, w) => `${k.toLocaleString('en-CA')} ${w}${k === 1 ? '' : 's'}`;
+  const s = (k, w) => `${num(k)} ${w}${k === 1 ? '' : 's'}`;
   // Folds away from its heading; app.js remembers whether you last left it open or closed.
   return `<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>
   <summary><h2 id="reddit-h">Discussed on r/uwaterloo</h2></summary>

@@ -4,7 +4,7 @@
 //   GET /course/{catalogId}/{pid}         one course: description, credits, requisites, notes…
 // Human pages: https://uwaterloo.ca/academic-calendar/undergraduate-studies/catalog
 //              https://uwaterloo.ca/academic-calendar/graduate-studies/catalog
-import { ageDays, getJson, pool, readCache, writeCache } from './http.mjs';
+import { getJson, pool, readCache, refreshDue, SkipError, writeCache } from './http.mjs';
 import { kualiToTree, norm, treeSignature } from './requisites.mjs';
 import { termCode, termFrom, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -172,17 +172,20 @@ export async function loadCourses(cat) {
   index = index.filter((e) => e?.pid && e?.__catalogCourseId);
   console.log(`${cat.name} calendar (${cat.status}): ${index.length} courses`);
 
-  const courses = new Map();
+  // In the index's order, whichever read finishes first: the same calendar always builds the same pages.
+  const got = new Array(index.length);
   let fetched = 0;
   let failed = 0;
+  let skipped = 0;
   await pool(
     index,
     CONCURRENCY,
-    async (entry) => {
+    async (entry, i) => {
       const path = `${dir}/courses/${entry.pid}.json`;
       const hit = await readCache(path);
       const versionChanged = hit && entry._id && hit.version && hit.version !== entry._id;
-      const stale = hit && cat.status !== 'past' && ageDays(hit.fetchedAt) > LIVE_MAX_AGE_DAYS;
+      // A changed course is caught by its version id; the weekly check is spread over the week (refreshDue).
+      const stale = hit && cat.status !== 'past' && refreshDue(entry.pid, hit.fetchedAt, LIVE_MAX_AGE_DAYS);
       let detail = hit?.data ?? null;
       if (!hit || versionChanged || stale) {
         try {
@@ -191,16 +194,18 @@ export async function loadCourses(cat) {
           fetched++;
         } catch (err) {
           if (!detail) failed++;
-          if (failed <= 10) console.warn(`  ! ${entry.__catalogCourseId}: ${err.message}${detail ? ' (kept cached copy)' : ''}`);
+          else if (err instanceof SkipError) skipped++;
+          if (!(err instanceof SkipError && detail) && failed <= 10) console.warn(`  ! ${entry.__catalogCourseId}: ${err.message}${detail ? ' (kept cached copy)' : ''}`);
         }
       }
-      const course = normalizeCourse(entry, detail);
-      if (course.code) courses.set(course.code, course);
+      got[i] = normalizeCourse(entry, detail);
     },
     `${cat.name} details`,
     1000,
   );
-  console.log(`  fetched ${fetched}, from cache ${index.length - fetched - failed}, failed ${failed}`);
+  const courses = new Map();
+  for (const course of got) if (course?.code) courses.set(course.code, course);
+  console.log(`  fetched ${fetched}, from cache ${index.length - fetched - failed}, failed ${failed}${skipped ? ` (${skipped} kept as cached, not rechecked)` : ''}`);
   if (failed > index.length * 0.2) {
     throw new Error(`${cat.name}: ${failed}/${index.length} course details failed; not publishing a half-empty calendar`);
   }

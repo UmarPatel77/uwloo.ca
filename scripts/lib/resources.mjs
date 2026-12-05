@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { shell, SITE } from './render.mjs';
 import { esc, fmtCode, isCode, linkCodes, slug } from './requisites.mjs';
 import { termName } from './terms.mjs';
+import { dateFmt, num } from './fmt.mjs';
 
 export const KINDS = {
   notes: 'Course notes',
@@ -262,7 +263,8 @@ function itemHtml(e, code, known, repo) {
 const FOUND_SHOWN = 8;
 const FOUND_ORDER = ['site', 'notes', 'slides', 'videos', 'cheatsheet', 'midterm', 'final', 'exam', 'outline', 'textbook', 'solutions', 'assignments', 'other'];
 const VIA_ORDER = ['course', 'faculty', 'list', 'webring', 'reddit', 'github'];
-const monthYear = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+const shortMonth = dateFmt({ month: 'short', year: 'numeric', timeZone: 'UTC' });
+const monthYear = (iso) => shortMonth(new Date(`${iso}T12:00:00Z`));
 
 /** Where the finder came across a link, as a short phrase with links. */
 function viaHtml(v) {
@@ -276,7 +278,7 @@ function viaHtml(v) {
     case 'list':
       return `from <a href="${esc(v.url)}">${name(v.name)}</a>`;
     case 'reddit': {
-      const when = v.t ? ` ${new Date(v.t * 1000).toLocaleDateString('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' })}` : '';
+      const when = v.t ? ` ${shortMonth(new Date(v.t * 1000))}` : '';
       const thread = v.post ? `https://www.reddit.com/r/uwaterloo/comments/${v.post}/${v.comment ? `_/${v.comment}/` : ''}` : null;
       return thread ? `posted on <a href="${esc(thread)}">r/uwaterloo</a>${when}` : `posted on r/uwaterloo${when}`;
     }
@@ -451,7 +453,7 @@ export function resourcesSection(code, list, { known, repo, found = [] }) {
 
 /** /about/links/: what the link finder does, and how to opt out. */
 export function linksAboutPage({ meta, repo, builtAt, version }) {
-  const n = (x) => Number(x ?? 0).toLocaleString('en-CA');
+  const n = (x) => num(Number(x ?? 0));
   const body = `<article class="about">
 <header class="cal-head"><h1>uwloo’s link finder</h1>
 <p>${meta ? `${n(meta.links)} link${meta.links === 1 ? '' : 's'} for ${n(meta.courses)} course${meta.courses === 1 ? '' : 's'}, last checked ${esc(new Date(meta.generated).toLocaleDateString('en-CA', { dateStyle: 'medium', timeZone: 'America/Toronto' }))}.` : 'It hasn’t run yet.'}</p></header>

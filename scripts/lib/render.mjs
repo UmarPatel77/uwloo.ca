@@ -3,6 +3,7 @@ import { CALENDAR_PAGE, GRAD_CALENDAR_PAGE, calendarCourseUrl } from './kuali.mj
 import { ugArchiveUrl } from '../../site/route.js';
 import { FACULTY_NAMES } from './opendata.mjs';
 import { parseTerm, SEASONS, shiftTerm, termFrom, termName, termShort, yearLabel } from './terms.mjs';
+import { dateFmt } from './fmt.mjs';
 
 export const SITE = 'https://uwloo.ca';
 const FONTS = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap';
@@ -11,8 +12,16 @@ const ARCHIVES = 'https://uwaterloo.ca/academic-calendar/archives';
 
 const fmtUnits = (u) => (u == null ? null : u.toFixed(2));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const fmtDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const fmtStamp = (d) => d.toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Toronto' });
+const shortDay = dateFmt({ month: 'short', day: 'numeric', timeZone: 'UTC' });
+const fmtDate = (iso) => shortDay(new Date(`${iso}T12:00:00Z`));
+// Every page carries the same build time: formatted once.
+const stampFmt = dateFmt({ dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Toronto' });
+const stamps = new Map();
+const fmtStamp = (d) => {
+  const k = d.getTime();
+  if (!stamps.has(k)) stamps.set(k, stampFmt(d));
+  return stamps.get(k);
+};
 
 export function shell({ title, description, path, body, faculty, builtAt, version, head = '', noindex = false }) {
   return `<!doctype html>

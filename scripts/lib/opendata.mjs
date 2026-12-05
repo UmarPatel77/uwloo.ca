@@ -6,7 +6,7 @@
 //   GET /ImportantDates                          every term's dates: classes begin, drop deadlines, holidays, exams
 //   GET /ExamSchedules/{term}                    final exams, once the Registrar publishes them
 // Quest data reaches Open Data within ~48 hours. Instructor names and rooms are withheld for privacy.
-import { ageDays, getJson, HttpError, pool, readCache, writeCache } from './http.mjs';
+import { ageDays, getJson, HttpError, pool, readCache, SkipError, writeCache } from './http.mjs';
 
 export const OPENDATA_BASE = process.env.OPENDATA_BASE ?? 'https://openapi.data.uwaterloo.ca/v3';
 const KEY = process.env.UW_API_KEY ?? '';
@@ -143,8 +143,24 @@ const compRank = (c) => (COMP_ORDER.indexOf(c) + 1 || 99);
 /** When each term's sections were read from Open Data (for "seats as of"). */
 export const sectionsAsOf = {};
 
-/** Sections for every undergrad and grad course that's scheduled in `term` and has a page on the site. Cached ~20 h. */
-export async function loadSections(term, offerings, known) {
+const DAY = 86_400_000;
+/**
+ * Whether students are still moving in and out of a term's classes: before it starts, and for five weeks from
+ * the first of its first month (Waterloo's add period is about two weeks, drops run a little longer). After
+ * that its seats barely change.
+ */
+export function enrolling(term, now = new Date()) {
+  const t = Number(term);
+  const start = Date.UTC(1900 + Math.floor(t / 10), (t % 10) - 1, 1);
+  return now.getTime() < start + 35 * DAY;
+}
+
+/**
+ * Sections for every undergrad and grad course that's scheduled in `term` and has a page on the site. Read
+ * daily (cached ~20 h) while the term is enrolling, weekly after. A read cut short (out of network time, or
+ * Open Data down) keeps the previous copy for the courses it didn't reach, and is read in full next build.
+ */
+export async function loadSections(term, offerings, known, now = new Date()) {
   const seen = new Set();
   const rows = (offerings.rows[term] ?? []).filter((r) => {
     const code = codeOf({ subjectCode: r.subject, catalogNumber: r.number });
@@ -154,24 +170,28 @@ export async function loadSections(term, offerings, known) {
   });
   const path = `${CACHE}/sections2-${term}.json`; // 2: with assoc and meeting dates
   const hit = await readCache(path);
-  if (hit && ageDays(hit.fetchedAt) < 0.8) {
+  const maxAge = enrolling(term, now) ? 0.8 : 7;
+  if (hit && !hit.partial && ageDays(hit.fetchedAt) < maxAge) {
     console.log(`Sections ${term}: cached (${Object.keys(hit.data).length} courses)`);
     sectionsAsOf[term] = hit.fetchedAt;
     return hit.data;
   }
-  const data = {};
+  // By row, whichever answer comes first: the same term always makes the same file.
+  const got = new Array(rows.length);
   let failed = 0;
+  let skipped = 0;
   await pool(
     rows,
     CONCURRENCY,
-    async (r) => {
+    async (r, i) => {
       try {
         const classes = await od(`ClassSchedules/${term}/${encodeURIComponent(r.subject)}/${encodeURIComponent(r.number)}`);
-        if (!classes?.length) return;
-        data[codeOf({ subjectCode: r.subject, catalogNumber: r.number })] = classes
-          .map(toSection)
-          .sort((a, b) => compRank(a.comp) - compRank(b.comp) || a.sec.localeCompare(b.sec));
+        got[i] = classes?.length ? classes.map(toSection).sort((a, b) => compRank(a.comp) - compRank(b.comp) || a.sec.localeCompare(b.sec)) : null;
       } catch (err) {
+        if (err instanceof SkipError) {
+          skipped++;
+          return;
+        }
         failed++;
         if (failed <= 5) console.warn(`  ! sections ${term} ${r.subject} ${r.number}: ${err.message}`);
       }
@@ -183,6 +203,20 @@ export async function loadSections(term, offerings, known) {
     console.warn(`! sections ${term}: ${failed} failures, keeping previous snapshot`);
     sectionsAsOf[term] = hit.fetchedAt;
     return hit.data;
+  }
+  const data = {};
+  rows.forEach((r, i) => {
+    const code = codeOf({ subjectCode: r.subject, catalogNumber: r.number });
+    if (got[i]) data[code] = got[i];
+    else if (got[i] === undefined && skipped && hit?.data?.[code]) data[code] = hit.data[code];
+  });
+  if (skipped) {
+    // Seats "as of" the older read, since some of them are; and read in full next build.
+    const asOf = hit?.fetchedAt ?? new Date().toISOString();
+    console.warn(`! sections ${term}: ${skipped} not read (out of network time or Open Data down)${hit ? '; previous copy kept for those' : ''}`);
+    await writeCache(path, { fetchedAt: asOf, data, partial: true });
+    sectionsAsOf[term] = asOf;
+    return data;
   }
   const fetchedAt = new Date().toISOString();
   await writeCache(path, { fetchedAt, data });

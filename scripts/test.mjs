@@ -623,6 +623,156 @@ test('resources: PDF.js files the viewer loads are all there', async () => {
   for (const opt of ['wasmUrl', 'standardFontDataUrl', 'cMapUrl', 'iccUrl']) assert.ok(viewer.includes(opt), opt);
 });
 
+test('network: the build’s time budget, a host that is down, and spreading the weekly refresh', async () => {
+  const http = await import('node:http');
+  const { getJson, SkipError, HttpError, setNetBudget, resetHosts, hostsDown, refreshDue } = await import('./lib/http.mjs');
+  let hits = 0;
+  let status = 500;
+  const server = http.createServer((req, res) => {
+    hits++;
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(status === 200 ? '{"ok":true}' : '{}');
+  });
+  await new Promise((r) => server.listen(0, r));
+  const url = (p) => `http://localhost:${server.address().port}${p}`;
+  const quiet = console.warn;
+  console.warn = () => {};
+  try {
+    // Out of network time: nothing is asked, and the caller gets a SkipError to fall back on its cached copy.
+    setNetBudget(0);
+    hits = 0;
+    await assert.rejects(getJson(url('/a')), (e) => e instanceof SkipError && /out of network time/.test(e.message));
+    assert.equal(hits, 0, 'no request made once the time is up');
+    setNetBudget(Infinity);
+
+    // A host that fails 10 times in a row is given up on: the 11th request isn't made.
+    resetHosts();
+    hits = 0;
+    for (let i = 0; i < 10; i++) await assert.rejects(getJson(url(`/f${i}`), { retries: 0 }), (e) => e instanceof HttpError && e.status === 500);
+    assert.equal(hits, 10);
+    assert.deepEqual(hostsDown(), [`localhost:${server.address().port}`]);
+    await assert.rejects(getJson(url('/f10'), { retries: 0 }), (e) => e instanceof SkipError && /is down/.test(e.message));
+    assert.equal(hits, 10, 'a host that is down is not asked again');
+
+    // Any answer shows the host is up again: nine failures, a success, nine more, and it's still asked.
+    resetHosts();
+    for (let i = 0; i < 9; i++) await assert.rejects(getJson(url('/g'), { retries: 0 }));
+    status = 200;
+    assert.deepEqual(await getJson(url('/ok'), { retries: 0 }), { ok: true });
+    status = 500;
+    for (let i = 0; i < 9; i++) await assert.rejects(getJson(url('/h'), { retries: 0 }));
+    assert.deepEqual(hostsDown(), [], 'a success resets the count');
+
+    // A 429 asks to slow down; it isn't a host being down.
+    resetHosts();
+    status = 429;
+    for (let i = 0; i < 12; i++) await assert.rejects(getJson(url('/s'), { retries: 0 }), (e) => e instanceof HttpError && e.status === 429);
+    assert.deepEqual(hostsDown(), []);
+  } finally {
+    console.warn = quiet;
+    setNetBudget(Infinity);
+    resetHosts();
+    server.close();
+  }
+
+  // The weekly refresh, spread: each course comes due on its own day, once a week, about a seventh a day.
+  const DAY = 86_400_000;
+  const t0 = Date.UTC(2026, 11, 1, 9, 17);
+  const at = new Map(Array.from({ length: 700 }, (_, i) => [`pid${i}`, new Date(t0).toISOString()]));
+  const perDay = [];
+  const times = new Map();
+  for (let d = 1; d <= 14; d++) {
+    const now = t0 + d * DAY;
+    let n = 0;
+    for (const [k, f] of at) {
+      if (!refreshDue(k, f, 7, now)) continue;
+      at.set(k, new Date(now).toISOString());
+      times.set(k, (times.get(k) ?? 0) + 1);
+      n++;
+    }
+    perDay.push(n);
+  }
+  assert.ok([...times.values()].every((n) => n === 2), 'every course refreshed exactly once in each week');
+  assert.ok(perDay.every((n) => n >= 60 && n <= 140), `about a seventh a day, not all at once: ${perDay}`);
+  assert.equal(refreshDue('x', null, 7, t0), true, 'no date: due');
+  assert.equal(refreshDue('x', new Date(t0 - 8 * DAY).toISOString(), 7, t0), true, 'past a week: due');
+  assert.equal(refreshDue('x', new Date(t0 - 0.5 * DAY).toISOString(), 7, t0), false, 'fetched today: not due');
+  assert.equal(refreshDue('x', new Date(t0 - 3000 * DAY).toISOString(), 100000, t0), false, 'a local build (KUALI_MAX_AGE_DAYS=100000) goes by age alone');
+});
+
+test('open data: sections daily while a term enrolls, weekly after, and a read cut short keeps the old copy', async () => {
+  const http = await import('node:http');
+  const { spawn } = await import('node:child_process');
+  const { mkdtemp, mkdir: md, writeFile: wf, readFile: rf, rm: rmr } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { enrolling } = await import('./lib/opendata.mjs');
+  const now = new Date('2026-12-05T09:17:00Z');
+  assert.equal(enrolling('1271', now), true, 'Winter 2027 has not started');
+  assert.equal(enrolling('1269', now), false, 'Fall 2026 has settled');
+  assert.equal(enrolling('1269', new Date('2026-09-20T12:00:00Z')), true, 'three weeks into Fall');
+  assert.equal(enrolling('1269', new Date('2026-10-07T12:00:00Z')), false);
+
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push(req.url);
+    const m = /ClassSchedules\/(\d+)\/([A-Z]+)\/(\d+)/.exec(req.url);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(m ? [{ classNumber: Number(m[3]), courseComponent: 'LEC', classSection: 1, maxEnrollmentCapacity: 90, enrolledStudents: 88, scheduleData: [] }] : []));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const dir = await mkdtemp(`${tmpdir()}/sections-`);
+  const lib = new URL('./lib/', import.meta.url).href;
+  // A child process, so Open Data's address and key are read from these settings.
+  const run = (code) =>
+    new Promise((resolve, reject) => {
+      const p = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, env: { ...process.env, OPENDATA_BASE: `http://localhost:${server.address().port}/v3`, UW_API_KEY: 'test', NET_BUDGET_MIN: '' } });
+      let out = '';
+      let err = '';
+      p.stdout.on('data', (d) => (out += d));
+      p.stderr.on('data', (d) => (err += d));
+      p.on('close', (c) => (c ? reject(new Error(err)) : resolve(JSON.parse(out.trim().split('\n').at(-1)))));
+    });
+  const rows = (term) => Array.from({ length: 30 }, (_, i) => ({ id: String(i), subject: 'CS', number: String(100 + i) }));
+  const offerings = (term) => JSON.stringify({ rows: { [term]: rows(term) } });
+  const known = JSON.stringify(Array.from({ length: 30 }, (_, i) => `CS${100 + i}`));
+  const call = (term, extra = '') => `
+    import { loadSections } from '${lib}opendata.mjs';
+    import { setNetBudget } from '${lib}http.mjs';
+    ${extra}
+    console.log = () => {}; console.warn = () => {};
+    const data = await loadSections('${term}', ${offerings(term)}, new Set(${known}), new Date('${now.toISOString()}'));
+    process.stdout.write(JSON.stringify(Object.keys(data)) + '\\n');`;
+  try {
+    await md(`${dir}/.cache/opendata`, { recursive: true });
+    const old = (term, days) => wf(`${dir}/.cache/opendata/sections2-${term}.json`, JSON.stringify({ fetchedAt: new Date(now - days * 86_400_000).toISOString(), data: Object.fromEntries(rows(term).map((r) => [`CS${r.number}`, [{ old: true }]])) }));
+
+    // A settled term read three days ago is still good; an enrolling one read a day ago is read again.
+    await old('1269', 3);
+    await old('1271', 1);
+    asked.length = 0;
+    await run(call('1269'));
+    assert.equal(asked.length, 0, 'Fall 2026 (settled): weekly, so no requests');
+    const keys = await run(call('1271'));
+    assert.equal(asked.length, 30, 'Winter 2027 (enrolling): read again');
+    assert.deepEqual(keys, rows('1271').map((r) => `CS${r.number}`), 'in row order, the same every build');
+
+    // Out of network time partway: the courses not reached keep their previous sections, and it's marked to be read in full next build.
+    await old('1271', 1);
+    await run(call('1271', 'setNetBudget(0);'));
+    const kept = JSON.parse(await rf(`${dir}/.cache/opendata/sections2-1271.json`, 'utf8'));
+    assert.equal(kept.partial, true);
+    assert.equal(Object.keys(kept.data).length, 30, 'every course still has sections');
+    assert.ok(Object.values(kept.data).every((v) => v[0].old), 'the previous ones, since none was reached');
+    asked.length = 0;
+    await run(call('1271'));
+    assert.equal(asked.length, 30, 'a partial copy is read in full next build');
+    assert.equal(JSON.parse(await rf(`${dir}/.cache/opendata/sections2-1271.json`, 'utf8')).partial, undefined);
+  } finally {
+    server.close();
+    await rmr(dir, { recursive: true, force: true });
+  }
+});
+
 test('resources: files come from the release and must match their id', async () => {
   const http = await import('node:http');
   const { createHash } = await import('node:crypto');

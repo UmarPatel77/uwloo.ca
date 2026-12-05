@@ -74,7 +74,8 @@ function bySubject(courses) {
 }
 
 async function main() {
-  const builtAt = new Date();
+  // BUILT_AT (an ISO time) pins the build's clock, so two builds of the same data can be compared byte for byte.
+  const builtAt = process.env.BUILT_AT ? new Date(process.env.BUILT_AT) : new Date();
   const css = await readFile('site/style.css');
   const js = await readFile('site/app.js');
   const rjs = await readFile('site/reddit.js');
@@ -168,8 +169,10 @@ async function main() {
   if (opendata.enabled()) {
     try {
       offerings = await opendata.loadOfferings(historyWindow, curTerm);
-      for (const term of termRange(curTerm, shiftTerm(curTerm, SECTION_TERMS - 1))) {
-        if (offerings.terms[term]?.published) sections[term] = await opendata.loadSections(term, offerings, known);
+      // The term students are enrolling in goes first: if network time runs short, the settled one waits.
+      const secTerms = termRange(curTerm, shiftTerm(curTerm, SECTION_TERMS - 1));
+      for (const term of [...secTerms].sort((a, b) => opendata.enrolling(b, builtAt) - opendata.enrolling(a, builtAt))) {
+        if (offerings.terms[term]?.published) sections[term] = await opendata.loadSections(term, offerings, known, builtAt);
       }
     } catch (err) {
       console.warn(`! Open Data unavailable (${err.message}); building without offerings`);

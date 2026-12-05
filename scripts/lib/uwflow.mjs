@@ -10,6 +10,7 @@
 // people asked to take down; the build drops them.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { esc, fmtCode, slug } from './requisites.mjs';
+import { dateFmt, num } from './fmt.mjs';
 
 const ENDPOINT = process.env.UWFLOW_GRAPHQL ?? 'https://uwflow.com/graphql';
 export const CACHE = '.cache/uwflow/flow.json';
@@ -139,8 +140,9 @@ export async function loadFlow({ fetchImpl = fetch, path = CACHE, now = Date.now
 // ---------------- the section ----------------
 
 const pct = (x) => (x == null ? null : `${Math.round(x * 100)}%`);
-const n = (k, w) => `${k.toLocaleString('en-CA')} ${w}${k === 1 ? '' : 's'}`;
-const month = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const n = (k, w) => `${num(k)} ${w}${k === 1 ? '' : 's'}`;
+const shortMonth = dateFmt({ month: 'short', year: 'numeric', timeZone: 'UTC' });
+const month = (d) => (d ? shortMonth(new Date(`${d}T12:00:00Z`)) : '');
 
 function clip(text) {
   if (text.length <= CLIP) return esc(text);

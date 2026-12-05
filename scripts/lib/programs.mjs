@@ -6,7 +6,7 @@
 //   GET /policy/{catalogId}/{pid}    one policy; S17gweg46 is Invalid Credential Combinations
 // Pages: /programs/ (all of them), /programs/{slug}/ (one), /programs/combinations/ (what can't go together).
 // Course pages get "Counts toward": every program that lists the course by name.
-import { ageDays, getJson, pool, readCache, writeCache } from './http.mjs';
+import { ageDays, getJson, pool, readCache, refreshDue, SkipError, writeCache } from './http.mjs';
 import { CALENDAR_PAGE, KUALI_BASE } from './kuali.mjs';
 import { shell } from './render.mjs';
 import { codesIn, esc, find, findAll, fmtCode, linkCodes, nodeToTree, norm, parseHtml, renderTree, slug, textOf } from './requisites.mjs';
@@ -87,7 +87,7 @@ export async function loadPrograms(cat) {
       const path = `${dir}/${entry.pid}.json`;
       const hit = await readCache(path);
       const versionChanged = hit && entry.id && hit.version && hit.version !== entry.id;
-      const stale = hit && cat.status !== 'past' && ageDays(hit.fetchedAt) > LIVE_MAX_AGE_DAYS;
+      const stale = hit && cat.status !== 'past' && refreshDue(entry.pid, hit.fetchedAt, LIVE_MAX_AGE_DAYS);
       let detail = hit?.data ?? null;
       if (!hit || versionChanged || stale) {
         try {
@@ -96,7 +96,7 @@ export async function loadPrograms(cat) {
           fetched++;
         } catch (err) {
           if (!detail) failed++;
-          if (failed <= 10) console.warn(`  ! program ${entry.code ?? entry.pid}: ${err.message}${detail ? ' (kept cached copy)' : ''}`);
+          if (!(err instanceof SkipError && detail) && failed <= 10) console.warn(`  ! program ${entry.code ?? entry.pid}: ${err.message}${detail ? ' (kept cached copy)' : ''}`);
         }
       }
       details.set(entry.pid, detail);
