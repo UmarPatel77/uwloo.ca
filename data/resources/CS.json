@@ -1,0 +1,26 @@
+[
+  {
+    "id": "12e753b68e51",
+    "codes": [
+      "CS499R"
+    ],
+    "slug": "arrange",
+    "kind": "other",
+    "title": "How to arrange CS 499R",
+    "by": "Cheriton School of Computer Science",
+    "added": "2026-12-08",
+    "note": "A reading course has no class to enrol in. You find a CS faculty member willing to take it on, agree in detail on the work and on how much the instructor is involved, and hand a CS advisor the form with the instructor’s signature.",
+    "parts": [
+      {
+        "n": 1,
+        "title": "The School’s page on CS 499R: who it’s for and how it’s set up",
+        "url": "https://cs.uwaterloo.ca/current/courses/course_descriptions/cDescr/CS499R"
+      },
+      {
+        "n": 2,
+        "title": "The form the instructor signs (PDF)",
+        "url": "https://cs.uwaterloo.ca/current/courses/course_descriptions/cDescr/CS499R_FillableForm.pdf"
+      }
+    ]
+  }
+]

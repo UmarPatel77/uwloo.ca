@@ -27,7 +27,7 @@ export const LISTS = {
 };
 
 /** What kind of route a line is, in the words /exchange/ uses. */
-export const KINDS = { abroad: 'Abroad', lop: 'Letter of Permission', uw: 'At Waterloo', exam: 'Supplemental exam', college: 'College transfer', prereq: 'PharmD prerequisite', theirs: 'Athabasca’s decision' };
+export const KINDS = { abroad: 'Abroad', lop: 'Letter of Permission', laurier: 'At Laurier', uw: 'At Waterloo', exam: 'Supplemental exam', college: 'College transfer', prereq: 'PharmD prerequisite', theirs: 'Athabasca’s decision' };
 /** A row's kind. Engineering's rows at a Canadian school were taken online during an exchange somewhere else: the
  *  case its Letter of Permission page gives. row: {by, school}. */
 export const kindOf = (idx, row) =>

@@ -529,6 +529,13 @@ test('resources: the catalogue as it stands, and MATH 135’s practice by topic'
   assert.equal(e.parts.length, 9);
   assert.ok(e.parts.every((p, i) => p.n === i + 1 && p.title.startsWith(`Q${i + 1} · `) && p.url === `https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q${i + 1}dtt.php` && !p.file), 'links to the instructor’s own pages, nothing hosted');
   assert.match(e.parts[2].title, /Strong induction/);
+  // Two more sets of links: how to arrange a reading course, and where a fund's tools are.
+  const r = entries.find((x) => x.codes[0] === 'CS499R');
+  assert.deepEqual([r.kind, r.parts.length, r.parts.every((p) => p.url.startsWith('https://cs.uwaterloo.ca/current/courses/course_descriptions/cDescr/CS499R'))], ['other', 2, true]);
+  const lab = entries.find((x) => x.slug === 'labs');
+  assert.deepEqual(lab.codes, ['AFM328', 'AFM329', 'AFM428', 'AFM429'], 'one entry, on all four courses’ pages');
+  assert.ok(lab.parts.every((p) => /^https:\/\/(uwaterloo\.ca\/school-of-accounting-and-finance\/|artslab\.uwaterloo\.ca\/)/.test(p.url)));
+  assert.ok(entries.every((x) => x.parts.every((p) => !p.file)), 'links only so far: nothing hosted, so no permission to record');
   assert.match(e.parts[6].title, /Rational Roots/);
   const html = resourcesSection('MATH135', [e], { known: { has: () => false, href: () => null }, repo: 'UmarPatel77/uwloo.ca', found: [] });
   assert.match(html, /Q3 · Strong induction: prove a closed form for a recurrence<\/a>/);
@@ -4659,6 +4666,64 @@ const chgCat = (label, start, courses, o = {}) => ({ label, start, yearCode: `${
 const oldCat = (label, start, source, courses) => chgCat(label, start, courses, { kind: 'oldug', source });
 const needs = (...codes) => [{ type: 'rule', lead: 'Must have completed the following:', courses: codes.map((code) => ({ code })) }];
 
+test('changes: a year’s changes as data (/changes/2627.json)', async () => {
+  const { diffCatalogs, exportChanges } = await import('./lib/changes.mjs');
+  const { changesIndexPage, changesYearPage } = await import('./lib/changelog.mjs');
+  const prev = chgCat('2025–26', 2025, [
+    kCourse('MSCI261', 'Engineering Economics', { pid: 'p1' }),
+    kCourse('ENGL244', 'Black Writing'),
+    kCourse('BIOL120', 'Introduction to Plant Structure'),
+    kCourse('AVIA416', 'Aviation Sustainability', { units: 1, crossListed: ['GEOG416'] }),
+    kCourse('GEOG416', 'Aviation Sustainability', { units: 1, crossListed: ['AVIA416'] }),
+    kCourse('CS100', 'Computing Through Applications'),
+    kCourse('CS135', 'Designing Functional Programs', { prereq: needs('MATH135') }),
+    kCourse('CS136', 'Algorithm Design'),
+  ]);
+  const next = chgCat('2026–27', 2026, [
+    kCourse('MSE261', 'Engineering Economics', { pid: 'p1' }),
+    kCourse('ENGL328', 'Black Writing in Canada', { notesHtml: '<p>[Note: Formerly ENGL 244]</p>' }),
+    kCourse('BIOL220', 'Introduction to Plant Structure'),
+    kCourse('AVIA416', 'Aviation Sustainability'),
+    kCourse('CS135', 'Designing Functional Programs', { prereq: needs('MATH137') }),
+    kCourse('CS136', 'Elementary Algorithm Design'),
+    kCourse('CS200', 'Something New'),
+  ]);
+  const d = diffCatalogs(prev, next);
+  const out = exportChanges(d, { site: 'https://uwloo.ca', built: '2026-12-08' });
+  assert.deepEqual([out.page, out.fields, out.built], ['https://uwloo.ca/changes/2627/', 'https://uwloo.ca/changes/#data-h', '2026-12-08']);
+  assert.deepEqual([out.from, out.to], [{ calendar: '2025–26', year: '2526', records: 'kuali' }, { calendar: '2026–27', year: '2627', records: 'kuali' }]);
+  assert.deepEqual(out.compares, { new_and_gone: true, requisites: true });
+  assert.deepEqual(out.counts, d.stats);
+  const by = Object.fromEntries(out.courses.map((c) => [c.code, c]));
+  assert.deepEqual(out.courses.map((c) => c.code), [...out.courses.map((c) => c.code)].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), 'in order');
+  // A code that's gone: where it carries on, and how uwloo knows.
+  assert.deepEqual(by.MSCI261, { code: 'MSCI261', subject: 'MSCI', title: 'Engineering Economics', change: 'gone', now: ['MSE261'], how: 'renumbered', basis: 'course id', page: 'https://uwloo.ca/msci261/' });
+  assert.deepEqual([by.ENGL244.now, by.ENGL244.how, by.ENGL244.basis], [['ENGL328'], 'renumbered', 'formerly'], 'the new course says so');
+  assert.deepEqual([by.BIOL120.now, by.BIOL120.how, by.BIOL120.basis], [['BIOL220'], 'renumbered', 'title'], 'only a matching title: an inference, and said to be');
+  assert.deepEqual(by.GEOG416, { code: 'GEOG416', subject: 'GEOG', title: 'Aviation Sustainability', change: 'gone', now: ['AVIA416'], how: 'listing', page: 'https://uwloo.ca/geog416/' }, 'a listing dropped: no basis to give');
+  assert.deepEqual(by.CS100, { code: 'CS100', subject: 'CS', title: 'Computing Through Applications', change: 'gone', now: [], page: 'https://uwloo.ca/cs100/' });
+  // New codes, and courses that stayed and changed.
+  assert.deepEqual([by.MSE261.change, by.MSE261.was], ['new', ['MSCI261']]);
+  assert.deepEqual([by.CS200.change, by.CS200.was], ['new', undefined]);
+  assert.deepEqual(by.AVIA416, { code: 'AVIA416', subject: 'AVIA', title: 'Aviation Sustainability', change: 'changed', units: [1, 0.5], listings_lost: ['GEOG416'], page: 'https://uwloo.ca/avia416/' });
+  assert.deepEqual([by.CS135.change, by.CS135.requisites_changed], ['changed', ['pre']]);
+  assert.deepEqual([by.CS136.change, by.CS136.title_was], ['changed', 'Algorithm Design']);
+  assert.doesNotThrow(() => JSON.parse(JSON.stringify(out)));
+  // Across an Open Data year and a real calendar, new and gone don't compare, and the file says so.
+  const od = diffCatalogs(oldCat('2021–22', 2021, 'opendata', [oCourse('CS100', 'A', 1)]), oldCat('2022–23', 2022, 'calendar', [oCourse('CS100', 'A', 1)]));
+  assert.deepEqual(exportChanges(od).compares, { new_and_gone: false, requisites: false });
+  assert.deepEqual(exportChanges(od).from.records, 'opendata');
+  // The pages say where the data is and what's in it.
+  const ctx = { builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' };
+  const index = changesIndexPage({ ...ctx, diffs: [d] });
+  assert.match(index, /<h2 id="data-h">As data<\/h2>/);
+  assert.match(index, /<a href="\/changes\/2627\.json">2026–27<\/a>/);
+  // Every field a course can carry is explained on the page.
+  for (const f of new Set([...out.courses.flatMap((c) => Object.keys(c)), 'listing_of', 'listings_gained'])) assert.match(index, new RegExp(`<code>${f}</code>`), `${f} is explained`);
+  const known = { has: () => true, href: (c) => `/${c.toLowerCase()}/` };
+  assert.match(changesYearPage({ ...ctx, diff: d, diffs: [d], known }), /This page as data: <a href="\/changes\/2627\.json">2627\.json<\/a> · <a href="\/changes\/#data-h">what’s in it<\/a>/);
+});
+
 test('changes: a course worth fewer units that lost one of its codes (AVIA 416 and GEOG 416)', async () => {
   const { diffCatalogs, phrases, compactChanges } = await import('./lib/changes.mjs');
   const { entryText, statWords } = await import('./lib/changelog.mjs');
@@ -6079,10 +6144,10 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.match(hub, /<h2 id="fail-h">Clearing a failed course<\/h2>/);
   assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <span class="t">online<\/span>, <b>MATH 137<\/b> <span class="t">online<\/span><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
   assert.match(hub, /<ul class="el-kinds">\n<li><b class="kd kd-abroad">Abroad<\/b> <span>On exchange at a partner university\.<\/span><\/li>/);
-  assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 7, 'every kind, once');
+  assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 8, 'every kind, once');
   assert.doesNotMatch(L.elsewherePage({ model: L.model({ math: L.readMath(MATH_PAGE) }), builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' }), /id="fail-h"/, 'no table read: no section');
   // What kind of route a line is.
-  assert.deepEqual(Object.keys(L.KINDS), ['abroad', 'lop', 'uw', 'exam', 'college', 'prereq', 'theirs']);
+  assert.deepEqual(Object.keys(L.KINDS), ['abroad', 'lop', 'laurier', 'uw', 'exam', 'college', 'prereq', 'theirs']);
   assert.deepEqual(
     [['math', {}], ['eng', { country: 'Singapore' }], ['eng', { country: 'Canada' }], ['eng', { via: 'National University of Singapore' }], ['first', {}], ['pharm', {}], ['college', {}], ['au', {}]].map(([by, sch]) => L.kindOf({ by }, sch)),
     ['abroad', 'abroad', 'lop', 'lop', 'lop', 'prereq', 'college', 'theirs'],
@@ -6099,6 +6164,36 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.equal(livPage.match(/Mathematics also lists it/g).length, 2, 'not on a course it lists once');
   const livSec = L.elsewhereSection('CS486', liv.byCourse.get('CS486'));
   assert.match(livSec, /<b class="kd kd-abroad">Abroad<\/b> Mathematics, May 3, 2023<\/span><span class="t el-when el-two">Mathematics also lists it as CS 1XX \(not for CS majors\), May 30, 2023\. Ask Mathematics which is yours\.<\/span>/);
+});
+
+test('elsewhere: a course Laurier teaches says how to get into it', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const bus = { code: 'BUS231W', title: 'Business Law (WLU)', description: 'Taught at Wilfrid Laurier University. Refer to WLU Undergraduate Calendar for course description.' };
+  const econ = { code: 'ECON120W', title: 'Introduction to Microeconomics (WLU)', description: 'Taught at Wilfrid Laurier University.' };
+  assert.deepEqual([bus, econ, { code: 'BUS111W', title: 'Understanding the Business Environment', description: 'Taught at Wilfrid Laurier University.' }, { code: 'CS135', title: 'Designing Functional Programs', description: '' }, { code: 'ARTS130W', title: 'A Seminar', description: 'Writing-intensive.' }, null].map(L.atLaurier), [true, true, true, false, false, false], 'a W on the end and the calendar saying so');
+  const sec = L.laurierSection(bus);
+  assert.match(sec, /<h2 id="laurier-h">Taught at Laurier: how to get in<\/h2>/);
+  assert.match(sec, /<b class="kd kd-laurier">At Laurier<\/b> BUS 231W is Laurier’s BU 231 on your Waterloo record/);
+  assert.match(sec, /<li><b>On campus<\/b> <span>Look for it in Waterloo’s Schedule of Classes\. If the course and section are listed, enrol on Quest like any Waterloo course/);
+  assert.match(sec, /Section 999 is reserved for double-degree students/);
+  assert.match(sec, /<li><b>Online<\/b> <span>Laurier’s Online Learning version goes through the Cross-Registration Form/);
+  assert.match(sec, new RegExp(`<a href="${L.XREG_FORM.replace(/[.?]/g, '\\$&')}">The Registrar’s Cross-Registration Form</a>`));
+  // Any other subject: the form, on campus or online; nothing about Quest or Laurier's BU numbers.
+  const other = L.laurierSection(econ);
+  assert.match(other, /ECON 120W is a Laurier course on your Waterloo record\./);
+  assert.match(other, /<li><b>On campus or online<\/b> <span>It goes through the Cross-Registration Form: one a term, signed by your academic advisor/);
+  assert.doesNotMatch(other, /Schedule of Classes|BU 120|double-degree/);
+  assert.equal(L.laurierSection({ code: 'CS135', title: 'Designing Functional Programs', description: '' }), '');
+  const m = L.model({ math: L.readMath(MATH_PAGE) });
+  const known = { href: (c) => `/${c.toLowerCase()}/` };
+  const hub = L.elsewherePage({ model: m, known, laurier: [econ, bus], builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(hub, /<h2 id="laurier-h">At Laurier<\/h2>/);
+  assert.match(hub, /a Laurier course ends in W: <a class="cc" href="\/bus231w\/">BUS 231W<\/a>, <a class="cc" href="\/econ120w\/">ECON 120W<\/a>\./, 'the calendar’s Laurier courses, in order');
+  assert.match(hub, /<a href="#laurier-h">At Laurier<\/a> <a href="#how-h">/);
+  assert.match(hub, /Laurier courses go by cross-registration instead \(<a href="#laurier-h">At Laurier<\/a>\)\./);
+  const none = L.elsewherePage({ model: m, known, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.doesNotMatch(none, /id="laurier-h"|href="#laurier-h"/, 'no Laurier courses given: no section, and no link to one');
+  assert.match(none, /Laurier courses go by cross-registration instead\./);
 });
 
 test('elsewhere: the monthly reader reads the other four lists too', async () => {

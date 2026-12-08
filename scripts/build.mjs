@@ -10,11 +10,11 @@ import * as programsLib from './lib/programs.mjs';
 import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, wordsFits } from './lib/pathways.mjs';
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
-import { compactChanges, diffAll, formerCodes } from './lib/changes.mjs';
+import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
-import { clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
+import { atLaurier, clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, laurierSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
@@ -326,7 +326,8 @@ async function main() {
   };
   const away = elsewhereModel({ math: awayFiles.math?.schools ?? [], eng: awayFiles.eng?.pages ?? [], pharm: awayFiles.pharm?.schools ?? [], first: awayFiles.first?.rows ?? [], colleges: awayFiles.college?.pages ?? [], au: awayFiles.au?.rows ?? [] }, { resolve: (c) => (inCalendar(today(c)) ? today(c) : known.has(c) || retired.has(c) ? c : '') });
   // A course's page: the ways to clear it once failed (First-Year Engineering's table), then the courses elsewhere.
-  const awayFor = (code) => `${clearSection(code, away, { known: linkable })}${elsewhereSection(code, away.byCourse.get(code))}`;
+  // (And for a course Laurier teaches, how to get into it.)
+  const awayFor = (code, course) => `${laurierSection(course)}${clearSection(code, away, { known: linkable })}${elsewhereSection(code, away.byCourse.get(code))}`;
   {
     const n = elsewhereCount(away);
     console.log(`Courses elsewhere: ${n.schools} universities, ${n.courses} courses, ${n.hits} approvals; ${away.byCourse.size} Waterloo courses they counted as`);
@@ -591,7 +592,7 @@ async function main() {
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
         changeNote: changeNoteFor(code, cat),
         topics: topicsFor(code),
-        elsewhere: cat.level === 'grad' ? '' : awayFor(code),
+        elsewhere: cat.level === 'grad' ? '' : awayFor(code, course),
       }),
     ]);
     sitemap.push(`/${slug(code)}/`);
@@ -735,6 +736,10 @@ async function main() {
     sitemap.push(`/changes/${d.to.yearCode}/`);
   }
   pages.push(['changes/index.html', changesIndexPage({ ...ctxBase, diffs: ugDiffs })]);
+  // The same changes as data, for anyone building on them: /changes/2627.json, and index.json to find them.
+  const builtDay = ctxBase.builtAt.toISOString().slice(0, 10);
+  for (const d of ugDiffs) pages.push([`changes/${d.to.yearCode}.json`, JSON.stringify(exportChanges(d, { site: SITE, built: builtDay }))]);
+  pages.push(['changes/index.json', JSON.stringify({ about: 'Calendar changes on uwloo.ca, one file per Undergraduate Calendar against the one before it.', fields: `${SITE}/changes/#data-h`, built: builtDay, years: ugDiffs.map((d) => ({ calendar: d.to.label, against: d.from.label, data: `${SITE}/changes/${d.to.yearCode}.json`, page: `${SITE}/changes/${d.to.yearCode}/`, counts: d.stats })) })]);
   sitemap.push('/changes/');
 
   // Grad term pages (/1249/cs): one subject exactly as that term's Graduate Calendar has it.
@@ -826,7 +831,7 @@ async function main() {
   sitemap.push('/topics/');
   // /exchange/: courses at other universities that have counted here, a page per university; /cpa/.
   if (away.schools.size) {
-    pages.push(['exchange/index.html', elsewherePage({ ...ctxBase, model: away, read: awayRead, known: linkable })]);
+    pages.push(['exchange/index.html', elsewherePage({ ...ctxBase, model: away, read: awayRead, known: linkable, laurier: [...((current ?? ug.at(-1))?.courses.values() ?? [])].filter(atLaurier) })]);
     sitemap.push('/exchange/');
     for (const s of away.schools.values()) {
       pages.push([`exchange/${s.slug}/index.html`, schoolPage(s, { ...ctxBase, known: linkable, titleOf })]);

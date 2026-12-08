@@ -870,6 +870,7 @@ export const ONLINE_EXAMS = 'https://uwaterloo.ca/the-centre/academics/final-exa
 export const KINDS = {
   abroad: { name: 'Abroad', what: 'On exchange at a partner university.' },
   lop: { name: 'Letter of Permission', what: 'One course at another university, often online, approved before you enrol.' },
+  laurier: { name: 'At Laurier', what: 'A Laurier course on your Waterloo record, by cross-registration.' },
   uw: { name: 'At Waterloo', what: 'Another Waterloo course in a failed one’s place.' },
   exam: { name: 'Supplemental exam', what: 'An exam and no course, to clear a failed Engineering course.' },
   college: { name: 'College transfer', what: 'Credit for college courses when you’re admitted.' },
@@ -973,6 +974,50 @@ export function elsewhereSection(code, hits, { shown = 8 } = {}) {
 </section>`;
 }
 
+export const XREG_FORM = 'https://uwaterloo.ca/the-centre/sites/default/files/uploads/documents/cross-registration_august_2024.pdf';
+export const LAURIER_BUS = 'https://uwaterloo.ca/math-business-accounting-programs/current-students/business-courses-wilfrid-laurier-university';
+/** A course Waterloo lists and Laurier teaches (BUS 231W, ECON 120W): its code ends in W and the calendar says so. */
+export const atLaurier = (c) => /\d{3}W$/.test(c?.code ?? '') && /Wilfrid Laurier|\(WLU\)/i.test(`${c?.title ?? ''} ${c?.description ?? ''}`);
+// The Registrar's Cross-Registration Form (August 2024) and the Math/Business page on Laurier's business courses.
+const LAURIER_QUEST = 'Look for it in Waterloo’s Schedule of Classes. If the course and section are listed, enrol on Quest like any Waterloo course, and choose it during course selection, since space is tight. Section 999 is reserved for double-degree students. Not listed, or Quest won’t let you in? Ask the special advisor for Laurier business courses.';
+const LAURIER_FORM = 'the Cross-Registration Form: one a term, signed by your academic advisor and emailed to Laurier. You’re in once the course shows on Quest and you’ve paid Waterloo.';
+const LAURIER_RULES = 'Add by Laurier’s deadline; drop on Quest, by Waterloo’s. Tuition goes to Waterloo, and Laurier may charge its own fee for an online course.';
+const LAURIER_LINKS = `<a href="${XREG_FORM}">The Registrar’s Cross-Registration Form</a> · <a href="${LAURIER_BUS}">Laurier business courses for Waterloo students</a>`;
+
+/** A Laurier-taught course's page (atLaurier): how to get into it, which isn't the way for a Waterloo course. */
+export function laurierSection(course) {
+  if (!atLaurier(course)) return '';
+  const code = fmtCode(course.code);
+  const bus = /^BUS\d/.test(course.code);
+  const ways = bus
+    ? `<li><b>On campus</b> <span>${LAURIER_QUEST}</span></li>
+  <li><b>Online</b> <span>Laurier’s Online Learning version goes through ${LAURIER_FORM}</span></li>`
+    : `<li><b>On campus or online</b> <span>It goes through ${LAURIER_FORM}</span></li>`;
+  return `<section aria-labelledby="laurier-h" class="el-sec">
+  <h2 id="laurier-h">Taught at Laurier: how to get in</h2>
+  <p>${kd('laurier')} ${esc(code)} is ${bus ? `Laurier’s BU ${esc(course.code.replace(/^BUS|W$/g, ''))}` : 'a Laurier course'} on your Waterloo record${bus ? ', and the route depends on how the section is taught' : ''}.</p>
+  <ul class="el-ways">
+  ${ways}
+  </ul>
+  <p class="t">${LAURIER_RULES}${bus ? ' Only Waterloo undergraduates in a degree program can take these, and not usually when Waterloo offers a course that would do.' : ''} ${LAURIER_LINKS} · <a href="/exchange/#laurier-h">Every Laurier course in the calendar</a></p>
+</section>`;
+}
+
+/** /exchange/#laurier-h: cross-registration, and the Laurier courses the calendar lists. courses: [{code}]. */
+function laurierPart(courses, known) {
+  if (!courses?.length) return '';
+  const link = courseLink(known);
+  return `<section aria-labelledby="laurier-h"><h2 id="laurier-h">At Laurier</h2>
+<p>${kd('laurier')} Waterloo undergraduates can take Laurier’s courses on their Waterloo record. It isn’t a Letter of Permission: it’s cross-registration, and tuition still goes to Waterloo.</p>
+<ul class="el-ways">
+<li><b>Business, on campus</b> <span>${LAURIER_QUEST}</span></li>
+<li><b>Anything else</b> <span>Laurier’s online business courses, and its courses in every other subject, go through ${LAURIER_FORM}</span></li>
+</ul>
+<p>${LAURIER_RULES} Laurier’s business courses aren’t usually open to you when Waterloo offers a course that would do. ${LAURIER_LINKS}</p>
+<p class="t">In Waterloo’s calendar, a Laurier course ends in W: ${[...courses].sort((a, b) => natural(a.code, b.code)).map((c) => link(c.code)).join(', ')}.</p>
+</section>`;
+}
+
 /** How many of a school's courses are of each kind: "Abroad 178 · Letter of Permission 9". */
 function countsBy(s) {
   return KIND_ORDER.map((k) => [k, s.courses.filter((c) => c.as.some((h) => kindOf(h, s) === k)).length])
@@ -1044,7 +1089,7 @@ ${rows.map(row).join('\n')}
 }
 
 /** /exchange/: every school, by country, and how a course from elsewhere comes to count. */
-export function elsewherePage({ model: m, read = {}, known, builtAt, version }) {
+export function elsewherePage({ model: m, read = {}, known, laurier = [], builtAt, version }) {
   const total = countOf(m);
   const byCountry = new Map();
   for (const s of m.schools.values()) {
@@ -1072,9 +1117,10 @@ export function elsewherePage({ model: m, read = {}, known, builtAt, version }) 
 <ul class="el-kinds">
 ${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).join('\n')}
 </ul>
-<p class="plinks tp-jump">${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')} <a href="#fail-h">Clearing a failed course</a> <a href="#how-h">How it counts</a> <a href="#rules-h">Each faculty’s rules</a></p>
+<p class="plinks tp-jump">${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')} <a href="#fail-h">Clearing a failed course</a>${laurier.length ? ' <a href="#laurier-h">At Laurier</a>' : ''} <a href="#how-h">How it counts</a> <a href="#rules-h">Each faculty’s rules</a></p>
 ${sections}
 ${failSection(m, known)}
+${laurierPart(laurier, known)}
 <section aria-labelledby="lists-h"><h2 id="lists-h">What each list means</h2>
 <ul class="el-how">
 <li>${kd('abroad')} <b>Mathematics</b> and <b>Engineering</b>: exchange. Mathematics lists what it has approved for a course at a partner university; Engineering lists what its students took there, program by program, and what each course counted as.</li>
@@ -1089,7 +1135,7 @@ ${failSection(m, known)}
 <li><b>It’s approved course by course.</b> Waterloo’s department for the subject decides what a course counts as: an exact equivalent (CS 488), or an unspecified one (CS 4XX), a course in that subject at that level with no exact match here. Mathematics says an unspecified credit can fill a general requirement (“a 400-level CS course”) and can’t replace a course a plan names. <a href="${MATH_RULES}">Mathematics’ exchange rules</a></li>
 <li><b>These lists are what was approved before.</b> ${SAID} Mathematics says a course already on its exchange list needs no new request; anything else needs its Course Approval Request before you go.</li>
 <li><b>It comes back as a transfer credit.</b> It counts toward your degree and as a prerequisite, and its grade isn’t factored into your Waterloo averages. In Mathematics, one exchange term brings back 2.5 units at most, and students who already hold more than 7.5 units of transfer credit can’t go on exchange. <a href="${NO_GRADE_URL}">Psychology’s notes on exchange grades</a></li>
-<li id="lop-h"><b>Not on exchange? A Letter of Permission.</b> For a course at another university (Athabasca’s online courses, a summer course near home), Waterloo’s form has to be in, with your advisor’s approval and the department’s for each course, before the course starts ($30). You need 60% for the credit, and the other university sends your transcript to Waterloo afterwards. Laurier courses go by cross-registration instead. <a href="${LOP_URL}">The Registrar’s Letter of Permission page</a></li>
+<li id="lop-h"><b>Not on exchange? A Letter of Permission.</b> For a course at another university (Athabasca’s online courses, a summer course near home), Waterloo’s form has to be in, with your advisor’s approval and the department’s for each course, before the course starts ($30). You need 60% for the credit, and the other university sends your transcript to Waterloo afterwards. Laurier courses go by cross-registration instead${laurier.length ? ' (<a href="#laurier-h">At Laurier</a>)' : ''}. <a href="${LOP_URL}">The Registrar’s Letter of Permission page</a></li>
 <li><b>At another Ontario university or college.</b> Waterloo points to ONTransfer’s course-to-course guide for how courses elsewhere in Ontario have transferred here. <a href="${TRANSFER_URL}">Waterloo’s transfer credit policies</a> · <a href="https://www.ontransfer.ca/i/ontransfer+search_course_transfers">ONTransfer’s search</a></li>
 <li><b>For the CPA.</b> <a href="/cpa/">The courses CPA Ontario asks for</a>, at Waterloo and at Athabasca.</li>
 </ul>

@@ -161,7 +161,7 @@ if (q) { box.value = q; apply(); }
     title: `What ${d.pending ? 'changes' : 'changed'} in the ${d.to.label} calendar | uwloo`,
     description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars: units, cross-listings, new codes, courses gone, titles and requisites, by subject.`,
     path: `/changes/${d.to.yearCode}/`,
-    body,
+    body: `${body}\n<p class="t chg-data">This page as data: <a href="/changes/${d.to.yearCode}.json">${d.to.yearCode}.json</a> · <a href="/changes/#data-h">what’s in it</a></p>`,
     builtAt,
     version,
   });
@@ -185,6 +185,19 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, without one of its codes, or gone. Which calendar’s rules you follow depends on when you started or declared your plan (your advisor can confirm), so a change like that is worth raising well before the term you planned the course for.</p>
 <p><a href="/pathways/">Pathways</a> checks your own plan against these changes: it flags a course in your grid, or one your plans name, that changed since the calendar you follow. Each course’s page says what changed in every calendar it’s been in.</p>
 <p class="t">uwloo compares the calendars itself, each year against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>, whose agendas are public but run to thousands of pages. The calendar is the authority; this is a reading aid.</p>
+</section>
+<section aria-labelledby="data-h"><h2 id="data-h">As data</h2>
+<p>Each year’s changes are a JSON file too, free to use in whatever you’re building: ${[...diffs].reverse().map((d) => `<a href="/changes/${d.to.yearCode}.json">${esc(d.to.label)}</a>`).join(', ')}. <a href="/changes/index.json">index.json</a> lists them.</p>
+<p>One entry per course that changed:</p>
+<ul class="chg-fields">
+<li><code>code</code>, <code>subject</code>, <code>title</code>, and <code>page</code>, the course’s page here</li>
+<li><code>change</code>: <code>new</code>, <code>gone</code> or <code>changed</code></li>
+<li>A new code: <code>was</code>, the codes the course had before; <code>listing_of</code>, the course it’s another listing of</li>
+<li>A code that’s gone: <code>now</code>, the codes it carries on under; <code>how</code>, <code>renumbered</code> or <code>listing</code> (its other listing stays)</li>
+<li><code>basis</code>, how uwloo knows a renumbered course is the same one: <code>course id</code>, <code>formerly</code> (the new course says so) or <code>title</code> (the same title, and the same number or subject: an inference, so check it)</li>
+<li><code>units</code>: before and after; <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
+</ul>
+<p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t. Unofficial, like the page.</p>
 </section>`;
   return shell({
     title: 'Calendar changes: what changed each year | uwloo',

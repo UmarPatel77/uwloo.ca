@@ -343,6 +343,63 @@ export function phrases(e, fmt = (c) => c) {
   return out;
 }
 
+/**
+ * A calendar's changes as data for anyone to use: /changes/2627.json. One entry per course that changed, in words a
+ * program can read without knowing this file:
+ *   change: 'new' | 'gone' | 'changed'
+ *   was, listing_of                 new: the codes it had before; the course it's another listing of
+ *   now, how, basis                 gone: the codes it carries on under; 'renumbered' or 'listing' (its other listing
+ *                                   stays); and how uwloo knows it's the same course: 'course id' (the registrar's
+ *                                   or the calendar's own ID), 'formerly' (the new course says "Formerly …") or
+ *                                   'title' (same title, and the same number or subject: an inference)
+ *   units: [before, after], title_was, listings_gained, listings_lost, requisites_changed: ['pre', 'co', 'anti']
+ */
+export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {}) {
+  const A = d.from.courses;
+  const B = d.to.courses;
+  const basis = (old, now) => {
+    const a = A.get(old);
+    const b = B.get(now);
+    if (!a || !b) return null;
+    if ((a.cid && a.cid === b.cid) || (a.pid && a.pid === b.pid)) return 'course id';
+    return formerCodes(b).includes(old) ? 'formerly' : 'title';
+  };
+  const side = (cat) => ({ calendar: cat.label, year: cat.yearCode ?? null, records: kindOf(cat) });
+  const courses = [...d.items.values()]
+    .sort((x, y) => byCode(x.code, y.code))
+    .map((e) => {
+      const out = { code: e.code, subject: e.subject, title: e.title, change: e.state === 'same' ? 'changed' : e.state };
+      if (e.was) out.was = e.was;
+      if (e.of) out.listing_of = e.of;
+      if (e.state === 'gone') {
+        out.now = e.to ?? [];
+        if (e.how) out.how = e.how;
+        const how = e.how === 'renumbered' ? uniq((e.to ?? []).map((n) => basis(e.code, n)).filter(Boolean)) : [];
+        if (how.length) out.basis = how.includes('title') ? 'title' : how.includes('formerly') ? 'formerly' : 'course id';
+      }
+      if (e.units) out.units = e.units;
+      if (e.named) out.title_was = e.named[0];
+      if (e.gained) out.listings_gained = e.gained;
+      if (e.lost) out.listings_lost = e.lost;
+      if (e.reqs) out.requisites_changed = e.reqs;
+      out.page = `${site}/${e.code.toLowerCase()}/`;
+      return out;
+    });
+  return {
+    about: 'What changed between two University of Waterloo Undergraduate Calendars, worked out by uwloo.ca by comparing them. Unofficial: the calendar is the authority.',
+    fields: `${site}/changes/#data-h`,
+    page: `${site}/changes/${d.to.yearCode}/`,
+    built,
+    from: side(d.from),
+    to: side(d.to),
+    // Whether new and gone courses, and requisites, compare between these two calendars at all.
+    compares: { new_and_gone: d.listing, requisites: d.reqs },
+    left_out: d.skipped,
+    counts: d.stats,
+    courses,
+  };
+}
+
 /** A calendar's changes for Pathways (data.json's `ch`): only what bears on a plan, as small as it goes.
  *  {CODE: {u: [a, b], l: [lost listings], g: [gained], t: [codes it carries on as], r: 1 (renumbered), w: [was]}} */
 export function compactChanges(diff) {

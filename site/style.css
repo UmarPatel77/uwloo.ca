@@ -632,6 +632,7 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--gold); outline-offset:
 .kd { display: inline-block; font-size: 0.72rem; font-weight: 700; font-stretch: 100%; line-height: 1.45; letter-spacing: 0.01em; white-space: nowrap; padding: 0 0.5em; border: 1.5px solid currentColor; border-radius: 999px; vertical-align: 0.1em; color: var(--muted); }
 .kd-abroad { color: var(--f-sci); }
 .kd-lop { color: var(--f-eng); }
+.kd-laurier { color: var(--gold-ink); }
 .kd-uw { color: var(--ink); background: var(--gold); border-color: var(--gold); }
 .kd-exam { color: var(--f-art); }
 .kd-college { color: var(--f-env); }

@@ -1,0 +1,34 @@
+[
+  {
+    "id": "8d4b3850b814",
+    "codes": [
+      "AFM328",
+      "AFM329",
+      "AFM428",
+      "AFM429"
+    ],
+    "slug": "labs",
+    "kind": "other",
+    "title": "Bloomberg and Capital IQ: where the Student Investment Fund’s tools are",
+    "by": "School of Accounting and Finance",
+    "added": "2026-12-08",
+    "note": "Students chosen for the Student Investment Fund are enrolled in one of these four courses, and the fund trains its new team on Bloomberg and Capital IQ. The Bloomberg Lab is PAS 1080: five terminals, open all hours, and a page that shows which are in use. Capital IQ works on the web from anywhere, for students in a course that needs it. The fund’s own lab is HH 280.",
+    "parts": [
+      {
+        "n": 1,
+        "title": "SAF Finance and Bloomberg Labs: rooms, accounts and how to get on",
+        "url": "https://uwaterloo.ca/school-of-accounting-and-finance/saf-finance-and-bloomberg-labs"
+      },
+      {
+        "n": 2,
+        "title": "Which Bloomberg terminals are free right now (Arts Computing Lab Usage)",
+        "url": "https://artslab.uwaterloo.ca/"
+      },
+      {
+        "n": 3,
+        "title": "The Student Investment Fund: roles, applying and the four courses",
+        "url": "https://uwaterloo.ca/school-of-accounting-and-finance/students/student-opportunities/student-investment-fund"
+      }
+    ]
+  }
+]
