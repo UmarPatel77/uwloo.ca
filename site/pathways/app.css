@@ -687,6 +687,17 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 /* Courses taken at another university (away.js): a tag in the cell, the card's part, and Courses elsewhere… */
 .pw-c.away { background: color-mix(in srgb, var(--d3) 9%, var(--paper)); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--d3) 70%, var(--paper)); }
 .pw-c.away.ovr { background: var(--ovr); }
+/* A failed course cleared by a supplemental exam: the mark stays red, the cell isn't a problem. */
+.pw-c.sup { box-shadow: inset 0 -2px 0 var(--f-art); }
+.pw-sup { color: var(--f-art); opacity: 1; }
+.pw-clear summary .kd { margin-left: 0.3rem; }
+.pw-ways { list-style: none; margin: 0.35rem 0 0.5rem; padding: 0; }
+.pw-ways li { display: grid; grid-template-columns: 9.6rem minmax(0, 1fr); gap: 0.2rem 0.6rem; align-items: baseline; padding: 0.4rem 0; border-top: 1px solid var(--rule); }
+.pw-ways li > .kd { justify-self: start; }
+.pw-ways .pw-chip { margin: 0 0.25rem 0.25rem 0; }
+.pw-awas .kd { margin: 0 0.1rem; }
+.pw-awtwo { color: var(--ink); border-left: 3px solid var(--gold); padding-left: 0.45rem; }
+@media (max-width: 40rem) { .pw-ways li { grid-template-columns: 1fr; } }
 .pw-at { color: color-mix(in srgb, var(--d3) 80%, var(--ink)); opacity: 1; }
 .pw-c.away .pw-dots { left: auto; right: 0.3rem; bottom: 0.2rem; }
 .pw-c.away.graded .pw-dots { right: 2rem; }

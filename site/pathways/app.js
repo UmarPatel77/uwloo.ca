@@ -242,6 +242,9 @@ const AS_32 = new Set(['DNW', 'FTC', 'NMR', 'WF']);
 const numeric = (g) => typeof g === 'number' && Number.isFinite(g);
 const failed = (g) => (numeric(g) ? g < 50 : typeof g === 'string' && Object.hasOwn(NO_CREDIT, g));
 const notYet = (g) => typeof g === 'string' && Object.hasOwn(NOT_YET, g);
+/** A failed course cleared by a supplemental exam (o.s), Engineering's second try at a final: the credit counts, and
+ *  the first mark stays as it was, in averages too. */
+const supAt = (row, j) => Boolean(row?.o?.[j]?.s) && numeric(row.g?.[j]) && row.g[j] < 50;
 /** A grade's value in an average: below 32 counts as 32; CR, WD and the like count in none (null). */
 const avgValue = (g) => (numeric(g) ? Math.max(32, g) : AS_32.has(g) ? 32 : null);
 /** "85", "85%", "(85)", "CR" → 85 / 'CR'; '' → null; anything else → undefined. */
@@ -591,7 +594,7 @@ function analyze() {
       if (!code) return;
       const g = r.g?.[j];
       if (E.isPlaceholder(code)) keys[i][j] = E.addPlanned(planned, code, { units: 0.5, row: i });
-      else if (failed(g) || notYet(g)) keys[i][j] = null;
+      else if ((failed(g) && !supAt(r, j)) || notYet(g)) keys[i][j] = null;
       else {
         planned.set(code, { units: C[code]?.[1] ?? 0.5, row: i });
         keys[i][j] = code;
@@ -657,6 +660,7 @@ function analyze() {
       const away = Boolean(o?.x);
       let miss = [];
       if (key === null) issues.push([notYet(g) ? 'warn' : 'bad', gradeNote(g), 'grade']);
+      else if (supAt(r, j)) issues.push(['sup', `Cleared by a supplemental exam: the credit counts, and the ${g} stays on your record and in your averages`, 'sup']);
       if (E.isPlaceholder(code)) issues.push(['ph', away ? `Counts as ${phCredit(code)}: for requirements in words, not for a course a plan names` : `A placeholder for ${phText(code)}. Type the course here once you pick it.`, 'ph']);
       else if (!c) {
         // (A course that left since 2021–22 with nothing in its place, and no plan that names it: only when is known.)
@@ -1058,15 +1062,16 @@ function cellHtml(r, i, j, term) {
   // An override proper (yellow); where it's taken, when that isn't Waterloo, is a tag of its own.
   const o = all?.w || all?.a ? all : null;
   const aw = all?.x ? awayOf(all) : null;
-  const real = f?.issues.filter((x) => x[0] !== 'ph' && x[0] !== 'ovr' && x[0] !== 'away') ?? [];
+  const real = f?.issues.filter((x) => x[0] !== 'ph' && x[0] !== 'ovr' && x[0] !== 'away' && x[0] !== 'sup') ?? [];
+  const sup = Boolean(code) && supAt(r, j);
   const worst = real.some((x) => x[0] === 'bad') ? 'bad' : real.some((x) => x[0] === 'warn') ? 'warn' : real.length ? 'check' : '';
   const dots = f?.dots.map((k) => `<i class="d${k % 8}"></i>`).join('') ?? '';
   const ovrTip = o ? [o.w ? 'Override: its requisites don’t count as problems' : '', o.a ? `Override: counts as ${fmt(o.a)}` : ''].filter(Boolean) : [];
   const tip = f ? [ph ? '' : C[code]?.[0], g != null ? `Grade: ${g}` : '', ...ovrTip, ...f.issues.map((x) => (x[0] === 'ovr' ? `Overridden: ${x[1]}` : x[1]))].filter(Boolean).join(' · ') : '';
   const badge = g != null ? `<span class="pw-gr${failed(g) ? ' fail' : notYet(g) ? ' wait' : ''}" aria-hidden="true">${esc(String(g))}</span>` : '';
-  const as = o ? `<span class="pw-as" aria-hidden="true">${esc(o.a ? `= ${fmt(o.a)}` : 'override')}</span>` : aw ? `<span class="pw-as pw-at" aria-hidden="true">${esc(`at ${aw.short}`)}</span>` : '';
-  const label = `${E.termName(term)} ${r.k === 'c' ? 'work term ' : ''}course ${j + 1}${g != null ? `, grade ${g}` : ''}${o ? `, override${o.a ? `: counts as ${fmt(o.a)}` : ''}` : ''}${aw ? `, taken at ${aw.name}` : ''}`;
-  return `<td class="pw-c${r.k === 's' && j >= NORMAL ? ' pw-extra' : ''}${worst ? ` ${worst}` : ''}${ph ? ' ph' : ''}${badge ? ' graded' : ''}${o ? ' ovr' : ''}${aw ? ' away' : ''}"><input class="pw-in" data-r="${i}" data-c="${j}" value="${esc(code ? fmt(code) : '')}" aria-label="${esc(label)}" title="${esc(tip)}" spellcheck="false" autocomplete="off">${dots ? `<span class="pw-dots" aria-hidden="true">${dots}</span>` : ''}${as}${badge}</td>`;
+  const as = o ? `<span class="pw-as" aria-hidden="true">${esc(o.a ? `= ${fmt(o.a)}` : 'override')}</span>` : aw ? `<span class="pw-as pw-at" aria-hidden="true">${esc(`at ${aw.short}`)}</span>` : sup ? '<span class="pw-as pw-sup" aria-hidden="true">supp. exam</span>' : '';
+  const label = `${E.termName(term)} ${r.k === 'c' ? 'work term ' : ''}course ${j + 1}${g != null ? `, grade ${g}` : ''}${o ? `, override${o.a ? `: counts as ${fmt(o.a)}` : ''}` : ''}${aw ? `, taken at ${aw.name}` : ''}${sup ? ', cleared by a supplemental exam' : ''}`;
+  return `<td class="pw-c${r.k === 's' && j >= NORMAL ? ' pw-extra' : ''}${worst ? ` ${worst}` : ''}${ph ? ' ph' : ''}${badge ? ' graded' : ''}${o ? ' ovr' : ''}${aw ? ' away' : ''}${sup ? ' sup' : ''}"><input class="pw-in" data-r="${i}" data-c="${j}" value="${esc(code ? fmt(code) : '')}" aria-label="${esc(label)}" title="${esc(tip)}" spellcheck="false" autocomplete="off">${dots ? `<span class="pw-dots" aria-hidden="true">${dots}</span>` : ''}${as}${badge}</td>`;
 }
 
 /** The grid's first row, before 1A: credits you came in with (analyze()'s A.pre), each a chip to take off, and a
@@ -1534,6 +1539,10 @@ function overridePart(code, f) {
 // university instead.
 
 const BY = Object.fromEntries(Object.entries(W.LISTS).map(([k, v]) => [k, v.name]));
+/** A kind of route as its pill: the word /exchange/ uses, in the same colour. */
+const kd = (k) => `<b class="kd kd-${k}">${esc(W.KINDS[k])}</b>`;
+const kindsOf = (rows) => [...new Set(rows.map((r) => W.kindOf(AWAY, r)))];
+const isEng = (code) => /Engineering/.test(SF[subjectOf(code)] ?? '');
 /** What one list says of a course elsewhere and the Waterloo course it stands for. */
 function saidBy(r, code) {
   const when = r.when ? `, ${W.monthOf(r.when)}` : '';
@@ -1575,10 +1584,10 @@ function redrawCard() {
 function awayPart(code, f) {
   const d = awayOf(f?.o);
   if (d) {
-    const said = d.rows.filter((r) => r.as.includes(code));
+    const said = d.rows.filter((r) => r.as.includes(code)).sort((a, b) => W.rankOf(a) - W.rankOf(b));
     const other = [...new Set(d.rows.flatMap((r) => r.as).filter((x) => x !== code))];
     const lines = [`<p><b class="pw-attag">Elsewhere</b> At <b>${esc(d.name)}</b>${d.code ? ` as <b>${esc(d.code)}</b>${d.title ? ` ${esc(d.title)}` : ''}` : ''}. <button type="button" class="pw-linkbtn" data-away="off">It’s at Waterloo after all</button></p>`];
-    if (said.length) lines.push(`<p class="t">${esc(said.map((r) => saidBy(r, code)).join('; ').replace(/^./, (x) => x.toUpperCase()))}. A guide, not a promise: your faculty approves your own course.</p>`);
+    if (said.length) lines.push(`<p class="t">${kindsOf(said).map(kd).join(' ')} ${esc(said.map((r) => saidBy(r, code)).join('; ').replace(/^./, (x) => x.toUpperCase()))}. A guide, not a promise: your faculty approves your own course.</p>`);
     else if (AWAY)
       lines.push(
         `<p class="t">${d.listed ? `The lists uwloo reads don’t show ${esc(d.code)} counting as ${esc(fmt(code))}${other.length ? ` (they show ${esc(other.map(fmt).join(', '))})` : ''}` : `${esc(d.name)} isn’t in the lists uwloo reads`}: Waterloo’s department for ${esc(subjectOf(code) || 'the subject')} decides what it counts as, before you take it.</p>`,
@@ -1605,6 +1614,70 @@ function awayPart(code, f) {
 <p class="pw-awrow"><label for="pw-awschool">Or at</label> <input id="pw-awschool" size="20" placeholder="Athabasca University" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <label for="pw-awcode">as</label> <input id="pw-awcode" size="9" placeholder="ACCT 352" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <button type="button" data-away="set">Set</button> <span class="t" id="pw-awnote">any university, and the course’s code there.</span></p>
 <p class="t">${HOW_COUNTS} · <button type="button" class="pw-linkbtn" data-act="away">Start from a university instead</button></p></details>`;
 }
+/**
+ * Under a failed course: the ways to clear it, each by its kind. A supplemental exam is ticked on the course itself;
+ * a course (the same one, one First-Year Engineering accepts in its place, one at another university) goes in as a
+ * second try in a later term, since the failed one stays on the record.
+ */
+function clearPart(code, at) {
+  const row = state.rows[at.r];
+  const g = row.g?.[at.c];
+  if (supAt(row, at.c))
+    return `<details class="pw-ovr pw-clear on" open><summary>Cleared ${kd('exam')}</summary><p>You passed a supplemental exam: the credit counts toward your plans and as a prerequisite, and the ${esc(String(g))} stays on your record and in your averages. <button type="button" class="pw-linkbtn" data-clear="unsup">I didn’t after all</button></p></details>`;
+  if (!failed(g) || row.o?.[at.c]?.x) return '';
+  // The lists arrive once (the courses that clear it are in them); the card is drawn again when they do.
+  if (!AWAY) loadAway().then(() => selected?.r === at.r && selected?.c === at.c && redrawCard());
+  const more = '<a href="/exchange/#fail-h" target="_blank" rel="noopener">How clearing a failed course works</a>';
+  // A second try already in a later term: say where, and offer nothing more.
+  const later = state.rows.findIndex((r, i) => i > at.r && hasCells(r) && r.c.some((x, j) => x && (x === code || r.o?.[j]?.a === code)));
+  if (later >= 0) return `<details class="pw-ovr pw-clear" open><summary>Failed it? Your second try is in</summary><p>${esc(termWords(later))}. Open it there to say where you’re taking it. ${more}</p></details>`;
+  const listed = AWAY?.clears.has(code) || (AWAY?.byCode.get(code) ?? []).some((r) => r.by === 'f');
+  const ways = [];
+  // (First-Year Engineering's rule is on its page; the other Engineering departments award theirs course by course.)
+  const supBtn = '<button type="button" class="pw-chip" data-clear="sup">I passed one</button>';
+  if (numeric(g) && listed)
+    ways.push(`<li>${kd('exam')} <span>${g >= 40 ? `No course to take: you write the final with the next class. First-Year Engineering awards one for a grade of 40 to 49 in a term you passed, where the course has one. ${supBtn}` : `<span class="t">Not for a ${esc(String(g))}: First-Year Engineering awards one for a grade of 40 to 49.</span>`}</span></li>`);
+  else if (numeric(g) && isEng(code)) ways.push(`<li>${kd('exam')} <span>No course to take: you write its final again, where your department awards one. Ask your advisor. ${supBtn}</span></li>`);
+  const stand = (AWAY?.clears.get(code) ?? []).filter((o) => o.codes.some((x) => C[x]));
+  const standBtn = (o, k) => `<button type="button" class="pw-chip" data-clear="uw" data-k="${k}" title="${esc(`First-Year Engineering accepts ${o.codes.map(fmt).join(o.both ? ' and ' : ' / ')} in place of a failed ${fmt(code)}${o.note ? ` (${o.note})` : ''}`)}">${esc(o.codes.map(fmt).join(o.both ? ' + ' : ' / '))}${o.online ? ' <span class="t">online</span>' : ''}</button>`;
+  ways.push(`<li>${kd('uw')} <span><button type="button" class="pw-chip" data-clear="again">${esc(fmt(code))} again</button>${stand.length ? ` or in its place ${stand.map(standBtn).join(' ')}` : ''}</span></li>`);
+  // At another university: what First-Year Engineering accepts; failing that, what Athabasca itself matches to it.
+  const seen = new Set();
+  const all = (AWAY?.byCode.get(code) ?? []).filter((r) => r.by === 'f' || r.by === 'a');
+  const out = (all.some((r) => r.by === 'f') ? all.filter((r) => r.by === 'f') : all).filter((r) => !seen.has(`${r.school}:${r.key}`) && seen.add(`${r.school}:${r.key}`)).slice(0, 6);
+  const outBtn = (r) => `<button type="button" class="pw-chip" data-clear="out" data-tag="${esc(`${r.school}:${r.key}`)}" title="${esc(`${AWAY.schools.get(r.school)?.name ?? ''}: ${r.code} · ${saidBy(r, code)}`)}">${esc(AWAY.schools.get(r.school)?.short ?? '')} <span class="t">${esc(r.code || r.title)}</span></button>`;
+  const mathNote = inMath(code) ? ' Mathematics takes none for its own courses, so this is for Engineering’s students.' : '';
+  ways.push(
+    `<li>${kd('lop')} <span>${
+      !AWAY
+        ? 'Reading the lists…'
+        : out.length
+          ? `${out.map(outBtn).join(' ')} <span class="t">${out[0].by === 'f' ? 'It needs 60% there, and approval before you enrol.' : 'Athabasca’s own match, not Waterloo’s yet: one to propose on the form.'}${mathNote}</span>`
+          : `<span class="t">${inMath(code) && !isEng(code) ? 'Not for this one: Mathematics takes no Letter of Permission for its own courses.' : 'None on the lists uwloo reads. Add the course again, then say where under “Taking it elsewhere?”.'}</span>`
+    }</span></li>`,
+  );
+  return `<details class="pw-ovr pw-clear" open><summary>Failed it? Ways to clear it</summary><ul class="pw-ways">${ways.join('')}</ul>
+<p class="t">A course you pick goes in as a second try: an online or outside one in your next work term, a classroom one in your next study term. Move it if that isn’t when. ${more}</p></details>`;
+}
+/** A term in words, for a line that says where a course went: "1B (Winter 2026)", "your Spring 2026 work term". */
+const termWords = (i) => (state.rows[i]?.k === 'c' ? `your ${E.termName(termOf(i))} work term` : `${A.lv[i] ?? ''} (${E.termName(termOf(i))})`.trim());
+/** Puts a second try in a later term (away.js's termFor): codes, each with its override; → the first one's cell. */
+function secondTry(from, cells, prefer) {
+  const rows = state.rows.map((r, i) => ({ k: r.k, room: r.c.filter(Boolean).length + cells.length <= slotsOf(r), past: Number(termOf(i)) < Number(data.term) }));
+  let at = W.termFor(rows, from, { prefer });
+  if (at < 0) {
+    state.rows.push({ k: 's', c: [] });
+    at = state.rows.length - 1;
+  }
+  let first = null;
+  for (const [code, o] of cells) {
+    const j = Array.from({ length: slotsOf(state.rows[at]) }, (_, k) => k).find((k) => !state.rows[at].c[k]);
+    setCell(at, j, code, undefined, o);
+    first ??= { r: at, c: j };
+  }
+  return first;
+}
+
 /** "At … as …", from the card's two boxes. */
 function setAway() {
   if (!selected) return;
@@ -1882,7 +1955,7 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
 <div class="pw-dcols"><div class="pw-dmain">
 <div id="pw-dpage" data-code="${esc(code)}">${pagePart(code)}</div>
 ${pre || co || anti || cross || chgRow ? `<dl class="pw-reqs">${chgRow}${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}
-${status}${at ? overridePart(code, f) : ''}${at ? awayPart(code, f) : ''}${gradeBox}</div>
+${status}${at ? clearPart(code, at) : ''}${at ? overridePart(code, f) : ''}${at && !(failed(g) && !f?.o?.x) ? awayPart(code, f) : ''}${gradeBox}</div>
 <div class="pw-dside">${c ? countsPart(code, key) : ''}${c ? leadsPart(code) : ''}</div></div></div>`;
 }
 
@@ -2608,8 +2681,10 @@ function setCell(r, c, code, grade, o) {
     row.o ??= {};
     // Where it's taken (x) isn't in the cell's text: an edit that says nothing of it leaves it, null takes it off.
     const x = o?.x === undefined ? row.o[c]?.x : o.x;
-    if (!code || !(o?.w || o?.a || x)) delete row.o[c];
-    else row.o[c] = { ...(o?.a ? { a: o.a } : {}), ...(o?.w ? { w: 1 } : {}), ...(x ? { x } : {}) };
+    // So is a supplemental exam's mark (s).
+    const s = o?.s === undefined ? row.o[c]?.s : o.s;
+    if (!code || !(o?.w || o?.a || x || s)) delete row.o[c];
+    else row.o[c] = { ...(o?.a ? { a: o.a } : {}), ...(o?.w ? { w: 1 } : {}), ...(x ? { x } : {}), ...(s ? { s: 1 } : {}) };
   }
   while (row.c.length && !row.c.at(-1)) {
     if (row.g) delete row.g[row.c.length - 1];
@@ -2619,13 +2694,14 @@ function setCell(r, c, code, grade, o) {
   if (row.g && !Object.keys(row.g).length) delete row.g;
   if (row.o && !Object.keys(row.o).length) delete row.o;
 }
-/** Changes a cell's override: patch {w}, {a} or {x}, a null value taking that part off. */
+/** Changes a cell's override: patch {w}, {a}, {x} or {s}, a null value taking that part off. */
 function setOverride(r, c, patch) {
   const code = state.rows[r]?.c[c];
   if (!code) return;
   const o = { ...(ovrAt(r, c) ?? {}), ...patch };
   for (const k of Object.keys(o)) if (!o[k]) delete o[k];
   o.x ??= null; // said outright, so setCell doesn't keep the one it had
+  o.s ??= null;
   setCell(r, c, code, undefined, o);
 }
 
@@ -3023,6 +3099,25 @@ app.addEventListener('paste', (e) => {
 app.addEventListener('click', async (e) => {
   const t = e.target;
   // Overrides: on the card, from a checklist's substitutions, the summary's list, a term's overload.
+  const clearBtn = t.closest('[data-clear]');
+  if (clearBtn && selected) {
+    const act = clearBtn.dataset.clear;
+    const code = state.rows[selected.r]?.c[selected.c];
+    if (!code) return;
+    if (act === 'sup' || act === 'unsup') setOverride(selected.r, selected.c, { s: act === 'sup' ? 1 : null });
+    else {
+      const o = act === 'uw' ? AWAY?.clears.get(code)?.filter((x) => x.codes.some((y) => C[y]))[Number(clearBtn.dataset.k)] : null;
+      // One course under two codes goes in under the first the calendar has; a pair, both, the first counting as it.
+      const stand = o ? (o.both ? o.codes : [o.codes.find((x) => C[x])]).map((x, k) => [x, k ? undefined : { a: code }]) : null;
+      const cells = act === 'again' ? [[code, undefined]] : act === 'out' ? [[code, { x: clearBtn.dataset.tag }]] : stand;
+      if (!cells) return;
+      const at = secondTry(selected.r, cells, act === 'again' || (o && !o.online) ? 's' : 'c');
+      if (at) selected = at;
+    }
+    render();
+    document.querySelector('#pw-detail :is(.pw-clear, .pw-away, .pw-ovr) :is(button, summary)')?.focus({ preventScroll: true });
+    return;
+  }
   const awBtn = t.closest('[data-away]');
   if (awBtn && selected) {
     const act = awBtn.dataset.away;
@@ -4971,14 +5066,15 @@ root.append(dlgAway);
 /** The term a course from elsewhere goes into unless told: the one you're in, or the next study term with room. */
 function awayRowDefault() {
   const study = state.rows.map((r, i) => (r.k === 's' ? i : -1)).filter((i) => i >= 0);
-  if (selected && state.rows[selected.r]?.k === 's') return selected.r;
+  // The term you're on, a work term as well: that's where a Letter of Permission course often goes.
+  if (selected && slotsOf(state.rows[selected.r]) > 0) return selected.r;
   const room = (i) => state.rows[i].c.filter(Boolean).length < SLOTS;
   return study.find((i) => Number(termOf(i)) >= Number(data.term) && room(i)) ?? study.find(room) ?? study[0] ?? 0;
 }
 function openAway(view = null, school = null) {
   awayUi = { view: view ?? awayUi?.view ?? 'ex', school: school ?? awayUi?.school ?? '', q: '', by: '', row: awayRowDefault(), last: null, shown: 80 };
   dlgAway.innerHTML = `<div class="pw-fillin">
-<div class="pw-fillhead"><h2 id="pw-away-h">Courses elsewhere</h2><p class="t">An exchange term, or a course at another university on a Letter of Permission. What Waterloo counted before is a guide, not a promise: your faculty approves your own courses. ${HOW_COUNTS}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
+<div class="pw-fillhead"><h2 id="pw-away-h">Courses elsewhere</h2><p class="t">An exchange term, or a course at another university on a Letter of Permission, in a study term or a work term. What Waterloo counted before is a guide, not a promise: your faculty approves your own courses. ${HOW_COUNTS}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
 <div class="pw-ffilters pw-awviews" role="group" aria-label="Which courses"><label><input type="radio" name="pw-awview" value="ex"${awayUi.view === 'ex' ? ' checked' : ''}> At another school</label><label><input type="radio" name="pw-awview" value="cpa"${awayUi.view === 'cpa' ? ' checked' : ''}> For the CPA</label></div>
 <div id="pw-awbody" class="pw-awbody"><p class="pw-fnone t">Reading the lists…</p></div>
 </div>`;
@@ -4995,7 +5091,7 @@ function renderAway() {
   }
   if (awayUi.view === 'cpa') body.innerHTML = '<div class="pw-fres" id="pw-awres"></div>';
   else {
-    const terms = state.rows.map((r, i) => (r.k === 's' ? `<option value="${i}"${i === awayUi.row ? ' selected' : ''}>${esc(`${A.lv[i] ?? ''} · ${E.termName(termOf(i))}`)}</option>` : '')).join('');
+    const terms = state.rows.map((r, i) => (slotsOf(r) > 0 ? `<option value="${i}"${i === awayUi.row ? ' selected' : ''}>${esc(r.k === 'c' ? `Work term · ${E.termName(termOf(i))}` : `${A.lv[i] ?? ''} · ${E.termName(termOf(i))}`)}</option>` : '')).join('');
     body.innerHTML = `<div class="pw-ffilters">
 <label>School <select id="pw-awsel"><option value="">Pick one…</option>${W.byCountry(AWAY).map(([c, list]) => `<optgroup label="${esc(c)}">${list.map((x) => `<option value="${esc(x.slug)}"${x.slug === awayUi.school ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
 <label>Put them in <select id="pw-awterm">${terms}</select></label>
@@ -5015,7 +5111,7 @@ function renderAwayList() {
     return;
   }
   const st = dlgAway.querySelector('.pw-fstatus');
-  if (st) st.innerHTML = awayUi.last ? `${awayUi.last.full ? `<b>${esc(E.termName(termOf(awayUi.last.r)))}</b> is full: pick another term above.` : `Added <b>${esc(awayUi.last.code === 'ELECTIVE' ? 'an elective' : fmt(awayUi.last.code))}</b> to ${esc(A.lv[awayUi.last.r] ?? '')} (${esc(E.termName(termOf(awayUi.last.r)))})${awayUi.last.again ? `: ${esc(fmt(awayUi.last.again))} is already in your grid, and the grid holds a course once` : ''}. <button type="button" class="pw-linkbtn" data-awundo>Undo</button>`}` : '';
+  if (st) st.innerHTML = awayUi.last ? `${awayUi.last.full ? `<b>${esc(E.termName(termOf(awayUi.last.r)))}</b> is full${state.rows[awayUi.last.r]?.k === 'c' ? ' (a work term holds two)' : ''}: pick another term above.` : `Added <b>${esc(awayUi.last.code === 'ELECTIVE' ? 'an elective' : fmt(awayUi.last.code))}</b> to ${esc(termWords(awayUi.last.r))}${awayUi.last.again ? `: ${esc(fmt(awayUi.last.again))} is already in your grid, and the grid holds a course once` : ''}. <button type="button" class="pw-linkbtn" data-awundo>Undo</button>`}` : '';
   const sc = AWAY.schools.get(awayUi.school);
   if (!sc) {
     const n = [...AWAY.schools.values()].filter((x) => x.rows.length).length;
@@ -5046,7 +5142,7 @@ function renderAwayList() {
           : `<a href="/${o.as.toLowerCase()}/" target="_blank" rel="noopener"><b>${esc(fmt(o.as))}</b></a> ${esc(c?.[0] ?? '')}${c ? '' : ' <span class="t">not in this calendar</span>'}`;
       const fills = o.as && !o.have ? (needed.get(o.as) ?? []).map((n) => `<span><i class="pw-dot d${n.k % 8}"></i>${esc(A.plans[n.k].n.replace(/\s*\(.*$/, ''))}: ${esc(short(poolLabel(n)))}</span>`).join('') : '';
       rows.push(
-        `<li class="pw-fr${fills ? ' pw-awfill' : ''}"><button type="button" class="pw-add" data-awadd="${esc(o.as || 'ELECTIVE')}" data-tag="${esc(`${sc.slug}:${item.key}`)}" aria-label="Add ${esc(item.code || item.title)} as ${esc(o.as ? fmt(o.as) : 'an elective')}">Add</button><div><p class="pw-ft"><b>${esc(item.code)}</b> ${esc(item.title)}</p><p class="pw-awas">${o.bys.every((k) => k === 'm' || k === 'e') ? 'Counts as' : 'Stands for'} ${what}${o.others ? ` <span class="t">or ${plural(o.others, 'other')}</span>` : ''} <span class="t">· ${esc(o.bys.map((k) => `${BY[k]}${W.LISTS[k].what ? `: ${W.LISTS[k].what}` : ''}${k === o.by && o.when ? `, ${W.monthOf(o.when)}` : ''}`).join('; '))}${o.progs.length ? ` · ${esc(short(o.progs.join(', '), 70))}` : ''}</span></p>${o.words && o.as ? `<p class="t pw-awnote">${esc(o.words)}</p>` : ''}${o.have ? '<p class="t pw-awnote">Already in your grid.</p>' : fills ? `<p class="pw-fcounts">${fills}</p>` : ''}</div></li>`,
+        `<li class="pw-fr${fills ? ' pw-awfill' : ''}"><button type="button" class="pw-add" data-awadd="${esc(o.as || 'ELECTIVE')}" data-tag="${esc(`${sc.slug}:${item.key}`)}" aria-label="Add ${esc(item.code || item.title)} as ${esc(o.as ? fmt(o.as) : 'an elective')}">Add</button><div><p class="pw-ft"><b>${esc(item.code)}</b> ${esc(item.title)}</p><p class="pw-awas">${o.bys.every((k) => k === 'm' || k === 'e') ? 'Counts as' : 'Stands for'} ${what}${o.others ? ` <span class="t">or ${plural(o.others, 'other')}</span>` : ''} ${[...new Set(o.bys.map((k) => W.kindOf(AWAY, { by: k, school: sc.slug })))].map(kd).join(' ')} <span class="t">${esc(o.bys.map((k) => `${BY[k]}${W.LISTS[k].what ? `: ${W.LISTS[k].what}` : ''}${k === o.by && o.when ? `, ${W.monthOf(o.when)}` : ''}`).join('; '))}${o.progs.length ? ` · ${esc(short(o.progs.join(', '), 70))}` : ''}</span></p>${o.words && o.as ? `<p class="t pw-awnote">${esc(o.words)}</p>` : ''}${o.bys.includes('m') && item.options.filter((x) => x.bys.includes('m')).length > 1 ? '<p class="t pw-awnote pw-awtwo">Mathematics lists this course more than one way: ask it which is yours.</p>' : ''}${o.have ? '<p class="t pw-awnote">Already in your grid.</p>' : fills ? `<p class="pw-fcounts">${fills}</p>` : ''}</div></li>`,
       );
     }
   }
@@ -5083,7 +5179,7 @@ dlgAway.addEventListener('click', (e) => {
   const add = t.closest('[data-awadd]');
   if (add) {
     const row = state.rows[awayUi.row];
-    const j = row?.k === 's' ? Array.from({ length: SLOTS }, (_, k) => k).find((k) => !row.c[k]) : undefined;
+    const j = slotsOf(row) > 0 ? Array.from({ length: slotsOf(row) }, (_, k) => k).find((k) => !row.c[k]) : undefined;
     if (j === undefined) awayUi.last = { r: awayUi.row, full: true };
     else {
       // Engineering records every list C elective taken on exchange under one code (GENE 311C): the grid holds a

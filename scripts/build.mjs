@@ -14,7 +14,7 @@ import { compactChanges, diffAll, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
-import { countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
+import { clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
@@ -325,7 +325,8 @@ async function main() {
     return x;
   };
   const away = elsewhereModel({ math: awayFiles.math?.schools ?? [], eng: awayFiles.eng?.pages ?? [], pharm: awayFiles.pharm?.schools ?? [], first: awayFiles.first?.rows ?? [], colleges: awayFiles.college?.pages ?? [], au: awayFiles.au?.rows ?? [] }, { resolve: (c) => (inCalendar(today(c)) ? today(c) : known.has(c) || retired.has(c) ? c : '') });
-  const awayFor = (code) => elsewhereSection(code, away.byCourse.get(code));
+  // A course's page: the ways to clear it once failed (First-Year Engineering's table), then the courses elsewhere.
+  const awayFor = (code) => `${clearSection(code, away, { known: linkable })}${elsewhereSection(code, away.byCourse.get(code))}`;
   {
     const n = elsewhereCount(away);
     console.log(`Courses elsewhere: ${n.schools} universities, ${n.courses} courses, ${n.hits} approvals; ${away.byCourse.size} Waterloo courses they counted as`);
@@ -825,7 +826,7 @@ async function main() {
   sitemap.push('/topics/');
   // /exchange/: courses at other universities that have counted here, a page per university; /cpa/.
   if (away.schools.size) {
-    pages.push(['exchange/index.html', elsewherePage({ ...ctxBase, model: away, read: awayRead })]);
+    pages.push(['exchange/index.html', elsewherePage({ ...ctxBase, model: away, read: awayRead, known: linkable })]);
     sitemap.push('/exchange/');
     for (const s of away.schools.values()) {
       pages.push([`exchange/${s.slug}/index.html`, schoolPage(s, { ...ctxBase, known: linkable, titleOf })]);

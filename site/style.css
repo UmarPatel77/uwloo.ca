@@ -625,8 +625,30 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--gold); outline-offset:
 .el-lab .t { text-transform: none; font-weight: 400; letter-spacing: 0; }
 .el-sec .ver-old { margin-top: 0.6rem; }
 .el-schools li { grid-template-columns: minmax(0, 1fr) auto; }
-.el-schools .t { font-size: 0.86rem; white-space: nowrap; }
+.el-schools .t { font-size: 0.86rem; white-space: normal; text-align: right; }
 .el-how { padding-left: 1.2rem; max-width: 72ch; }
 .el-how li { margin: 0.55rem 0; }
+/* What kind of route a line is: a word in a pill, the same word everywhere, so colour is never the only cue. */
+.kd { display: inline-block; font-size: 0.72rem; font-weight: 700; font-stretch: 100%; line-height: 1.45; letter-spacing: 0.01em; white-space: nowrap; padding: 0 0.5em; border: 1.5px solid currentColor; border-radius: 999px; vertical-align: 0.1em; color: var(--muted); }
+.kd-abroad { color: var(--f-sci); }
+.kd-lop { color: var(--f-eng); }
+.kd-uw { color: var(--ink); background: var(--gold); border-color: var(--gold); }
+.kd-exam { color: var(--f-art); }
+.kd-college { color: var(--f-env); }
+.kd-prereq { color: var(--f-hea); }
+.kd-theirs { color: var(--muted); }
+@media (prefers-color-scheme: dark) { .kd-uw { color: #1d1f22; } }
+.kdn { white-space: nowrap; margin-right: 0.35rem; }
+.el-when .kd { margin-right: 0.15rem; }
+.el-two { color: var(--ink); border-left: 3px solid var(--gold); padding-left: 0.5rem; margin-top: 0.2rem; }
+.el-kinds, .el-ways { list-style: none; margin: 0.7rem 0 1rem; padding: 0; max-width: 72ch; }
+.el-kinds li, .el-ways li { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: 0.1rem 0.75rem; align-items: baseline; padding: 0.3rem 0; max-width: none; }
+.el-ways li { padding: 0.55rem 0; border-top: 1px solid var(--rule); }
+.el-kinds li > .kd, .el-ways li > .kd { justify-self: start; }
+.el-kinds li > span { color: var(--muted); font-size: 0.95rem; }
+.el-fail > li { display: block; }
+.el-fail .tpt { display: block; }
+.el-way { display: block; margin-top: 0.2rem; font-size: 0.95rem; }
+@media (max-width: 34rem) { .el-kinds li, .el-ways li { grid-template-columns: 1fr; } }
 .el-srcs { columns: 1; }
-@media (max-width: 34rem) { .els td:first-child, .els td:nth-child(2) { min-width: 8.5rem; } .els td, .els th { padding-right: 0.7rem; } .el-schools li { grid-template-columns: 1fr; } .el-schools .t { white-space: normal; } }
+@media (max-width: 34rem) { .els td:first-child, .els td:nth-child(2) { min-width: 8.5rem; } .els td, .els th { padding-right: 0.7rem; } .el-schools li { grid-template-columns: 1fr; } .el-schools .t { white-space: normal; text-align: left; } }

@@ -607,7 +607,9 @@ const cleanGrade = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0
 /** Where a course is taken when it isn't at Waterloo, in a cell's override (away.js): "<school>:<its code there>". */
 export const AWAY_OK = /^[a-z0-9-]{1,80}:[A-Z0-9.-]{1,24}$/;
 
-/** One term's cells as the grid keeps them: {k, c, g?, o?, lo?, stash?}. */
+/** One term's cells as the grid keeps them: {k, c, g?, o?, lo?, stash?}. A cell's o: {a: the course it counts as,
+ *  w: 1 an override of its requisites, x: where it's taken when that isn't Waterloo, s: 1 a failed course cleared by a
+ *  supplemental exam}. */
 function cleanRow(r, slots, kind = null) {
   const k = kind ?? (['s', 'c', 'o'].includes(r?.k) ? r.k : 's');
   const c = (Array.isArray(r?.c) ? r.c : []).slice(0, slots).map(cleanCode);
@@ -621,7 +623,9 @@ function cleanRow(r, slots, kind = null) {
     if (!/^\d$/.test(j) || !c[j] || !isObj(v)) continue;
     const a = cleanCode(v.a);
     const x = typeof v.x === 'string' && AWAY_OK.test(v.x) ? v.x : '';
-    if (v.w || a || x) o[j] = { ...(a ? { a } : {}), ...(v.w ? { w: 1 } : {}), ...(x ? { x } : {}) };
+    // Cleared by a supplemental exam (s): only a failing mark can be, and it stays the mark.
+    const sup = Boolean(v.s) && typeof g[j] === 'number' && g[j] < 50;
+    if (v.w || a || x || sup) o[j] = { ...(a ? { a } : {}), ...(v.w ? { w: 1 } : {}), ...(x ? { x } : {}), ...(sup ? { s: 1 } : {}) };
   }
   if (Object.keys(o).length) out.o = o;
   if (r?.lo) out.lo = 1;

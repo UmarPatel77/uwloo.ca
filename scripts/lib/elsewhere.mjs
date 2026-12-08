@@ -78,6 +78,12 @@ export const whenWords = (d) => {
   return m ? `${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}` : '';
 };
 
+/** "2024-01-30" → "January 30, 2024"; a month alone as whenWords has it. */
+export const dayWords = (d) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(d ?? ''));
+  return m ? `${MONTH_NAMES[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}` : whenWords(d);
+};
+
 // ---------------- a row's two sides ----------------
 
 /**
@@ -143,6 +149,12 @@ export function hostCourse(text) {
   while (n < toks.length && !/[:\-–—,;]$/.test(toks[n - 1]) && codey(toks[n]) && bare(toks[n]).replace(/\W/g, '').length >= 4) n++;
   const code = toks.slice(0, n).map(bare).join(' ');
   const title = toks.slice(n).join(' ').replace(/^[\s\-–—:;,.]+/, '').trim();
+  // "MATH 3801 & MATH 3901": two courses that stand for one together. Both stay in the code, joined as the page has them.
+  const more = /^(&|\+|and)\s+(\S.*)$/i.exec(title);
+  if (more) {
+    const next = hostCourse(more[2]);
+    if (next.code) return { code: `${code} ${more[1] === '+' ? '+' : '&'} ${next.code}`, title: next.title };
+  }
   return { code, title };
 }
 
@@ -448,6 +460,57 @@ export function firstCourses(text) {
 }
 /** "Athabasca University - Math 270^ University of Calgary - MATH 211, 213^" → [{school, course}], one for each
  *  school's entry ("Not available" → none). The course is as worded, its subject in capitals. */
+/**
+ * The Waterloo courses First-Year Engineering accepts in a failed course's place (its table's middle column) →
+ * [{codes, both, online, note}]. "MATH 127*, 137*": two courses, each online (the page's asterisk) and the second
+ * under the first's subject. "(PHYS 121 and 122 - no lab component required)": both, with the office's condition.
+ * "EMLS 129R/ENGL 129R" and "ENGL / COMMST 192" are one course under two codes. "Not available": none.
+ */
+export function firstStandIns(text) {
+  const all = norm(text);
+  if (!all || /^not available$/i.test(all)) return [];
+  // Apart at commas and "or", but not inside brackets ("must obtain 70% or higher").
+  const parts = [''];
+  let depth = 0;
+  for (const t of all.split(/(\(|\)|,|\bor\b)/)) {
+    if (t === '(') depth++;
+    if (t === ')') depth = Math.max(0, depth - 1);
+    if (!depth && (t === ',' || /^or$/i.test(t))) parts.push('');
+    else parts[parts.length - 1] += t;
+  }
+  const out = [];
+  let subjects = [];
+  for (const raw of parts) {
+    let p = raw.trim();
+    if (!p) continue;
+    const online = p.includes('*');
+    p = p.replace(/\*/g, '');
+    let note = '';
+    let both = false;
+    const whole = /^\((.*)\)$/.exec(p);
+    if (whole) {
+      const [courses, ...why] = whole[1].split(/\s[-–—]\s/);
+      note = why.join(' - ').trim();
+      both = /\band\b|&|\+/i.test(courses);
+      p = courses;
+    } else {
+      const q = /\(([^)]*)\)/.exec(p);
+      if (q) {
+        note = q[1].trim();
+        p = p.replace(q[0], ' ');
+      }
+    }
+    const codes = [];
+    for (const m of p.matchAll(/(?:([A-Za-z]{2,8}(?:\s*\/\s*[A-Za-z]{2,8})*)\s*)?(\d{3}[A-Za-z]?)(?![A-Za-z0-9])/g)) {
+      // ("PHYS 121 and 122": the "and" is no subject.)
+      if (m[1] && !/^(?:and|or)$/i.test(m[1].trim())) subjects = m[1].split('/').map((x) => x.trim().toUpperCase());
+      for (const subj of subjects) codes.push(`${subj}${m[2].toUpperCase()}`);
+    }
+    if (codes.length) out.push({ codes: [...new Set(codes)], both, online, note });
+  }
+  return out;
+}
+
 export function firstOthers(text) {
   const t = norm(text);
   const marks = [...t.matchAll(/((?:University of [A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)*)|(?:[A-Z][\w.'’-]*(?: [A-Z][\w.'’-]*)* (?:University|College)))\s+[-–—]\s+/g)];
@@ -575,6 +638,8 @@ const natural = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: tr
  * → {schools: Map slug → {slug, name, country, by: [sources], url: {source: page}, via?, courses: [{key, code,
  *    title, as: [{by, codes, label, note, when, n, progs, how?}]}]}, byCourse: Map code → [{school, course, hit}]}
  *  (how: a college guide's "both" or "one of these", and the units when not 0.5.)
+ *  clears: Map failed course → {uw: [{codes, both, online, note}], out: [{slug, name, code}]} and standsFor: Map
+ *  Waterloo course → the failed courses it's accepted for, both from First-Year Engineering's table.
  *    by: 'math' | 'eng' (exchange), 'first' (a failed first-year Engineering course, cleared on a Letter of
  *    Permission), 'pharm' (a PharmD prerequisite: note names it, codes are the Waterloo courses that meet it too),
  *    'college' (a college transfer guide: note names the program), 'au' (Athabasca's decision on Waterloo's course)
@@ -658,14 +723,27 @@ export function model({ math = [], eng = [], pharm = [], first = [], colleges = 
     }
   }
   // First-Year Engineering: the course elsewhere that clears a failed 1A or 1B course.
-  for (const [w, , others] of first) {
+  const clears = new Map(); // a failed course → {uw: the Waterloo courses accepted in its place, out: the ones elsewhere}
+  const standsFor = new Map(); // a Waterloo course → the failed courses it's accepted for
+  for (const [w, mine, others] of first) {
     const codes = firstCourses(w).map((c) => resolve(c)).filter(Boolean);
-    for (const o of codes.length ? firstOthers(others) : []) {
+    if (!codes.length) continue;
+    const uw = firstStandIns(mine).map((o) => ({ ...o, codes: [...new Set(o.codes.map((c) => resolve(c) || c))] }));
+    const out = [];
+    for (const o of firstOthers(others)) {
       const s = school(o.school, 'Canada');
       if (!s) continue;
       s.url.first = FIRST_URL;
       put(s, { code: o.course, title: '' }, { by: 'first', codes, label: '', note: '', when: '', progs: [] });
+      out.push({ slug: s.slug, name: s.name, code: o.course });
     }
+    for (const c of codes) {
+      const had = clears.get(c) ?? clears.set(c, { uw: [], out: [] }).get(c);
+      // (Not itself, and nothing twice: a course can be in two of the table's rows.)
+      for (const o of uw) if (!o.codes.includes(c) && !had.uw.some((x) => x.codes.join() === o.codes.join())) had.uw.push(o);
+      for (const o of out) if (!had.out.some((x) => x.slug === o.slug && x.code === o.code)) had.out.push(o);
+    }
+    for (const o of uw) for (const x of o.codes) standsFor.set(x, [...new Set([...(standsFor.get(x) ?? []), ...codes.filter((c) => c !== x)])]);
   }
   // College transfer guides: a college's course (or a few together) and the Waterloo credit it gets.
   for (const page of colleges) {
@@ -725,7 +803,7 @@ export function model({ math = [], eng = [], pharm = [], first = [], colleges = 
   // Athabasca's own view; a prerequisite that many Waterloo courses meet alike (Pharmacy's Calculus 1) comes last.
   const rank = (h) => (h.by === 'pharm' && h.codes.length > 2 ? 4 : RANK[h.by]);
   for (const list of byCourse.values()) list.sort((a, b) => rank(a.hit) - rank(b.hit) || (b.hit.when > a.hit.when ? 1 : b.hit.when < a.hit.when ? -1 : 0) || natural(a.school.name, b.school.name));
-  return { schools: out, byCourse };
+  return { schools: out, byCourse, clears, standsFor };
 }
 
 /** How many host courses and approvals a model holds: {schools, courses, hits}. */
@@ -751,7 +829,10 @@ export function packed(m, read = {}) {
     schools[s.slug] = [s.name, s.country];
     for (const c of s.courses) for (const h of c.as) rows.push([s.slug, c.key, c.code, c.title, h.codes, [h.codes.length ? h.note : [h.label, h.note].filter(Boolean).join(': '), h.how].filter(Boolean).join('; '), LETTER[h.by] ?? 'm', h.when.slice(0, 7), h.progs]);
   }
-  return { read, schools, rows };
+  // Each course on First-Year Engineering's table, and what clears it at Waterloo itself: [codes, both, online,
+  // note] for each course or pair (none, for a course only another university's clears).
+  const clears = Object.fromEntries([...(m.clears ?? [])].map(([c, v]) => [c, v.uw.map((o) => [o.codes, o.both ? 1 : 0, o.online ? 1 : 0, o.note])]));
+  return { read, schools, rows, clears };
 }
 
 // ---------------- pages ----------------
@@ -782,6 +863,26 @@ const THEIR_LISTS = [
 ];
 
 /** The lists, in the order pages show them: a name of a word or two, what the list is, where it is. */
+export const COOP_RULES = 'https://uwaterloo.ca/co-operative-education/rules';
+export const ONLINE_EXAMS = 'https://uwaterloo.ca/the-centre/academics/final-examinations/final-examination-arrangements-online-courses';
+
+/** What kind of route a line is: where the course (or the exam) is taken, and what it gets you. */
+export const KINDS = {
+  abroad: { name: 'Abroad', what: 'On exchange at a partner university.' },
+  lop: { name: 'Letter of Permission', what: 'One course at another university, often online, approved before you enrol.' },
+  uw: { name: 'At Waterloo', what: 'Another Waterloo course in a failed one’s place.' },
+  exam: { name: 'Supplemental exam', what: 'An exam and no course, to clear a failed Engineering course.' },
+  college: { name: 'College transfer', what: 'Credit for college courses when you’re admitted.' },
+  prereq: { name: 'PharmD prerequisite', what: 'For getting into the PharmD, not toward a degree.' },
+  theirs: { name: 'Athabasca’s decision', what: 'What Athabasca gives for a Waterloo course: the other way round.' },
+};
+const KIND_ORDER = Object.keys(KINDS);
+/** A line's kind. Engineering's courses at a Canadian school were taken online while on exchange somewhere else:
+ *  the case its Letter of Permission page gives. */
+export const kindOf = (hit, school) =>
+  hit.by === 'math' ? 'abroad' : hit.by === 'eng' ? (school?.via || school?.country === 'Canada' ? 'lop' : 'abroad') : hit.by === 'first' ? 'lop' : hit.by === 'pharm' ? 'prereq' : hit.by === 'college' ? 'college' : 'theirs';
+const kd = (k) => `<b class="kd kd-${k}">${esc(KINDS[k].name)}</b>`;
+
 export const SOURCES = {
   math: { name: 'Mathematics', title: 'Mathematics: exchange course equivalencies', url: MATH_URL },
   eng: { name: 'Engineering', title: 'Engineering: course packages, by partner university', url: ENG_URL },
@@ -794,6 +895,7 @@ const ORDER = Object.keys(SOURCES);
 const num = (n) => Number(n).toLocaleString('en-CA');
 const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one : many}`;
 const listOf = (a) => (a.length < 3 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+const orList = (a) => (a.length < 3 ? a.join(' or ') : `${a.slice(0, -1).join(', ')} or ${a.at(-1)}`);
 /** "CS4XX" → "CS 4XX". */
 const phLabel = (code) => code.replace(/^([A-Z]+)(\dXX)$/, '$1 $2');
 /** A school's short name where it has one: "National University of Singapore (NUS)" → "NUS". */
@@ -820,12 +922,23 @@ const SAID = 'What one student was approved for is a guide, not a promise: your 
 /** Who says a course elsewhere stands for a Waterloo course, and how, in a few words. */
 export function said(hit) {
   const when = whenWords(hit.when);
-  if (hit.by === 'math' || hit.by === 'eng') return [SOURCES[hit.by].name, when].filter(Boolean).join(', ');
+  if (hit.by === 'math') return [SOURCES.math.name, dayWords(hit.when)].filter(Boolean).join(', ');
+  if (hit.by === 'eng') return [SOURCES.eng.name, when].filter(Boolean).join(', ');
   if (hit.by === 'first') return 'First-Year Engineering: clears a failed course, on a Letter of Permission';
   if (hit.by === 'pharm') return `Pharmacy: meets the same PharmD prerequisite (${hit.note})`;
   if (hit.by === 'college') return `College transfer guide${hit.note ? `: ${hit.note}` : ''}`;
   return `Athabasca’s own decision, the other way round${when ? `: ${when}` : ''}`;
 }
+
+/** A decision in a few words: "CS 1XX (not for CS majors), May 30, 2023". */
+const decision = (h) => `${h.codes.length ? h.codes.map((c) => (PLACEHOLDER.test(c) ? phLabel(c) : fmtCode(c))).join(' / ') : h.label}${h.note ? ` (${h.note})` : ''}${h.when ? `, ${dayWords(h.when)}` : ''}`;
+/** The other ways Mathematics lists a course it lists more than once (Liverpool's COMP111: CS 486, and CS 1XX
+ *  "not for CS majors"). The page doesn't say how the two fit together, so both are shown and neither is picked. */
+const otherWays = (course, hits) => {
+  const mine = new Set(hits.map((h) => `${h.codes.join('+')}|${h.label}`));
+  return course.as.filter((x) => x.by === 'math' && !mine.has(`${x.codes.join('+')}|${x.label}`));
+};
+const twoWays = (others) => `Mathematics also lists it as ${esc(others.map(decision).join('; '))}. Ask Mathematics which is yours.`;
 
 /**
  * A Waterloo course's page: the courses elsewhere that have stood for it. hits: model().byCourse.get(code).
@@ -841,7 +954,10 @@ export function elsewhereSection(code, hits, { shown = 8 } = {}) {
   const rows = [...at.values()];
   const row = ({ school, course, hits: hs }) => {
     const note = hs.find((h) => h.note && (h.by === 'math' || h.by === 'eng'))?.note;
-    const says = [...new Set(hs.map(said))].map((t) => `<span class="t el-when">${esc(t)}</span>`).join('');
+    const lines = new Map(hs.map((h) => [said(h), kindOf(h, school)]));
+    const maths = hs.filter((h) => h.by === 'math');
+    const two = maths.length ? otherWays(course, maths) : [];
+    const says = `${[...lines].map(([t, k]) => `<span class="t el-when">${kd(k)} ${esc(t)}</span>`).join('')}${two.length ? `<span class="t el-when el-two">${twoWays(two)}</span>` : ''}`;
     return `<tr><td><a href="/exchange/${school.slug}/">${esc(nameOnly(school.name))}</a>${school.country ? `<span class="t el-when">${esc(school.country)}</span>` : ''}</td><td>${hostCell(course)}${note ? ` <span class="t el-note">${esc(note)}</span>` : ''}${says}</td></tr>`;
   };
   const table = (list) => `<div class="scroll"><table class="sec els"><thead><tr><th scope="col">Where</th><th scope="col">Course there</th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
@@ -857,16 +973,78 @@ export function elsewhereSection(code, hits, { shown = 8 } = {}) {
 </section>`;
 }
 
-/** How many of a school's courses each list has: "58 Mathematics · 120 Engineering". */
+/** How many of a school's courses are of each kind: "Abroad 178 · Letter of Permission 9". */
 function countsBy(s) {
-  return ORDER.map((by) => [by, s.courses.filter((c) => c.as.some((h) => h.by === by)).length])
+  return KIND_ORDER.map((k) => [k, s.courses.filter((c) => c.as.some((h) => kindOf(h, s) === k)).length])
     .filter(([, n]) => n)
-    .map(([by, n]) => `${num(n)} ${SOURCES[by].name}`)
-    .join(' · ');
+    .map(([k, n]) => `<span class="kdn">${kd(k)} ${num(n)}</span>`)
+    .join(' ');
+}
+
+/** One of the Waterloo courses accepted in a failed one's place, in HTML: "MATH 127 online". */
+const standIn = (o, link) => `${o.codes.map(link).join(o.both ? ' and ' : ' / ')}${o.online ? ' <span class="t">online</span>' : ''}${o.note ? ` <span class="t">(${esc(o.note)})</span>` : ''}`;
+const courseLink = (known) => (x) => (known?.href(x) ? `<a class="cc" href="${known.href(x)}">${esc(fmtCode(x))}</a>` : `<b>${esc(fmtCode(x))}</b>`);
+
+/**
+ * A course's page, when First-Year Engineering's table has it: the ways to clear it once failed, each by its kind;
+ * and on a course the office accepts in another's place, a line saying so. m: model().
+ */
+export function clearSection(code, m, { known } = {}) {
+  const c = m.clears?.get(code);
+  const stands = m.standsFor?.get(code) ?? [];
+  if (!c && !stands.length) return '';
+  const link = courseLink(known);
+  const foot = `<p class="t tp-src">From First-Year Engineering’s list for 1A and 1B courses. <a href="/exchange/#fail-h">How clearing a failed course works</a> · <a href="${FIRST_URL}">Engineering’s list</a></p>`;
+  const standLine = stands.length ? `<p>${kd('uw')} First-Year Engineering accepts ${esc(fmtCode(code))} in place of a failed ${orList(stands.map(link))}.</p>` : '';
+  if (!c) return `<section aria-labelledby="clear-h" class="el-sec">\n  <h2 id="clear-h">Clears a failed course</h2>\n  ${standLine}\n  ${foot}\n</section>`;
+  const ways = [
+    `<li>${kd('exam')} <span>No course to take: you write the final exam with the next class. First-Year Engineering awards one for a grade of 40 to 49 in a term you passed, where the course has one. One attempt.</span></li>`,
+    `<li>${kd('uw')} <span>${esc(fmtCode(code))} again when it next runs${c.uw.length ? `, or in its place ${c.uw.map((o) => standIn(o, link)).join(', ')}` : ''}.${c.uw.some((o) => o.online) ? ' The online ones fit a work term.' : ''}</span></li>`,
+    `<li>${kd('lop')} <span>${c.out.length ? `${c.out.map((o) => `<a href="/exchange/${o.slug}/">${esc(shortName(nameOnly(o.name)))}</a> <b>${esc(o.code)}</b>`).join(', ')}. Approved before you enrol, and it needs 60% there.` : 'None on First-Year Engineering’s list for this course. It will look at one you propose, from its course description.'}</span></li>`,
+  ];
+  return `<section aria-labelledby="clear-h" class="el-sec">
+  <h2 id="clear-h">Failed it? Ways to clear it</h2>
+  <ul class="el-ways">
+  ${ways.join('\n  ')}
+  </ul>
+  ${standLine}
+  ${foot}
+</section>`;
+}
+
+/** /exchange/#fail-h: the ways to clear a failed course, and First-Year Engineering's table, line by line. */
+function failSection(m, known) {
+  if (!m.clears?.size) return '';
+  const link = courseLink(known);
+  // The table's own rows again: the courses that clear the same way, together.
+  const groups = new Map();
+  for (const [code, c] of m.clears) {
+    const k = JSON.stringify([c.uw.map((o) => o.codes.filter((x) => x !== code)), c.out]);
+    if (!groups.has(k)) groups.set(k, { codes: [], c });
+    groups.get(k).codes.push(code);
+  }
+  const rows = [...groups.values()].sort((a, b) => natural(a.codes[0], b.codes[0]));
+  const row = ({ codes, c }) =>
+    `<li><span class="tpt">${codes.map(link).join(', ')}</span>${c.uw.length ? `<span class="el-way">${kd('uw')} ${c.uw.map((o) => standIn(o, link)).join(', ')}</span>` : ''}${c.out.length ? `<span class="el-way">${kd('lop')} ${c.out.map((o) => `<a href="/exchange/${o.slug}/">${esc(shortName(nameOnly(o.name)))}</a> ${esc(o.code)}`).join(', ')}</span>` : ''}${c.uw.length || c.out.length ? '' : '<span class="el-way t">No other course on the list: the same one again, or a supplemental exam.</span>'}</li>`;
+  return `<section aria-labelledby="fail-h"><h2 id="fail-h">Clearing a failed course</h2>
+<p>Engineering names three ways, and its First-Year Office lists what it accepts for each 1A and 1B course.</p>
+<ul class="el-ways">
+<li>${kd('exam')} <span><b>An exam and no course.</b> You write the final exam with the next class that takes the course. First-Year Engineering awards one for a grade of 40 to 49 in a term you passed, where the course has one. One attempt; passing gives the credit and leaves the first grade as it was. It can’t be written away from campus without your department’s approval.</span></li>
+<li>${kd('uw')} <span><b>A Waterloo course.</b> The same one when it next runs, or another the office accepts in its place. Some are online, so they fit a work term. An online course can still have a final in person: students taking only online courses can arrange to write it at a test centre near them, at their own cost. <a href="${ONLINE_EXAMS}">The Registrar on finals for online courses</a></span></li>
+<li>${kd('lop')} <span><b>A course at another university.</b> Approved before you enrol, and it needs 60% there, where a Waterloo course clears at 50%. Athabasca’s courses start each month: the office wants the form by the 10th to start the next one. <a href="${RULES.eng}">Engineering’s Letter of Permission page</a></span></li>
+</ul>
+<p><b>On a work term or beside a study term?</b> Engineering allows a Letter of Permission course in either. On a work term, Co-op allows one course besides your PD course, and a second only with written approval from your advisor and, if you’re working, your employer. Beside a study term it’s one more course on a full load. Three failed courses still to clear stop you from going on until the count is back to one, so the office says to clear them early. <a href="${COOP_RULES}">Co-op’s rules on courses</a></p>
+<p><b>Other faculties.</b> Mathematics takes no Letter of Permission for its own courses, so a failed MATH, CS or STAT course is taken again at Waterloo. <a href="#rules-h">Each faculty’s rules</a></p>
+<h3 id="fail-list">What First-Year Engineering accepts, course by course</h3>
+<ul class="tpl el-fail">
+${rows.map(row).join('\n')}
+</ul>
+<p class="t">A course not on the list: the office will look at one you propose, from its course description. <a href="${FIRST_URL}">Engineering’s list</a> · <a href="/pathways/">In Pathways</a>, type the grade you got and the course’s card offers these.</p>
+</section>`;
 }
 
 /** /exchange/: every school, by country, and how a course from elsewhere comes to count. */
-export function elsewherePage({ model: m, read = {}, builtAt, version }) {
+export function elsewherePage({ model: m, read = {}, known, builtAt, version }) {
   const total = countOf(m);
   const byCountry = new Map();
   for (const s of m.schools.values()) {
@@ -891,15 +1069,19 @@ export function elsewherePage({ model: m, read = {}, builtAt, version }) {
   <p>Going on exchange, or taking a course somewhere else for Waterloo credit? These are courses at ${num(total.schools)} universities and colleges that have stood for a Waterloo course before, and which one: ${num(total.courses)} courses, from ${have.length === 1 ? 'one list' : `${have.length} lists`} that Waterloo and Athabasca publish.</p>
 </header>
 <p class="plan-link"><a href="/pathways/#away">Plan a term elsewhere in Pathways</a> <span class="t">Pick a school, see which of its courses fill what your plans still need, and put them in a term.</span></p>
-<p class="plinks tp-jump">${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')} <a href="#how-h">How it counts</a> <a href="#rules-h">Each faculty’s rules</a></p>
+<ul class="el-kinds">
+${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).join('\n')}
+</ul>
+<p class="plinks tp-jump">${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')} <a href="#fail-h">Clearing a failed course</a> <a href="#how-h">How it counts</a> <a href="#rules-h">Each faculty’s rules</a></p>
 ${sections}
+${failSection(m, known)}
 <section aria-labelledby="lists-h"><h2 id="lists-h">What each list means</h2>
 <ul class="el-how">
-<li><b>Mathematics</b> and <b>Engineering</b>: exchange. Mathematics lists what it has approved for a course at a partner university; Engineering lists what its students took there, program by program, and what each course counted as.</li>
-<li><b>First-Year Engineering</b>: the courses at Athabasca, Thompson Rivers and a few other universities that clear a failed 1A or 1B course, on a Letter of Permission approved before you enrol.</li>
-<li><b>Pharmacy</b>: the courses at thirty Canadian universities that the School of Pharmacy takes for each PharmD prerequisite, beside the Waterloo courses that meet the same one (BIOL 130 for Cell Biology). That’s for getting into the PharmD. For credit toward a Waterloo degree, the subject’s department still decides.</li>
-<li><b>College guide</b>: Waterloo’s unofficial transfer guides for college students entering Recreation and Leisure Studies or Social Development Studies: the credit a college course has been given, normally with 70% or better.</li>
-<li><b>Athabasca</b>: Athabasca University’s own decisions on Waterloo courses (it gives MATH 265 for MATH 137). The other way round from the rest: it shows Athabasca sees two courses as a match, not that Waterloo will.</li>
+<li>${kd('abroad')} <b>Mathematics</b> and <b>Engineering</b>: exchange. Mathematics lists what it has approved for a course at a partner university; Engineering lists what its students took there, program by program, and what each course counted as.</li>
+<li>${kd('lop')} <b>First-Year Engineering</b>: the courses at Athabasca, Thompson Rivers and a few other universities that clear a failed 1A or 1B course, on a Letter of Permission approved before you enrol.</li>
+<li>${kd('prereq')} <b>Pharmacy</b>: the courses at thirty Canadian universities that the School of Pharmacy takes for each PharmD prerequisite, beside the Waterloo courses that meet the same one (BIOL 130 for Cell Biology). That’s for getting into the PharmD. For credit toward a Waterloo degree, the subject’s department still decides.</li>
+<li>${kd('college')} <b>College guide</b>: Waterloo’s unofficial transfer guides for college students entering Recreation and Leisure Studies or Social Development Studies: the credit a college course has been given, normally with 70% or better.</li>
+<li>${kd('theirs')} <b>Athabasca</b>: Athabasca University’s own decisions on Waterloo courses (it gives MATH 265 for MATH 137). The other way round from the rest: it shows Athabasca sees two courses as a match, not that Waterloo will.</li>
 </ul>
 </section>
 <section aria-labelledby="how-h"><h2 id="how-h">How a course from elsewhere counts</h2>
@@ -954,8 +1136,8 @@ export function schoolPage(s, { known, titleOf, builtAt, version }) {
   const table = (rows, second, { under = () => '', note } = {}) =>
     `<div class="scroll"><table class="sec els"><thead><tr><th scope="col">${esc(head)}</th><th scope="col">${second}</th></tr></thead><tbody>${rows
       .map(({ c, h }) => {
-        const u = under(h);
-        return `<tr><td>${hostCell(c)}</td><td>${countsAs(h, ctx, note ? { note: note(h) } : undefined)}${u ? `<span class="t el-when">${u}</span>` : ''}</td></tr>`;
+        const u = [under(h, c)].flat().filter(Boolean);
+        return `<tr><td>${hostCell(c)}</td><td>${countsAs(h, ctx, note ? { note: note(h) } : undefined)}${u.map((x) => `<span class="t el-when">${x}</span>`).join('')}</td></tr>`;
       })
       .join('')}</tbody></table></div>`;
   const dated = (word, { times = true } = {}) => (h) => (h.when ? `${word} ${esc(whenWords(h.when))}${times && h.n > 1 ? `, ${h.n} times` : ''}` : '');
@@ -963,9 +1145,15 @@ export function schoolPage(s, { known, titleOf, builtAt, version }) {
   const courses = (rows) => plural(new Set(rows.map((r) => r.c)).size, 'course');
   const name = esc(nameOnly(s.name));
   const parts = [];
-  const add = (by, id, count, text, body) => parts.push(`<section aria-labelledby="${id}-h"><h2 id="${id}-h">${esc(SOURCES[by].name)} <span class="t">${count}</span></h2>\n<p class="t">${text}</p>\n${body}</section>`);
+  const add = (by, id, count, text, body) => parts.push(`<section aria-labelledby="${id}-h"><h2 id="${id}-h">${esc(SOURCES[by].name)} ${kd(kindOf({ by }, s))} <span class="t">${count}</span></h2>\n<p class="t">${text}</p>\n${body}</section>`);
   const math = of('math');
-  if (math.length) add('math', 'math', plural(math.length, 'approval'), `What the Faculty of Mathematics has approved for its students: computer science, statistics, actuarial science and the other Mathematics subjects. A course on this list needs no new request from a Mathematics student. <a href="${MATH_URL}">Mathematics’ list</a>`, table(math, 'Counts as', { under: dated('Approved') }));
+  if (math.length) add('math', 'math', plural(math.length, 'approval'), `What the Faculty of Mathematics has approved for its students: computer science, statistics, actuarial science and the other Mathematics subjects. A course on this list needs no new request from a Mathematics student. <a href="${MATH_URL}">Mathematics’ list</a>`, table(math, 'Counts as', {
+        under: (h, c) => {
+          const two = otherWays(c, [h]);
+          return [h.when ? `Approved ${esc(dayWords(h.when))}${h.n > 1 ? `, ${h.n} times` : ''}` : '', two.length ? twoWays(two) : ''];
+        },
+      }),
+    );
   const eng = of('eng');
   if (eng.length) {
     const progs = new Map();

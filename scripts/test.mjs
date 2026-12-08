@@ -519,6 +519,22 @@ test('resources: catalogue entries are checked', async () => {
   assert.match(bad({ parts: [{ n: 1, url: 'https://x.y', pages: 3 }] }), /for hosted PDFs/);
 });
 
+test('resources: the catalogue as it stands, and MATH 135’s practice by topic', async () => {
+  const { loadResources, validate, resourcesSection } = await import('./lib/resources.mjs');
+  const { entries, errors } = await loadResources(new URL('../data/resources', import.meta.url).pathname);
+  assert.deepEqual(errors, []);
+  for (const e of entries) assert.deepEqual(validate(e), [], e.slug);
+  const e = entries.find((x) => x.codes.includes('MATH135') && x.slug === '1159-final');
+  assert.ok(e, 'the Fall 2000 final, worked question by question');
+  assert.equal(e.parts.length, 9);
+  assert.ok(e.parts.every((p, i) => p.n === i + 1 && p.title.startsWith(`Q${i + 1} · `) && p.url === `https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q${i + 1}dtt.php` && !p.file), 'links to the instructor’s own pages, nothing hosted');
+  assert.match(e.parts[2].title, /Strong induction/);
+  assert.match(e.parts[6].title, /Rational Roots/);
+  const html = resourcesSection('MATH135', [e], { known: { has: () => false, href: () => null }, repo: 'UmarPatel77/uwloo.ca', found: [] });
+  assert.match(html, /Q3 · Strong induction: prove a closed form for a recurrence<\/a>/);
+  assert.equal(html.match(/<li><a href="https:\/\/cs\.uwaterloo\.ca\/~cbruni\/Math135Resources\/F2000Q\ddtt\.php">/g).length, 9, 'all nine on the course page: a set of links has no page of its own');
+});
+
 test('resources: loader skips bad entries and catches clashes', async () => {
   const { mkdtemp, writeFile: wf } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -5645,7 +5661,7 @@ test('elsewhere: both faculties’ rows as one list, and what the site shows of 
   assert.match(sec, /id="abroad-h">At other universities/);
   assert.match(sec, /href="\/exchange\/national-university-of-singapore\/">National University of Singapore<\/a>/);
   assert.match(sec, /<b>CS3241<\/b> Computer Graphics/);
-  assert.match(sec, /Mathematics, May 2026/);
+  assert.match(sec, /<b class="kd kd-abroad">Abroad<\/b> Mathematics, May 4, 2026/, 'its kind, and the day it was approved');
   assert.equal(L.elsewhereSection('CS135', undefined), '', 'nothing approved: no section');
   const school = L.schoolPage(nus, { known: linkable, titleOf, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.match(school, /<h1>National University of Singapore \(NUS\)<\/h1>/);
@@ -5657,7 +5673,7 @@ test('elsewhere: both faculties’ rows as one list, and what the site shows of 
   const hub = L.elsewherePage({ model: m, read: { math: '2026-12-08' }, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.match(hub, /courses at 3 universities/);
   assert.match(hub, /<h2 id="c-singapore">Singapore<\/h2>/);
-  assert.match(hub, /2 Mathematics|3 Mathematics/);
+  assert.match(hub, /<span class="kdn"><b class="kd kd-abroad">Abroad<\/b> \d+<\/span>/, 'a school by the kind of route, not by who listed it');
   assert.match(hub, /id="lop-h"/, 'the Letter of Permission, for /cpa/ to point at');
   for (const html of [sec, school, hub]) assert.doesNotMatch(html, /Jordan|undefined|\[object/);
 });
@@ -5766,6 +5782,10 @@ test('pathways: a course taken at another university (away.js)', async () => {
   assert.equal(W.monthOf('2026-05'), 'May 2026');
   assert.equal(W.monthOf(''), '');
   assert.ok(E.AWAY_OK.source === W.TAG.source, 'the engine and the page agree on what a tag is');
+  const sup = (g, o) => E.cleanState({ v: 1, rows: [{ k: 's', c: ['ECE105', 'MATH117'], g, o }] }, { slots: 7, types: [] }).rows[0].o;
+  assert.deepEqual(sup({ 0: 45 }, { 0: { s: 1 } }), { 0: { s: 1 } }, 'cleared by a supplemental exam');
+  assert.deepEqual(sup({ 0: 45 }, { 0: { s: 1, w: 1 }, 1: { s: 1 } }), { 0: { w: 1, s: 1 } }, 'only a course with a failing mark can be');
+  assert.deepEqual([sup({ 0: 62 }, { 0: { s: 1 } }), sup({ 0: 'WD' }, { 0: { s: 1 } }), sup(undefined, { 0: { s: 1 } })], [undefined, undefined, undefined]);
 
   // A saved or shared plan keeps a good tag and drops anything else.
   const clean = (o) => E.cleanState({ v: 1, rows: [{ k: 's', c: ['CS488', 'CS444'], o }] }, { slots: 7, types: [] }).rows[0].o;
@@ -5827,6 +5847,29 @@ test('pathways: a course taken at another university (away.js)', async () => {
   const mine = W.finderRows(more, 'athabasca-university', { needed: new Map([['MATH137', [{ k: 0 }]]]), have: new Set(['MATH117']) })[0];
   assert.deepEqual(mine.options.map((o) => [o.as, o.bys, o.others, o.fills, o.have]), [['MATH137', ['p', 'a'], 6, 1, false], ['MATH116', ['f'], 0, 0, false], ['MATH117', ['p', 'f'], 6, 0, true]], 'the ones your plans need or your grid has, from every list that says so');
   assert.deepEqual(W.finderRows(more, 'athabasca-university', { by: 'f' })[0].options.map((o) => o.as), ['MATH116', 'MATH117']);
+
+  // What kind of route a row is, in the words /exchange/ uses.
+  const L = await import('./lib/elsewhere.mjs');
+  assert.deepEqual(W.KINDS, Object.fromEntries(Object.entries(L.KINDS).map(([k, v]) => [k, v.name])), 'the page and the site use the same words');
+  const kinds = W.indexOf({ schools: { nus: ['National University of Singapore (NUS)', 'Singapore'], 'athabasca-university': ['Athabasca University', 'Canada'] }, rows: [] });
+  assert.deepEqual(
+    [['m', 'nus'], ['e', 'nus'], ['e', 'athabasca-university'], ['f', 'athabasca-university'], ['p', 'nus'], ['c', 'nus'], ['a', 'athabasca-university']].map(([by, school]) => W.kindOf(kinds, { by, school })),
+    ['abroad', 'abroad', 'lop', 'lop', 'prereq', 'college', 'theirs'],
+  );
+  // What clears a failed course at Waterloo, as the page reads it.
+  const cl = W.indexOf({ schools: {}, rows: [], clears: { MATH117: [[['MATH127'], 0, 1, ''], [['MATH137'], 0, 1, '']], ECE105: [[['PHYS121', 'PHYS122'], 1, 0, 'no lab component required'], 'junk', [[], 0, 0, '']], MSE121: [], BAD: 'x' } });
+  assert.deepEqual(cl.clears.get('MATH117'), [{ codes: ['MATH127'], both: false, online: true, note: '' }, { codes: ['MATH137'], both: false, online: true, note: '' }]);
+  assert.deepEqual(cl.clears.get('ECE105'), [{ codes: ['PHYS121', 'PHYS122'], both: true, online: false, note: 'no lab component required' }]);
+  assert.deepEqual([cl.clears.get('MSE121'), cl.clears.has('BAD'), W.indexOf({}).clears.size], [[], false, 0], 'on the table with nothing at Waterloo: still on it');
+  // Where a second try goes: an online or outside course in the next work term, a classroom one in the next study term.
+  const grid = [{ k: 's', room: true, past: true }, { k: 'c', room: true, past: true }, { k: 's', room: true, past: false }, { k: 'c', room: true, past: false }, { k: 'o', room: false, past: false }, { k: 's', room: true, past: false }];
+  assert.equal(W.termFor(grid, 0), 3, 'the first work term still ahead');
+  assert.equal(W.termFor(grid, 0, { prefer: 's' }), 2);
+  assert.equal(W.termFor(grid, 3), 5, 'no work term after it: the next study term');
+  assert.equal(W.termFor(grid.map((r, i) => (i === 3 ? { ...r, room: false } : r)), 0), 2, 'that work term is full: the first term with room');
+  assert.equal(W.termFor(grid.map((r) => ({ ...r, past: true })), 0), 1, 'all of it behind you: the first after the failed term');
+  assert.equal(W.termFor(grid, 5), -1, 'nothing after it');
+  assert.equal(W.termFor([{ k: 's', room: true }, { k: 'o', room: true }], 0), -1, 'a term off holds no courses');
 });
 
 // (Made-up pages in the shape of the real ones.)
@@ -5883,6 +5926,28 @@ test('elsewhere: Pharmacy’s, First-Year Engineering’s, the colleges’ and A
   ]);
   assert.deepEqual(L.firstOthers('Athabasca University - COMP 218^ Toronto Metropolitan University - CCPS 109^, 118^, 125^')[1], { school: 'Toronto Metropolitan University', course: 'CCPS 109, 118, 125' });
   assert.deepEqual(L.firstOthers('Not available'), []);
+  // The Waterloo courses the office accepts in a failed one's place: the asterisk is "online".
+  assert.deepEqual(L.firstStandIns('MATH 127*, 137*'), [{ codes: ['MATH127'], both: false, online: true, note: '' }, { codes: ['MATH137'], both: false, online: true, note: '' }]);
+  assert.deepEqual(L.firstStandIns('MATH 119, 128*, 138*').map((o) => [o.codes[0], o.online]), [['MATH119', false], ['MATH128', true], ['MATH138', true]]);
+  assert.deepEqual(L.firstStandIns('NE 131, PHYS 115, or (PHYS 121 and 122 - no lab component required)'), [
+    { codes: ['NE131'], both: false, online: false, note: '' },
+    { codes: ['PHYS115'], both: false, online: false, note: '' },
+    { codes: ['PHYS121', 'PHYS122'], both: true, online: false, note: 'no lab component required' },
+  ], 'a pair in brackets is both, and the “and” is no subject');
+  assert.deepEqual(L.firstStandIns('ECE 105, PHYS 111 (must obtain 70% or higher), 121*'), [
+    { codes: ['ECE105'], both: false, online: false, note: '' },
+    { codes: ['PHYS111'], both: false, online: false, note: 'must obtain 70% or higher' },
+    { codes: ['PHYS121'], both: false, online: true, note: '' },
+  ], 'an “or” inside brackets splits nothing');
+  assert.deepEqual(L.firstStandIns('EMLS 129R/ENGL 129R, ENGL 109, ENGL / COMMST 192').map((o) => o.codes), [['EMLS129R', 'ENGL129R'], ['ENGL109'], ['ENGL192', 'COMMST192']], 'one course under two codes');
+  assert.deepEqual(L.firstStandIns('ECE 140, AE / CIVE / ENVE / GEOE 123')[1].codes, ['AE123', 'CIVE123', 'ENVE123', 'GEOE123']);
+  assert.deepEqual([L.firstStandIns('Not available'), L.firstStandIns('Not Available'), L.firstStandIns('')], [[], [], []]);
+  // Two courses that stand for one together stay together; a title that starts with "and" is still a title.
+  assert.deepEqual(L.hostCourse('MATH 3801 & MATH 3901'), { code: 'MATH 3801 & MATH 3901', title: '' });
+  assert.deepEqual(L.hostCourse('COMP 1100 + COMP 1110 Programming'), { code: 'COMP 1100 + COMP 1110', title: 'Programming' });
+  assert.deepEqual(L.hostCourse('SOC 2001 and Society'), { code: 'SOC 2001', title: 'and Society' });
+  assert.equal(L.hostKey(L.hostCourse('MATH 3801 & MATH 3901')), 'MATH3801MATH3901');
+  assert.deepEqual([L.dayWords('2024-01-30'), L.dayWords('2023-05-03'), L.dayWords('2022-08'), L.dayWords('')], ['January 30, 2024', 'May 3, 2023', 'August 2022', '']);
 
   const college = L.readCollege(COLLEGE_PAGE);
   assert.equal(college.title, 'College pathways to Recreation and Leisure Studies');
@@ -5975,16 +6040,65 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   const sec = L.elsewhereSection('MATH117', m.byCourse.get('MATH117'));
   assert.match(sec, /1 course at 1 school\./, 'one course on two lists is one course');
   assert.equal(sec.match(/<tr><td>/g).length, 1);
-  assert.match(sec, /<b>MATH 265<\/b><span class="t el-when">First-Year Engineering: clears a failed course, on a Letter of Permission<\/span><span class="t el-when">Pharmacy: meets the same PharmD prerequisite \(Calculus 1\)<\/span><\/td>/);
+  assert.match(sec, /<b>MATH 265<\/b><span class="t el-when"><b class="kd kd-lop">Letter of Permission<\/b> First-Year Engineering: clears a failed course, on a Letter of Permission<\/span><span class="t el-when"><b class="kd kd-prereq">PharmD prerequisite<\/b> Pharmacy: meets the same PharmD prerequisite \(Calculus 1\)<\/span><\/td>/);
   assert.match(sec, /From First-Year Engineering and Pharmacy\./);
   const hub = L.elsewherePage({ model: m, read: { math: '2026-12-08', pharm: '2026-12-08' }, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.match(hub, /<h2 id="c-canada">Canada<\/h2>/);
-  assert.match(hub, /3 First-Year Engineering · 6 Pharmacy · 2 Athabasca/);
+  assert.match(hub, /<b class="kd kd-lop">Letter of Permission<\/b> 3<\/span> <span class="kdn"><b class="kd kd-prereq">PharmD prerequisite<\/b> 6<\/span> <span class="kdn"><b class="kd kd-theirs">Athabasca’s decision<\/b> 2<\/span>/, 'each school by the kinds of route it has');
   assert.match(hub, /id="rules-h">Each faculty’s rules/);
   assert.match(hub, /It can’t be used for any Faculty of Mathematics course/);
   assert.match(hub, /School of Pharmacy: acceptable courses for PharmD admission<\/a> <span class="t">read 2026-12-08<\/span>/);
   assert.doesNotMatch(hub, /Engineering: course packages/, 'only the lists it has');
   for (const html of [page, sec, hub]) assert.doesNotMatch(html, /undefined|\[object/);
+
+  // What clears a failed course, from First-Year Engineering's table: at Waterloo and elsewhere.
+  assert.deepEqual([...m.clears.keys()].sort(), ['AE115', 'CIVE115', 'MATH115', 'MATH116', 'MATH117', 'MSE121']);
+  assert.deepEqual(m.clears.get('MATH117'), {
+    uw: [{ codes: ['MATH127'], both: false, online: true, note: '' }, { codes: ['MATH137'], both: false, online: true, note: '' }],
+    out: [{ slug: 'athabasca-university', name: 'Athabasca University', code: 'MATH 265' }],
+  });
+  assert.deepEqual(m.clears.get('AE115').uw.map((o) => o.codes[0]), ['MATH114', 'MATH115']);
+  assert.deepEqual(m.clears.get('MATH115').uw.map((o) => o.codes[0]), ['MATH114'], 'never itself');
+  assert.deepEqual(m.clears.get('MSE121'), { uw: [], out: [{ slug: 'athabasca-university', name: 'Athabasca University', code: 'COMP 218' }, { slug: 'toronto-metropolitan-university', name: 'Toronto Metropolitan University', code: 'CCPS 109, 118, 125' }] });
+  assert.ok(!m.clears.has('CIVE104'), 'a course the calendar no longer has (here: one resolve() drops)');
+  assert.deepEqual(m.standsFor.get('MATH137'), ['MATH116', 'MATH117']);
+  assert.deepEqual(m.standsFor.get('MATH115'), ['AE115', 'CIVE115']);
+  assert.deepEqual(p.clears, { MATH116: [[['MATH127'], 0, 1, ''], [['MATH137'], 0, 1, '']], MATH117: [[['MATH127'], 0, 1, ''], [['MATH137'], 0, 1, '']], AE115: [[['MATH114'], 0, 1, ''], [['MATH115'], 0, 0, '']], CIVE115: [[['MATH114'], 0, 1, ''], [['MATH115'], 0, 0, '']], MATH115: [[['MATH114'], 0, 1, '']], MSE121: [] }, 'every course on the table, with what clears it at Waterloo');
+  const clear = L.clearSection('MATH117', m, { known });
+  assert.match(clear, /<h2 id="clear-h">Failed it\? Ways to clear it<\/h2>/);
+  assert.match(clear, /<li><b class="kd kd-exam">Supplemental exam<\/b> <span>No course to take/);
+  assert.match(clear, /<li><b class="kd kd-uw">At Waterloo<\/b> <span>MATH 117 again when it next runs, or in its place <a class="cc" href="\/math127\/">MATH 127<\/a> <span class="t">online<\/span>, <a class="cc" href="\/math137\/">MATH 137<\/a> <span class="t">online<\/span>\. The online ones fit a work term\.<\/span><\/li>/);
+  assert.match(clear, /<li><b class="kd kd-lop">Letter of Permission<\/b> <span><a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> <b>MATH 265<\/b>\. Approved before you enrol, and it needs 60% there\.<\/span><\/li>/);
+  const stands = L.clearSection('MATH137', m, { known });
+  assert.match(stands, /<h2 id="clear-h">Clears a failed course<\/h2>/);
+  assert.match(stands, /accepts MATH 137 in place of a failed <a class="cc" href="\/math116\/">MATH 116<\/a> or <a class="cc" href="\/math117\/">MATH 117<\/a>\./);
+  const both = L.clearSection('MATH115', m, { known });
+  assert.match(both, /Failed it\?/, 'a course on the table that also stands in for another: both said');
+  assert.match(both, /accepts MATH 115 in place of a failed/);
+  assert.equal(L.clearSection('CS135', m, { known }), '', 'not on the table: nothing');
+  assert.match(hub, /<h2 id="fail-h">Clearing a failed course<\/h2>/);
+  assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <span class="t">online<\/span>, <b>MATH 137<\/b> <span class="t">online<\/span><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
+  assert.match(hub, /<ul class="el-kinds">\n<li><b class="kd kd-abroad">Abroad<\/b> <span>On exchange at a partner university\.<\/span><\/li>/);
+  assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 7, 'every kind, once');
+  assert.doesNotMatch(L.elsewherePage({ model: L.model({ math: L.readMath(MATH_PAGE) }), builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' }), /id="fail-h"/, 'no table read: no section');
+  // What kind of route a line is.
+  assert.deepEqual(Object.keys(L.KINDS), ['abroad', 'lop', 'uw', 'exam', 'college', 'prereq', 'theirs']);
+  assert.deepEqual(
+    [['math', {}], ['eng', { country: 'Singapore' }], ['eng', { country: 'Canada' }], ['eng', { via: 'National University of Singapore' }], ['first', {}], ['pharm', {}], ['college', {}], ['au', {}]].map(([by, sch]) => L.kindOf({ by }, sch)),
+    ['abroad', 'abroad', 'lop', 'lop', 'lop', 'prereq', 'college', 'theirs'],
+    'Engineering’s courses at a Canadian school were taken online during an exchange: a Letter of Permission',
+  );
+  assert.match(page, /<h2 id="first-h">First-Year Engineering <b class="kd kd-lop">Letter of Permission<\/b> <span class="t">3 courses<\/span><\/h2>/);
+  assert.match(page, /<h2 id="au-h">Athabasca <b class="kd kd-theirs">Athabasca’s decision<\/b>/);
+
+  // A course Mathematics lists two ways: both shown with their dates, neither picked, and who to ask.
+  const liv = L.model({ math: [{ name: 'University of Liverpool', country: 'United Kingdom', rows: [['COMP111 Introduction to Artificial Intelligence', 'CS 1XX (not for CS majors)', 'May 30, 2023'], ['COMP111 Introduction to Artificial Intelligence', 'CS 486', 'May 3, 2023'], ['COMP122 Object-Oriented Programming', 'CS 2XX', 'October 31, 2024']] }] });
+  const livPage = L.schoolPage(liv.schools.get('university-of-liverpool'), { known, titleOf: () => 'A Title', builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(livPage, /<span class="t el-when">Approved May 3, 2023<\/span><span class="t el-when">Mathematics also lists it as CS 1XX \(not for CS majors\), May 30, 2023\. Ask Mathematics which is yours\.<\/span>/);
+  assert.match(livPage, /<span class="t el-when">Approved May 30, 2023<\/span><span class="t el-when">Mathematics also lists it as CS 486, May 3, 2023\. Ask Mathematics which is yours\.<\/span>/);
+  assert.equal(livPage.match(/Mathematics also lists it/g).length, 2, 'not on a course it lists once');
+  const livSec = L.elsewhereSection('CS486', liv.byCourse.get('CS486'));
+  assert.match(livSec, /<b class="kd kd-abroad">Abroad<\/b> Mathematics, May 3, 2023<\/span><span class="t el-when el-two">Mathematics also lists it as CS 1XX \(not for CS majors\), May 30, 2023\. Ask Mathematics which is yours\.<\/span>/);
 });
 
 test('elsewhere: the monthly reader reads the other four lists too', async () => {
@@ -6037,6 +6151,11 @@ test('elsewhere: the other lists’ data files, and what they add up to', async 
   assert.ok(m.byCourse.get('BIOL130').some((x) => x.hit.by === 'pharm' && x.school.slug === 'university-of-toronto'));
   assert.ok(!m.byCourse.get('ENGL109')?.some((x) => x.hit.by === 'pharm'), 'Pharmacy’s English list isn’t an equivalent');
   for (const s of m.schools.values()) for (const c of s.courses) assert.match(c.key, /^[A-Z0-9.-]{1,24}$/, `${s.slug}: ${c.code} ${c.title}`);
+  assert.deepEqual(m.clears.get('MATH117').uw.map((o) => [o.codes[0], o.online]), [['MATH127', true], ['MATH137', true]]);
+  assert.deepEqual(m.clears.get('MATH117').out.map((o) => [o.slug, o.code]), [['athabasca-university', 'MATH 265']]);
+  assert.deepEqual(m.clears.get('ECE105').uw.at(-1), { codes: ['PHYS121', 'PHYS122'], both: true, online: false, note: 'no lab component required' });
+  assert.ok(m.clears.size >= 35 && [...m.clears.values()].every((c) => c.uw.length || c.out.length), 'every course on the table has a way');
+  assert.deepEqual(m.schools.get('university-of-new-south-wales').courses.find((c) => /3801/.test(c.code)).code, 'MATH 3801 & MATH 3901', 'a pair that stands for STAT 333 together');
   const cpa = read('cpa');
   assert.equal(cpa.carleton.rows.length, 17);
   assert.deepEqual(cpa.carleton.rows[0], ['Intermediate Financial Accounting I', 'AFM 291', 'ACCT 351']);
@@ -6075,4 +6194,5 @@ test('router: courses at other universities, and the CPA', () => {
   assert.equal(to('/exchange/a-university-that-isnt-there/'), '/exchange/');
   for (const p of ['/abroad', '/elsewhere/', '/transfer', '/lop', '/exchanges']) assert.equal(to(p), '/exchange/', p);
   assert.equal(to('/cpa/athabasca'), '/cpa/');
+  for (const p of ['/failed', '/retake/', '/supplemental', '/supp', '/fail']) assert.equal(to(p), '/exchange/#fail-h', p);
 });

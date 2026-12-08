@@ -1,0 +1,62 @@
+[
+  {
+    "id": "9bf3090bc324",
+    "codes": [
+      "MATH135"
+    ],
+    "slug": "1159-final",
+    "kind": "final",
+    "title": "Fall 2000 final, worked question by question",
+    "by": "Carmen Bruni",
+    "term": "1159",
+    "added": "2026-12-08",
+    "note": "Practice by topic: the nine questions of the Fall 2000 final, each worked through in a video with a written version, so you can pick the one topic you need. It is an old exam and the course has changed since: check a topic against what your term covers.\n\nEach link opens the written version; the video, PDF and captions for every question are on [his Final Exam Resources page](https://cs.uwaterloo.ca/~cbruni/Math135Resources/finalExamResources.php).",
+    "parts": [
+      {
+        "n": 1,
+        "title": "Q1 · Linear congruences: solve a system of two",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q1dtt.php"
+      },
+      {
+        "n": 2,
+        "title": "Q2 · Truth tables: show two statements are equivalent",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q2dtt.php"
+      },
+      {
+        "n": 3,
+        "title": "Q3 · Strong induction: prove a closed form for a recurrence",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q3dtt.php"
+      },
+      {
+        "n": 4,
+        "title": "Q4 · Divisibility and the GCD: prove statements from coprimality",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q4dtt.php"
+      },
+      {
+        "n": 5,
+        "title": "Q5 · RSA: encrypt a message by modular exponentiation",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q5dtt.php"
+      },
+      {
+        "n": 6,
+        "title": "Q6 · Complex numbers: solve an equation in polar form",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q6dtt.php"
+      },
+      {
+        "n": 7,
+        "title": "Q7 · Polynomials: the Rational Roots Theorem, and factoring",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q7dtt.php"
+      },
+      {
+        "n": 8,
+        "title": "Q8 · Polynomials: a complex root, its conjugate and the coefficients",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q8dtt.php"
+      },
+      {
+        "n": 9,
+        "title": "Q9 · Fermat’s Little Theorem and the Chinese Remainder Theorem: a composite modulus",
+        "url": "https://cs.uwaterloo.ca/~cbruni/Math135Resources/F2000Q9dtt.php"
+      }
+    ]
+  }
+]

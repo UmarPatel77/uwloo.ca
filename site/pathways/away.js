@@ -26,6 +26,28 @@ export const LISTS = {
   a: { name: 'Athabasca', what: 'its own decision, the other way round' },
 };
 
+/** What kind of route a line is, in the words /exchange/ uses. */
+export const KINDS = { abroad: 'Abroad', lop: 'Letter of Permission', uw: 'At Waterloo', exam: 'Supplemental exam', college: 'College transfer', prereq: 'PharmD prerequisite', theirs: 'Athabasca’s decision' };
+/** A row's kind. Engineering's rows at a Canadian school were taken online during an exchange somewhere else: the
+ *  case its Letter of Permission page gives. row: {by, school}. */
+export const kindOf = (idx, row) =>
+  row.by === 'm' ? 'abroad' : row.by === 'e' ? (idx?.schools.get(row.school)?.country === 'Canada' ? 'lop' : 'abroad') : row.by === 'f' ? 'lop' : row.by === 'p' ? 'prereq' : row.by === 'c' ? 'college' : 'theirs';
+
+/**
+ * Where a second try at a failed course goes: the first term after it with room. rows: [{k: 's' study | 'c' work
+ * term | 'o' off, room, past}], one per term of the grid; from: the failed course's row. An online course, or one at
+ * another university, usually goes on a work term (prefer 'c'); one in a classroom, in a study term (prefer 's').
+ * Terms already behind you are a last resort. → the row's index, or -1 when no term has room.
+ */
+export function termFor(rows, from, { prefer = 'c' } = {}) {
+  const open = rows.map((r, i) => ({ ...r, i })).filter((r) => r.i > from && r.room && (r.k === 's' || r.k === 'c'));
+  for (const list of [open.filter((r) => !r.past), open]) {
+    const hit = list.find((r) => r.k === prefer) ?? list[0];
+    if (hit) return hit.i;
+  }
+  return -1;
+}
+
 /** A tag: a school's slug, a colon, the course's code there. */
 export const TAG = /^[a-z0-9-]{1,80}:[A-Z0-9.-]{1,24}$/;
 
@@ -108,7 +130,15 @@ export function indexOf(data) {
     for (const c of row.as) push(byCode, c, row);
     push(byTag, `${row.school}:${row.key}`, row);
   }
-  return { schools, byCode, byTag, cpa: data?.cpa ?? null, read: data?.read ?? {} };
+  // What clears a failed course at Waterloo itself (First-Year Engineering's table): the course → the courses, or
+  // pairs of them, accepted in its place.
+  const clears = new Map();
+  for (const [code, list] of Object.entries(data?.clears ?? {})) {
+    if (!Array.isArray(list)) continue;
+    const options = list.filter(Array.isArray).map(([codes, both, online, note]) => ({ codes: Array.isArray(codes) ? codes.map(String) : [], both: Boolean(both), online: Boolean(online), note: String(note ?? '') }));
+    clears.set(code, options.filter((o) => o.codes.length));
+  }
+  return { schools, byCode, byTag, clears, cpa: data?.cpa ?? null, read: data?.read ?? {} };
 }
 
 /** A tag in words: {school (slug), name, short, key, code, title, rows (what the lists say of it), listed}. */
