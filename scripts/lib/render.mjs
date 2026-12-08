@@ -47,8 +47,10 @@ ${head}
   <a class="nav-plan nav-path" href="/pathways/"${path === '/pathways/' ? ' aria-current="page"' : ''}>Pathways</a>
   <a class="nav-plan" href="/timetable/"${path === '/timetable/' ? ' aria-current="page"' : ''}>Timetable<span class="nav-count" aria-hidden="true"></span></a>
   <a class="nav-plan" href="/changes/"${path?.startsWith('/changes/') ? ' aria-current="page"' : ''}>Changes</a>
+  <a class="nav-plan" href="/exchange/"${path?.startsWith('/exchange/') || path === '/cpa/' ? ' aria-current="page"' : ''}>Exchange</a>
+  <a class="nav-plan" href="/search/"${path === '/search/' ? ' aria-current="page"' : ''}>Search</a>
   <form class="jump" action="/" role="search">
-    <label class="vh" for="q">Go to a course code</label>
+    <label class="vh" for="q">Go to a course code, or search courses</label>
     <span aria-hidden="true">uwloo.ca/</span><input id="q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false">
   </form>
 </header>

@@ -32,6 +32,19 @@ test('academic year codes', () => {
 const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs', 'math'], gradTerms: ['1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'] };
 const to = (p) => resolve(p, meta).to;
 
+test('the header: exchange and course search beside the rest, each marked on its own pages', async () => {
+  const { shell } = await import('./lib/render.mjs');
+  const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
+  const links = (html) => [...html.matchAll(/<a class="nav-plan[^"]*" href="[^"]+"( aria-current="page")?>([A-Za-z]+)/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
+  assert.deepEqual(links(page('/cs135/')), ['Pathways', 'Timetable', 'Changes', 'Exchange', 'Search']);
+  assert.deepEqual(links(page('/exchange/')), ['Pathways', 'Timetable', 'Changes', 'Exchange*', 'Search']);
+  assert.equal(links(page('/exchange/athabasca-university/'))[3], 'Exchange*', 'a school’s page too');
+  assert.equal(links(page('/cpa/'))[3], 'Exchange*', 'and the CPA’s courses, which are part of it');
+  assert.deepEqual(links(page('/search/')), ['Pathways', 'Timetable', 'Changes', 'Exchange', 'Search*']);
+  assert.match(page('/cs135/'), /<a class="nav-plan" href="\/exchange\/">Exchange<\/a>\n  <a class="nav-plan" href="\/search\/">Search<\/a>\n  <form class="jump"/);
+  assert.match(page('/cs135/'), /<label class="vh" for="q">Go to a course code, or search courses<\/label>/, 'the box takes words as well: they go to the search');
+});
+
 test('every page links the changelog from its header and footer', async () => {
   const { shell } = await import('./lib/render.mjs');
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
