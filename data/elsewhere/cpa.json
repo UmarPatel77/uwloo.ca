@@ -1,0 +1,330 @@
+{
+ "read": "2026-12-08",
+ "school": {
+  "slug": "athabasca-university",
+  "name": "Athabasca University",
+  "syllabus": "https://www.athabascau.ca/syllabi/"
+ },
+ "sources": [
+  {
+   "k": "regulation",
+   "name": "CPA Ontario: Regulation 9-3, CPA Professional Program",
+   "url": "https://assets.cpaontario.ca/protecting-the-public/pdfs/regulation-9-3.pdf",
+   "note": "adopted March 5, 2026, in effect November 1, 2026"
+  },
+  {
+   "k": "policies",
+   "name": "CPA Ontario: CPA Professional Program Policies",
+   "url": "https://assets.cpaontario.ca/protecting-the-public/pdfs/cpa-professional-program-policies.pdf",
+   "note": "established June 18, 2026, in effect November 1, 2026"
+  },
+  {
+   "k": "ontario",
+   "name": "CPA Ontario: requirements to enter the CPA Professional Program",
+   "url": "https://www.cpaontario.ca/become-a-cpa/requirements-to-enter-the-cpa-professional-program",
+   "note": ""
+  },
+  {
+   "k": "alberta",
+   "name": "CPA Alberta: CPA Qualifying Courses for Knowledge Assessment Exemption, Athabasca University",
+   "url": "https://www.cpaalberta.ca/-/media/Files/Become-a-CPA/Academic-Pre-Requisites-Guide/20260323Athabasca-University---CPA-Qualifying-Courses.pdf?la=en&hash=612337F67424E000748D8A46A02CF4E2C3F48778",
+   "note": "last updated March 23, 2026"
+  },
+  {
+   "k": "athabasca",
+   "name": "Athabasca University: Chartered Professional Accountant",
+   "url": "https://www.athabascau.ca/business/about/about-our-offerings/professional-development/chartered-professional-accountant.html",
+   "note": ""
+  },
+  {
+   "k": "saf",
+   "name": "Waterloo, School of Accounting and Finance: the CPA designation",
+   "url": "https://uwaterloo.ca/school-of-accounting-and-finance/students/co-op/professional-development-and-certification/chartered-professional-accountant-cpa-designation",
+   "note": ""
+  },
+  {
+   "k": "faq",
+   "name": "Waterloo, School of Accounting and Finance: frequently asked questions (CPA core courses)",
+   "url": "https://uwaterloo.ca/school-of-accounting-and-finance/students/frequently-asked-questions",
+   "note": ""
+  },
+  {
+   "k": "pa",
+   "name": "Waterloo, School of Accounting and Finance: Professional Accountant specialization",
+   "url": "https://uwaterloo.ca/school-of-accounting-and-finance/programs/undergraduate-programs/career-specializations/professional-accountant-career-specialization",
+   "note": ""
+  },
+  {
+   "k": "carleton",
+   "name": "Carleton University, Sprott School of Business: MAcc prerequisite forms (Waterloo's and Athabasca's)",
+   "url": "https://sprott.carleton.ca/macc/macc-prerequisite-forms/",
+   "note": ""
+  },
+  {
+   "k": "safex",
+   "name": "Waterloo, School of Accounting and Finance: going on exchange",
+   "url": "https://uwaterloo.ca/school-of-accounting-and-finance/students/student-opportunities/internationalizing-your-degree",
+   "note": ""
+  }
+ ],
+ "courses": [
+  {
+   "k": "ifr1",
+   "n": "Intermediate Financial Reporting 1",
+   "uw": [
+    "AFM291"
+   ],
+   "area": "",
+   "au": [
+    {
+     "c": "ACCT 351",
+     "t": "Intermediate Financial Accounting I",
+     "p": "ACCT 253 or an equivalent introductory financial accounting course",
+     "listed": false,
+     "why": "not in CPA Alberta’s guide: it’s the course before ACCT 352, and the one Carleton’s MAcc takes for Intermediate Financial Accounting I"
+    }
+   ]
+  },
+  {
+   "k": "ifr2",
+   "n": "Intermediate Financial Reporting 2",
+   "uw": [
+    "AFM391"
+   ],
+   "area": "Intermediate Financial Reporting",
+   "au": [
+    {
+     "c": "ACCT 352",
+     "t": "Intermediate Financial Accounting II",
+     "p": "ACCT 351 or an equivalent intermediate financial accounting course",
+     "listed": true
+    }
+   ]
+  },
+  {
+   "k": "afr",
+   "n": "Advanced Financial Reporting",
+   "uw": [
+    "AFM491"
+   ],
+   "area": "Advanced Financial Reporting",
+   "au": [
+    {
+     "c": "ACCT 451",
+     "t": "Advanced Financial Accounting",
+     "p": "ACCT 351; ACCT 352 recommended",
+     "listed": true
+    }
+   ]
+  },
+  {
+   "k": "fin",
+   "n": "Corporate Finance",
+   "uw": [
+    "AFM273",
+    "AFM274",
+    "AFM373",
+    "AFM275"
+   ],
+   "area": "Finance",
+   "au": [
+    {
+     "c": "FNCE 370",
+     "t": "Overview of Corporate Finance",
+     "p": "MATH 215 or MGSC 301, and ACCT 250 or ACCT 253",
+     "listed": true
+    }
+   ]
+  },
+  {
+   "k": "aud",
+   "n": "Audit and Assurance",
+   "uw": [
+    "AFM451"
+   ],
+   "area": "Assurance",
+   "au": [
+    {
+     "c": "ACCT 460",
+     "t": "Principles of Auditing",
+     "p": "ACCT 253",
+     "listed": true
+    }
+   ]
+  },
+  {
+   "k": "tax",
+   "n": "Taxation",
+   "uw": [
+    "AFM362",
+    "AFM462"
+   ],
+   "area": "Taxation",
+   "au": [
+    {
+     "c": "TAXX 401",
+     "t": "Taxation II",
+     "p": "TAXX 301 or an equivalent introductory taxation course",
+     "listed": true
+    }
+   ]
+  },
+  {
+   "k": "ima",
+   "n": "Intermediate Management Accounting",
+   "uw": [
+    "AFM382",
+    "AFM482"
+   ],
+   "area": "Management Accounting",
+   "both": true,
+   "au": [
+    {
+     "c": "ACCT 356",
+     "t": "Strategic and Competitive Analysis",
+     "p": "ACCT 355",
+     "listed": true
+    },
+    {
+     "c": "ACCT 454",
+     "t": "Management Control Systems and Decision Analysis",
+     "p": "ACCT 351, ACCT 352, ACCT 355, and MATH 215 or MGSC 301",
+     "listed": true
+    }
+   ]
+  }
+ ],
+ "business": {
+  "n": 8,
+  "subjects": [
+   "AFM",
+   "ARBUS",
+   "BET",
+   "BUS",
+   "COMM",
+   "ENBUS",
+   "MGMT"
+  ]
+ },
+ "core": [
+  "AFM273",
+  "AFM274",
+  "AFM291",
+  "AFM341",
+  "AFM362",
+  "AFM373",
+  "AFM382",
+  "AFM391",
+  "AFM433",
+  "AFM451",
+  "AFM462",
+  "AFM482",
+  "AFM491"
+ ],
+ "carleton": {
+  "name": "Carleton University, Sprott School of Business: MAcc prerequisite forms",
+  "url": "https://sprott.carleton.ca/macc/macc-prerequisite-forms/",
+  "read": "2026-12-08",
+  "forms": [
+   [
+    "University of Waterloo (BSc)",
+    "https://sprott.carleton.ca/wp-content/uploads/2025/10/University-of-Waterloo-BSc.docx"
+   ],
+   [
+    "University of Waterloo (BMath)",
+    "https://sprott.carleton.ca/wp-content/uploads/2025/10/University-of-Waterloo-BMath.docx"
+   ],
+   [
+    "Athabasca University",
+    "https://sprott.carleton.ca/wp-content/uploads/2025/11/Athabasca-University.docx"
+   ]
+  ],
+  "rows": [
+   [
+    "Intermediate Financial Accounting I",
+    "AFM 291",
+    "ACCT 351"
+   ],
+   [
+    "Intermediate Financial Accounting II",
+    "AFM 391",
+    "ACCT 352"
+   ],
+   [
+    "Advanced Financial Accounting",
+    "AFM 491",
+    "ACCT 451"
+   ],
+   [
+    "Cost / Intermediate Management Acct",
+    "AFM 341",
+    "ACCT 355 & ACCT 356"
+   ],
+   [
+    "Advanced Management Accounting",
+    "AFM 382 & AFM 482",
+    "ACCT 454"
+   ],
+   [
+    "Assurance (Auditing)",
+    "AFM 341 & AFM 451",
+    "ACCT 460"
+   ],
+   [
+    "Taxation 1",
+    "AFM 321",
+    "TAXX 301"
+   ],
+   [
+    "Taxation 2",
+    "AFM 362 & AFM 462",
+    "TAXX 401"
+   ],
+   [
+    "Finance",
+    "(AFM 272 or AFM 273) & (AFM 274 & AFM 373); on the BMath form, AFM 272 & AFM 274 & AFM 476",
+    "FNCE 370 & FNCE 371"
+   ],
+   [
+    "Strategic Management",
+    "AFM 433",
+    "ACCT 356 & ACCT 454 & ADMN 404"
+   ],
+   [
+    "Information Technology",
+    "AFM 341",
+    "CMIS 351"
+   ],
+   [
+    "DAIS (data analytics and information systems)",
+    "Integrated through prerequisite courses",
+    "ADMN 368"
+   ],
+   [
+    "Intro to Financial Accounting",
+    "AFM 191 & AFM 182",
+    "ACCT 253"
+   ],
+   [
+    "Intro to Management Accounting",
+    "AFM 191 & AFM 182",
+    "ACCT 355"
+   ],
+   [
+    "Business Law",
+    "AFM 335",
+    "LGST 369"
+   ],
+   [
+    "Economics",
+    "ECON 101 & ECON 102; on the BMath form, or ECON 100",
+    "ECON 247 & ECON 248"
+   ],
+   [
+    "Statistics",
+    "AFM 113; on the BMath form, STAT 231 or STAT 241",
+    "(MGSC 301 or MATH 215) & MGSC 312"
+   ]
+  ]
+ }
+}

@@ -604,6 +604,9 @@ const isObj = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
 const cleanCode = (x) => (typeof x === 'string' && CODE_OK.test(x) ? x : '');
 const cleanGrade = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) || GRADE_MARKS.has(v);
 
+/** Where a course is taken when it isn't at Waterloo, in a cell's override (away.js): "<school>:<its code there>". */
+export const AWAY_OK = /^[a-z0-9-]{1,80}:[A-Z0-9.-]{1,24}$/;
+
 /** One term's cells as the grid keeps them: {k, c, g?, o?, lo?, stash?}. */
 function cleanRow(r, slots, kind = null) {
   const k = kind ?? (['s', 'c', 'o'].includes(r?.k) ? r.k : 's');
@@ -617,7 +620,8 @@ function cleanRow(r, slots, kind = null) {
   for (const [j, v] of Object.entries(isObj(r?.o) ? r.o : {})) {
     if (!/^\d$/.test(j) || !c[j] || !isObj(v)) continue;
     const a = cleanCode(v.a);
-    if (v.w || a) o[j] = { ...(a ? { a } : {}), ...(v.w ? { w: 1 } : {}) };
+    const x = typeof v.x === 'string' && AWAY_OK.test(v.x) ? v.x : '';
+    if (v.w || a || x) o[j] = { ...(a ? { a } : {}), ...(v.w ? { w: 1 } : {}), ...(x ? { x } : {}) };
   }
   if (Object.keys(o).length) out.o = o;
   if (r?.lo) out.lo = 1;

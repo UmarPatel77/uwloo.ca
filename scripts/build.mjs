@@ -10,10 +10,11 @@ import * as programsLib from './lib/programs.mjs';
 import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, wordsFits } from './lib/pathways.mjs';
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
-import { compactChanges, diffAll } from './lib/changes.mjs';
+import { compactChanges, diffAll, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
+import { countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
@@ -303,6 +304,32 @@ async function main() {
     }
   }
   const topicsFor = (code) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [] });
+  // Courses at other universities that count here (data/elsewhere, kept monthly by scripts/elsewhere.mjs):
+  // Mathematics' and Engineering's exchange lists, Engineering's courses for clearing a failed first-year course,
+  // Pharmacy's acceptable courses for PharmD admission, the college transfer guides and Athabasca's own decisions
+  // on Waterloo courses; and the CPA's courses (cpa.json, by hand from its sources). A course since renumbered
+  // goes by today's code ("MSCI 261" is MSE 261).
+  const awayFiles = {};
+  for (const [name, file] of [['math', 'math'], ['eng', 'eng'], ['pharm', 'pharm'], ['first', 'first'], ['college', 'colleges'], ['au', 'athabasca']]) awayFiles[name] = await readJsonFile(`data/elsewhere/${file}.json`, null);
+  const awayRead = Object.fromEntries(Object.entries(awayFiles).map(([k, f]) => [k, f?.read ?? '']));
+  const cpa = await readJsonFile('data/elsewhere/cpa.json', null);
+  const nowOf = new Map();
+  // What the calendars renumbered, year over year (MSCI 261 became MSE 261, GENE 22C became GENE 311C), then what
+  // courses' own notes say they used to be. A code still in this year's calendar is itself.
+  const inCalendar = (c) => (current ?? ug.at(-1))?.courses.has(c) ?? false;
+  for (const d of [...ugDiffs, ...gradDiffs]) for (const [old, e] of d.items) if (e.state === 'gone' && e.how === 'renumbered' && e.to?.length === 1 && !nowOf.has(old)) nowOf.set(old, e.to[0]);
+  for (const [code, x] of primary) for (const old of formerCodes(x.course)) if (!inCalendar(old) && !nowOf.has(old)) nowOf.set(old, code);
+  const today = (c) => {
+    let x = c;
+    for (let i = 0; i < 6 && !inCalendar(x) && nowOf.has(x); i++) x = nowOf.get(x);
+    return x;
+  };
+  const away = elsewhereModel({ math: awayFiles.math?.schools ?? [], eng: awayFiles.eng?.pages ?? [], pharm: awayFiles.pharm?.schools ?? [], first: awayFiles.first?.rows ?? [], colleges: awayFiles.college?.pages ?? [], au: awayFiles.au?.rows ?? [] }, { resolve: (c) => (inCalendar(today(c)) ? today(c) : known.has(c) || retired.has(c) ? c : '') });
+  const awayFor = (code) => elsewhereSection(code, away.byCourse.get(code));
+  {
+    const n = elsewhereCount(away);
+    console.log(`Courses elsewhere: ${n.schools} universities, ${n.courses} courses, ${n.hits} approvals; ${away.byCourse.size} Waterloo courses they counted as`);
+  }
   console.log(`Topics: ${topics.size} courses with ${[...topics.values()].reduce((n, m) => n + [...m.values()].reduce((k, l) => k + l.length, 0), 0)} offerings named, from ${Object.keys(topicSources).length} departments' pages; ${official.size} numbered lists`);
 
   // Course resources (data/resources/, see tools/resources/). Hosted PDFs come from the "files" release;
@@ -463,6 +490,8 @@ async function main() {
       }
       const json = JSON.stringify(pw);
       pages.push(['pathways/data.json', json]);
+      // Courses elsewhere, for the grid: read only when someone opens them.
+      pages.push(['pathways/elsewhere.json', JSON.stringify({ ...elsewherePacked(away, awayRead), cpa })]);
       pages.push(['pathways/index.html', pathwaysPage({ ...ctxBase, cat: progCat, curTerm })]);
       sitemap.push('/pathways/');
       console.log(`Pathways: ${Object.keys(pw.courses).length} courses, ${pw.programs.length} programs, ${(json.length / 1e6).toFixed(1)} MB; calendars ${years.map((y) => y.label).join(', ')}`);
@@ -561,6 +590,7 @@ async function main() {
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
         changeNote: changeNoteFor(code, cat),
         topics: topicsFor(code),
+        elsewhere: cat.level === 'grad' ? '' : awayFor(code),
       }),
     ]);
     sitemap.push(`/${slug(code)}/`);
@@ -764,7 +794,7 @@ async function main() {
 
   // /cs → the current year's CS page (or the newest page that has the subject), as a real file so it isn't a 404.
   // Subjects only in older Graduate Calendars go to the newest term that has them.
-  const RESERVED = new Set(['about', 'archive', 'changes', 'files', 'reddit', 'search', 'topics', 'vendor']);
+  const RESERVED = new Set(['about', 'archive', 'changes', 'cpa', 'exchange', 'files', 'reddit', 'search', 'topics', 'vendor']);
   const allSubjects = new Set();
   for (const cat of [...ug, ...grad, ...oldCats]) for (const s of cat.subjects) if (!RESERVED.has(slug(s))) allSubjects.add(s);
   for (const s of allSubjects) {
@@ -793,6 +823,19 @@ async function main() {
   // /topics/: every topics course's sections this term and the next few.
   pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources, official })]);
   sitemap.push('/topics/');
+  // /exchange/: courses at other universities that have counted here, a page per university; /cpa/.
+  if (away.schools.size) {
+    pages.push(['exchange/index.html', elsewherePage({ ...ctxBase, model: away, read: awayRead })]);
+    sitemap.push('/exchange/');
+    for (const s of away.schools.values()) {
+      pages.push([`exchange/${s.slug}/index.html`, schoolPage(s, { ...ctxBase, known: linkable, titleOf })]);
+      sitemap.push(`/exchange/${s.slug}/`);
+    }
+  }
+  if (cpa) {
+    pages.push(['cpa/index.html', cpaPage({ ...ctxBase, cpa, known: linkable, titleOf })]);
+    sitemap.push('/cpa/');
+  }
   const topicsNow = (() => {
     for (const t of [curTerm, shiftTerm(curTerm, 1)]) {
       const codes = [...topics].filter(([, m]) => m.has(t)).map(([c]) => c);
@@ -800,7 +843,7 @@ async function main() {
     }
     return null;
   })();
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, topics: topicsNow, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, topics: topicsNow, exchange: away.schools.size ? elsewhereCount(away) : null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
   sitemap.push('/');
 
   const meta = {

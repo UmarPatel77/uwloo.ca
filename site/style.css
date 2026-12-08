@@ -599,3 +599,34 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--gold); outline-offset:
 .tpl small { display: block; color: var(--muted); font-weight: 400; font-size: 0.84rem; }
 .tp-srcs { columns: 2 22rem; column-gap: 2.5rem; padding-left: 1.2rem; font-size: 0.92rem; }
 @media (max-width: 34rem) { .tpl li { grid-template-columns: 1fr; } .tpl .tpc .t { display: inline; margin-left: 0.3rem; } .sec td.tp { min-width: 8.5rem; } .tps td, .tps th { padding-right: 0.7rem; } }
+
+/* Courses at other universities: a course page's "At other universities", /exchange/ and /cpa/ */
+.els td, .els th[scope="row"] { white-space: normal; }
+.els td:first-child { font-weight: 400; font-stretch: 100%; white-space: normal; min-width: 11rem; }
+.els td:nth-child(2) { min-width: 11rem; }
+.els td b { font-weight: 700; font-stretch: 87.5%; }
+.els th[scope="row"] { color: var(--ink); font-weight: 700; border-bottom: 1px solid var(--rule); vertical-align: top; min-width: 9rem; }
+.els thead th .t { font-weight: 400; }
+.el-note { font-size: 0.86rem; }
+.el-pre, .el-and { display: block; font-size: 0.84rem; }
+.el-and { margin: 0.2rem 0; }
+.el-when { display: block; font-size: 0.84rem; }
+.els td:last-child { white-space: normal; }
+.el-cpal { list-style: none; margin: 0.6rem 0 1rem; padding: 0; counter-reset: cpa; max-width: 72ch; }
+.el-cpal > li { counter-increment: cpa; padding: 0.7rem 0; border-top: 1px solid var(--rule); max-width: none; }
+.el-cpal h3 { margin: 0 0 0.3rem; font-size: 1.05rem; }
+.el-cpal h3::before { content: counter(cpa) ". "; color: var(--muted); font-weight: 400; }
+.el-cpal p { margin: 0.35rem 0; }
+.el-pairs { list-style: none; margin: 0.6rem 0 0.8rem; padding: 0; max-width: 72ch; }
+.el-pairs > li { display: grid; grid-template-columns: 1fr 1fr; gap: 0.15rem 1rem; padding: 0.55rem 0; border-top: 1px solid var(--rule); max-width: none; }
+.el-pairs > li > b { grid-column: 1 / -1; }
+@media (max-width: 34rem) { .el-pairs > li { grid-template-columns: 1fr; } }
+.el-lab { display: block; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+.el-lab .t { text-transform: none; font-weight: 400; letter-spacing: 0; }
+.el-sec .ver-old { margin-top: 0.6rem; }
+.el-schools li { grid-template-columns: minmax(0, 1fr) auto; }
+.el-schools .t { font-size: 0.86rem; white-space: nowrap; }
+.el-how { padding-left: 1.2rem; max-width: 72ch; }
+.el-how li { margin: 0.55rem 0; }
+.el-srcs { columns: 1; }
+@media (max-width: 34rem) { .els td:first-child, .els td:nth-child(2) { min-width: 8.5rem; } .els td, .els th { padding-right: 0.7rem; } .el-schools li { grid-template-columns: 1fr; } .el-schools .t { white-space: normal; } }

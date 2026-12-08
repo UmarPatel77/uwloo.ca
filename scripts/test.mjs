@@ -5483,3 +5483,596 @@ test('topics: Economics, ARTS 160, Religion, Culture and Spirituality, and pages
   const res = await readSource(source, async (url) => (url === winter ? { status: 200, url, html: '<main><h1>Winter 2026 course offerings</h1><table><tr><th>RCS Course</th></tr><tr><td>100 Religions of Asia</td></tr></table></main>' } : { status: 403, url: url.replace('religious-studies', 'religion-culture-spirituality'), html: '' }), { log: { warn() {} } });
   assert.deepEqual([res.rows.length, res.failed, res.closed], [1, 0, 2]);
 });
+
+// ---------------- courses at other universities (scripts/lib/elsewhere.mjs, site/pathways/away.js) ----------------
+
+const MATH_PAGE = `<main><h1>Exchange course equivalencies</h1><p>All of the following listed courses are considered equivalent.</p>
+<h2>Quick Navigation</h2><p><a href="#singapore">S</a></p>
+<h2>Singapore</h2>
+<h2>National University of Singapore (NUS)</h2>
+<table><tr><th>Course at Host University</th><th>Waterloo Course</th><th>Date Approved</th></tr>
+<tr><td>CS3241 Computer Graphics</td><td>CS 488</td><td>Monday, May 4, 2026</td></tr>
+<tr><td>ST3232 Design &amp; Analysis of Experiments</td><td>STAT 430/STAT 332</td><td>Augsut 20, 2026</td></tr>
+<tr><td>CS2107 Introduction to Information Security</td><td>CS 2XX (not for CS majors)</td><td>March 3, 2025</td></tr>
+<tr><td>CS3241 Computer Graphics</td><td>CS 488</td><td>January 9, 2024</td></tr></table>
+<h2>France</h2>
+<h2>École Polytechnique</h2>
+<h2>École Polytechnique</h2>
+<table><tr><td>Course at Host University</td><td>Waterloo Course</td><td>Date Approved</td></tr>
+<tr><td>Machine Learning (16498)</td><td>CS 49X</td><td>05-Oct-26</td></tr></table></main>`;
+// (The names here are made up: the real pages put a student's name before some terms, and none may be kept.)
+const ENG_PAGE = `<main><h1>National University of Singapore (NUS) course packages</h1>
+<h2>Computer Engineering</h2>
+<table><tr><th>Waterloo course</th><th>NUS course</th></tr>
+<tr><td colspan="2"><strong>Jordan Example, August 2022 – December 2022:</strong></td></tr>
+<tr><td>ECE 320 - Computer Architecture: technical elective (3B)</td><td>CG3207 - Computer Architecture</td></tr>
+<tr><td>GENE 22C - complimentary studies elective (list C)</td><td>GEX1005 - Public Speaking and Critical Reasoning</td></tr>
+<tr><td>MSCI 261 - Engineering Economics</td><td>will be taken at Waterloo before graduation</td></tr>
+<tr><td colspan="2">Courses taken online from Athabasca University while on exchange:</td></tr>
+<tr><td>ECE 356 - Database Systems: technical elective (3B)</td><td>COMP 378 - Introduction to Database Management</td></tr>
+<tr><td colspan="2">Janauary 2025 – May 2025:</td></tr>
+<tr><td>ECE 320 - Computer Architecture</td><td>CG3207 - Computer Architecture</td></tr>
+<tr><td>MSCI 261 - Engineering Economics</td><td>IE2140 - Engineering Economy</td></tr>
+<tr><td>ECE 493 lab</td><td></td></tr></table>
+<h2>Systems-Design Engineering</h2>
+<table><tr><th>Waterloo course</th><th>NUS course</th></tr>
+<tr><td colspan="2">Waterloo Engineering students from this program have been to this partner previously, but there are no recent study plans.</td></tr></table></main>`;
+const ENG_INDEX = `<main><h1>Engineering course packages</h1><table><tr><th>Country</th><th>Partner</th></tr>
+<tr><td rowspan="2">Singapore</td><td><a href="/engineering/nus-course-packages">National University of Singapore (NUS)</a></td></tr>
+<tr><td><a href="/engineering/node/9">Nanyang Technological University (NTU)</a></td></tr>
+<tr><td rowspan="2">Finland</td></tr><tr><td><a href="/engineering/tut">Tampere University of Technology (TUT)</a></td></tr>
+<tr><td>Hong Kong SAR China</td><td><a href="/engineering/hku#top">University of Hong Kong (HKU)</a> <a href="https://www.hku.hk/">(their site)</a></td></tr></table></main>`;
+
+test('elsewhere: dates and terms as the pages type them, and never a name', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  assert.equal(L.dateOf('Monday, January 22, 2024'), '2024-01-22');
+  assert.equal(L.dateOf('Augsut 20, 2026'), '2026-08-20', 'a slip in a month’s name');
+  assert.equal(L.dateOf('Fbarury 26, 2026'), '2026-02-26');
+  assert.equal(L.dateOf('Jnauary 8, 2026'), '2026-01-08');
+  assert.equal(L.dateOf('May, 24, 2024'), '2024-05-24');
+  assert.equal(L.dateOf('March 20,2024'), '2024-03-20');
+  assert.equal(L.dateOf('05-Oct-26'), '2026-10-05');
+  assert.equal(L.dateOf('August 12, 2204'), '', 'a year that can’t be right is left unread, not guessed');
+  assert.equal(L.dateOf('soon'), '');
+  assert.equal(L.termLabel('Janauary 2025 – May 2025:'), '2025-01');
+  assert.equal(L.termLabel('Jordan Example, September 2022:'), '2022-09', 'the month the term began, and nothing else of the line');
+  assert.equal(L.termLabel('Fall 2023'), '2023-09');
+  assert.equal(L.termLabel('Waterloo Engineering students from this program have been to this partner previously.'), '');
+  assert.equal(L.whenWords('2026-05-04'), 'May 2026');
+  assert.equal(L.whenWords('2022-08'), 'August 2022');
+  assert.equal(L.whenWords(''), '');
+});
+
+test('elsewhere: the Waterloo side and the host’s side of a row', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  assert.deepEqual(L.uwCourses('CS 488'), { codes: ['CS488'], note: '' });
+  assert.deepEqual(L.uwCourses('AMATH351'), { codes: ['AMATH351'], note: '' });
+  assert.deepEqual(L.uwCourses('Cs 480'), { codes: ['CS480'], note: '' });
+  assert.deepEqual(L.uwCourses('STAT 443/4XX'), { codes: ['STAT443', 'STAT4XX'], note: '' }, 'the subject carries over a slash');
+  assert.deepEqual(L.uwCourses('ACTSC 471/ AFM 476'), { codes: ['ACTSC471', 'AFM476'], note: '' });
+  assert.deepEqual(L.uwCourses('CS 2XX (not for CS majors)'), { codes: ['CS2XX'], note: 'not for CS majors' });
+  assert.deepEqual(L.uwCourses('CS 2XX, 0.25 unit'), { codes: ['CS2XX'], note: '0.25 unit' });
+  assert.deepEqual(L.uwCourses('CS 49X'), { codes: ['CS4XX'], note: 'CS 49X' }, 'a 490s topics course: a 400-level credit, said in the note');
+  assert.deepEqual(L.uwCourses('CS 3XX (CS major) or CS 436 (non-CS major)'), { codes: ['CS3XX', 'CS436'], note: 'CS 3XX (CS major) or CS 436 (non-CS major)' });
+  const warn = L.uwCourses('STAT 3XX Students who have completed STAT 330 or STAT 331 should not register');
+  assert.deepEqual(warn.codes, ['STAT3XX'], 'the courses in a note aren’t what it counts as');
+  assert.match(warn.note, /^Students who have completed STAT 330/);
+  assert.deepEqual(L.uwCourses('see advisor'), { codes: [], note: 'see advisor' });
+
+  const host = (t) => L.hostCourse(t);
+  assert.deepEqual(host('COMP 2300 Computer Organisation and Program Execution'), { code: 'COMP 2300', title: 'Computer Organisation and Program Execution' });
+  assert.deepEqual(host('COMP3170 3D Modelling'), { code: 'COMP3170', title: '3D Modelling' }, '“3D” is the title’s');
+  assert.deepEqual(host('11410CS 460200 Introduction to quantum computing'), { code: '11410CS 460200', title: 'Introduction to quantum computing' });
+  assert.deepEqual(host('G5035 - Software Engineering'), { code: 'G5035', title: 'Software Engineering' });
+  assert.deepEqual(host('ST821: Probability'), { code: 'ST821', title: 'Probability' });
+  assert.deepEqual(host('Machine Learning (16498)'), { code: '16498', title: 'Machine Learning' }, 'a code after the title');
+  assert.deepEqual(host('MAT. 526UF Statistical Methods'), { code: 'MAT. 526UF', title: 'Statistical Methods' });
+  assert.deepEqual(host('Forest5035 - Exploring Taiwan'), { code: 'Forest5035', title: 'Exploring Taiwan' });
+  assert.deepEqual(host('Basic Japanese 1'), { code: '', title: 'Basic Japanese 1' });
+  assert.equal(L.hostKey(host('COMP 2300 Computer Organisation')), 'COMP2300');
+  assert.equal(L.hostKey(host('U-LAS30 20031 LE11 Information Network')), 'U-LAS3020031LE11');
+  assert.match(L.hostKey(host('Basic Japanese 1')), /^T[0-9A-Z]+$/, 'no code: a key from the title');
+  assert.equal(L.hostKey(host('Basic Japanese 1')), L.hostKey(host('Basic Japanese 1')));
+
+  assert.equal(L.schoolName('University of Technology, Sydney (UTS) course packages'), 'University of Technology, Sydney (UTS)');
+  assert.equal(L.schoolSlug('National University of Singapore (NUS)'), 'national-university-of-singapore');
+  assert.equal(L.schoolSlug('Technische Universität München (TUM) course packages'), L.schoolSlug('Technical University of Munich (TUM)'), 'one school under both faculties’ names');
+  assert.equal(L.schoolSlug('Lunds Universitet'), 'lund-university');
+  assert.notEqual(L.schoolSlug('Nanyang Technological University (NTU)'), L.schoolSlug('National Taiwan University (NTU)'), 'not by their initials');
+  assert.equal(L.schoolSlug('École Polytechnique Fédérale de Lausanne (EPFL)'), 'ecole-polytechnique-federale-de-lausanne');
+});
+
+test('elsewhere: reading Mathematics’ and Engineering’s pages', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const math = L.readMath(MATH_PAGE);
+  assert.deepEqual(math.map((s) => [s.name, s.country, s.rows.length]), [['National University of Singapore (NUS)', 'Singapore', 4], ['École Polytechnique', 'France', 1]], 'a school’s name set twice isn’t a country');
+  assert.deepEqual(math[0].rows[0], ['CS3241 Computer Graphics', 'CS 488', 'Monday, May 4, 2026'], 'the page’s own words');
+
+  const eng = L.readEng(ENG_PAGE);
+  assert.equal(eng.name, 'National University of Singapore (NUS)');
+  assert.deepEqual(eng.rows, [
+    ['Computer Engineering', '2022-08', 'ECE 320 - Computer Architecture: technical elective (3B)', 'CG3207 - Computer Architecture'],
+    ['Computer Engineering', '2022-08', 'GENE 22C - complimentary studies elective (list C)', 'GEX1005 - Public Speaking and Critical Reasoning'],
+    ['Computer Engineering', '2022-08', 'MSCI 261 - Engineering Economics', 'will be taken at Waterloo before graduation'],
+    ['Computer Engineering', '2022-08', 'ECE 356 - Database Systems: technical elective (3B)', 'COMP 378 - Introduction to Database Management', 'Athabasca University'],
+    ['Computer Engineering', '2025-01', 'ECE 320 - Computer Architecture', 'CG3207 - Computer Architecture'],
+    ['Computer Engineering', '2025-01', 'MSCI 261 - Engineering Economics', 'IE2140 - Engineering Economy'],
+  ]);
+  assert.doesNotMatch(JSON.stringify(eng), /Jordan|Example/, 'a student’s name beside a term is never kept');
+
+  assert.deepEqual(L.engLinks(ENG_INDEX), [
+    { url: 'https://uwaterloo.ca/engineering/nus-course-packages', name: 'National University of Singapore (NUS)', country: 'Singapore' },
+    { url: 'https://uwaterloo.ca/engineering/node/9', name: 'Nanyang Technological University (NTU)', country: 'Singapore' },
+    { url: 'https://uwaterloo.ca/engineering/tut', name: 'Tampere University of Technology (TUT)', country: 'Finland' },
+    { url: 'https://uwaterloo.ca/engineering/hku', name: 'University of Hong Kong (HKU)', country: 'Hong Kong SAR China' },
+  ], 'a country spans its partners’ rows; links off the site aren’t partners');
+});
+
+test('elsewhere: both faculties’ rows as one list, and what the site shows of it', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const known = new Set(['CS488', 'STAT430', 'STAT332', 'ECE320', 'ECE356', 'MSE261']);
+  const resolve = (c) => (known.has(c) ? c : c === 'MSCI261' ? 'MSE261' : '');
+  const page = L.readEng(ENG_PAGE);
+  const m = L.model({ math: L.readMath(MATH_PAGE), eng: [{ url: 'https://uwaterloo.ca/engineering/nus-course-packages', country: 'Singapore', ...page }] }, { resolve });
+  assert.deepEqual([...m.schools.keys()], ['athabasca-university', 'ecole-polytechnique', 'national-university-of-singapore'], 'by country, then name');
+  const nus = m.schools.get('national-university-of-singapore');
+  assert.deepEqual([nus.country, nus.by, Object.keys(nus.url).sort()], ['Singapore', ['math', 'eng'], ['eng', 'math']]);
+  const of = (key) => nus.courses.find((c) => c.key === key);
+  assert.deepEqual(of('CS3241').as, [{ n: 2, by: 'math', codes: ['CS488'], label: '', note: '', when: '2026-05-04', progs: [] }], 'approved twice: once, with the latest date');
+  assert.deepEqual(of('ST3232').as[0].codes, ['STAT430', 'STAT332']);
+  assert.deepEqual(of('CS2107').as[0], { n: 1, by: 'math', codes: ['CS2XX'], label: '', note: 'not for CS majors', when: '2025-03-03', progs: [] });
+  assert.deepEqual(of('CG3207').as, [{ n: 2, by: 'eng', codes: ['ECE320'], label: '', note: 'technical elective (3B)', when: '2025-01', progs: ['Computer Engineering'] }]);
+  assert.deepEqual(of('GEX1005').as[0], { n: 1, by: 'eng', codes: [], label: 'GENE 22C', note: 'complementary studies elective (list C)', when: '2022-08', progs: ['Computer Engineering'] }, 'no page for the code: the page’s words');
+  assert.deepEqual(of('IE2140').as[0].codes, ['MSE261'], 'a course since renumbered goes by today’s code');
+  assert.equal(of('IE2140').as[0].note, 'listed as MSCI 261');
+  assert.ok(!nus.courses.some((c) => /Waterloo/.test(c.title)), '“will be taken at Waterloo” isn’t a course there');
+  const au = m.schools.get('athabasca-university');
+  assert.deepEqual([au.country, au.courses.map((c) => [c.code, c.as[0].codes])], ['Canada', [['COMP 378', ['ECE356']]]], 'taken at a third school while away');
+  assert.equal(au.via, 'National University of Singapore (NUS)', 'whose page its rows are on');
+  assert.match(L.schoolPage(au, { builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' }), /taken online during an exchange at National University of Singapore\. <a href="https:\/\/uwaterloo\.ca\/engineering\/nus-course-packages">Engineering’s page for National University of Singapore<\/a>/);
+  assert.deepEqual(m.schools.get('ecole-polytechnique').courses[0].as[0], { n: 1, by: 'math', codes: ['CS4XX'], label: '', note: 'CS 49X', when: '2026-10-05', progs: [] });
+  assert.deepEqual(m.byCourse.get('ECE320').map((x) => [x.school.slug, x.course.code]), [['national-university-of-singapore', 'CG3207']]);
+  assert.deepEqual(L.countOf(m), { schools: 3, courses: 8, hits: 8 });
+
+  const p = L.packed(m, { math: '2026-12-08' });
+  assert.deepEqual(p.schools['national-university-of-singapore'], ['National University of Singapore (NUS)', 'Singapore']);
+  assert.deepEqual(p.rows.find((r) => r[1] === 'CS3241'), ['national-university-of-singapore', 'CS3241', 'CS3241', 'Computer Graphics', ['CS488'], '', 'm', '2026-05', []]);
+  assert.deepEqual(p.rows.find((r) => r[1] === 'GEX1005').slice(4, 7), [[], 'GENE 22C: complementary studies elective (list C)', 'e']);
+
+  const linkable = { href: (c) => (known.has(c) ? `/${c.toLowerCase()}/` : null) };
+  const titleOf = (c) => ({ CS488: 'Introduction to Computer Graphics' })[c] ?? null;
+  const sec = L.elsewhereSection('CS488', m.byCourse.get('CS488'));
+  assert.match(sec, /id="abroad-h">At other universities/);
+  assert.match(sec, /href="\/exchange\/national-university-of-singapore\/">National University of Singapore<\/a>/);
+  assert.match(sec, /<b>CS3241<\/b> Computer Graphics/);
+  assert.match(sec, /Mathematics, May 2026/);
+  assert.equal(L.elsewhereSection('CS135', undefined), '', 'nothing approved: no section');
+  const school = L.schoolPage(nus, { known: linkable, titleOf, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(school, /<h1>National University of Singapore \(NUS\)<\/h1>/);
+  assert.match(school, /<a class="cc" href="\/cs488\/">CS 488<\/a> <span class="t">Introduction to Computer Graphics<\/span>/);
+  assert.match(school, /<b>CS 2XX<\/b> <span class="t">a 200-level CS credit, no one course<\/span> <span class="t el-note">not for CS majors<\/span>/);
+  assert.match(school, /<h3 id="p0">Computer Engineering<\/h3>/);
+  assert.match(school, /<b>GENE 22C<\/b> <span class="t el-note">complementary studies elective \(list C\)<\/span>/);
+  assert.match(school, /Last taken January 2025, 2 times/);
+  const hub = L.elsewherePage({ model: m, read: { math: '2026-12-08' }, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(hub, /courses at 3 universities/);
+  assert.match(hub, /<h2 id="c-singapore">Singapore<\/h2>/);
+  assert.match(hub, /2 Mathematics|3 Mathematics/);
+  assert.match(hub, /id="lop-h"/, 'the Letter of Permission, for /cpa/ to point at');
+  for (const html of [sec, school, hub]) assert.doesNotMatch(html, /Jordan|undefined|\[object/);
+});
+
+test('elsewhere: the monthly reader keeps what it had when a page fails or shrinks', async () => {
+  const R = await import('./elsewhere.mjs');
+  const L = await import('./lib/elsewhere.mjs');
+  const { mkdtemp, readFile: rf, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(`${tmpdir()}/else-`);
+  const quiet = { log() {}, warn() {} };
+  const nus = 'https://uwaterloo.ca/engineering/nus-course-packages';
+  const pages = { [L.MATH_URL]: MATH_PAGE, [L.ENG_URL]: ENG_INDEX, [nus]: ENG_PAGE };
+  const seen = [];
+  const get = (set) => async (url) => {
+    seen.push(url);
+    return set[url] ? { status: 200, url, html: set[url] } : { status: 404, url, html: '' };
+  };
+  try {
+    assert.deepEqual(await R.main([], { now: new Date('2026-12-08T10:00:00Z'), dir, get: get(pages), log: quiet }), { written: 2 });
+    const math = JSON.parse(await rf(`${dir}/math.json`, 'utf8'));
+    const eng = JSON.parse(await rf(`${dir}/eng.json`, 'utf8'));
+    assert.deepEqual([math.source, math.read, math.schools.length], [L.MATH_URL, '2026-12-08', 2]);
+    assert.deepEqual(eng.pages.map((p) => [p.name, p.country, p.rows.length]), [['National University of Singapore (NUS)', 'Singapore', 6]], 'pages that can’t be read aren’t invented');
+    assert.ok(seen.includes('https://uwaterloo.ca/engineering/tut'), 'each partner page is asked for');
+    assert.doesNotMatch(JSON.stringify(eng), /Jordan|Example/);
+    // The same pages a month on: nothing to write.
+    assert.deepEqual(await R.main([], { now: new Date('2027-01-04T10:00:00Z'), dir, get: get(pages), log: quiet }), { written: 0 });
+    assert.equal(JSON.parse(await rf(`${dir}/math.json`, 'utf8')).read, '2026-12-08', 'the day it last changed');
+    // Mathematics' page comes back nearly empty, Engineering's partner page fails: both keep what they had.
+    const bad = { [L.MATH_URL]: '<main><h2>Singapore</h2><h2>National University of Singapore (NUS)</h2><table><tr><td>CS3241 Computer Graphics</td><td>CS 488</td><td>May 4, 2026</td></tr></table></main>', [L.ENG_URL]: ENG_INDEX };
+    assert.deepEqual(await R.main([], { now: new Date('2027-02-04T10:00:00Z'), dir, get: get(bad), log: quiet }), { written: 0 });
+    assert.equal(JSON.parse(await rf(`${dir}/eng.json`, 'utf8')).pages[0].rows.length, 6);
+    assert.equal(JSON.parse(await rf(`${dir}/math.json`, 'utf8')).schools.length, 2);
+    // Neither site answers: nothing is lost.
+    assert.deepEqual(await R.main([], { now: new Date('2027-03-04T10:00:00Z'), dir, get: get({}), log: quiet }), { written: 0 });
+    // A course added to the list is written, with the day.
+    const more = { ...pages, [L.MATH_URL]: MATH_PAGE.replace('<h2>France</h2>', '<table><tr><td>CS4248 Natural Language Processing</td><td>CS 4XX</td><td>January 5, 2027</td></tr></table><h2>France</h2>') };
+    assert.deepEqual(await R.main(['--only', 'math'], { now: new Date('2027-04-04T10:00:00Z'), dir, get: get(more), log: quiet }), { written: 1 });
+    const after = JSON.parse(await rf(`${dir}/math.json`, 'utf8'));
+    assert.deepEqual([after.read, after.schools[0].rows.length], ['2027-04-04', 5]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('elsewhere: the data files, and the CPA’s courses', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const read = (f) => JSON.parse(readFileSync(new URL(`../data/elsewhere/${f}`, import.meta.url), 'utf8'));
+  const math = read('math.json');
+  const eng = read('eng.json');
+  assert.equal(math.source, L.MATH_URL);
+  assert.ok(math.schools.length > 40 && math.schools.every((s) => s.name && s.country && s.rows.length && s.rows.every((r) => r.length === 3 && r.every((x) => typeof x === 'string'))));
+  assert.ok(eng.pages.length > 50);
+  for (const p of eng.pages) {
+    assert.match(p.url, /^https:\/\/uwaterloo\.ca\/engineering\//);
+    for (const r of p.rows) {
+      assert.ok(r.length === 4 || r.length === 5, 'program, term, Waterloo course, course there, and a third school now and then');
+      assert.match(r[1], /^(\d{4}-(0[1-9]|1[0-2]))?$/, 'a term is its first month, never the page’s line (which can name a student)');
+      assert.match(r[2], /^[A-Za-z]{2,8}\s?\d/, 'a Waterloo course starts the row');
+    }
+  }
+  const m = L.model({ math: math.schools, eng: eng.pages });
+  const n = L.countOf(m);
+  assert.ok(n.schools > 60 && n.courses > 1500, `${n.schools} schools, ${n.courses} courses`);
+  assert.ok(m.byCourse.get('CS488')?.length > 5, 'CS 488 has been taken in a few places');
+  assert.equal(new Set(m.schools.keys()).size, m.schools.size);
+  assert.ok([...m.schools.values()].every((s) => s.country), 'every school has its country');
+  for (const s of m.schools.values()) for (const c of s.courses) assert.match(c.key, /^[A-Z0-9.-]{1,24}$/, `${s.slug}: ${c.code} ${c.title}`);
+
+  const cpa = read('cpa.json');
+  assert.deepEqual(cpa.courses.map((c) => c.n), ['Intermediate Financial Reporting 1', 'Intermediate Financial Reporting 2', 'Advanced Financial Reporting', 'Corporate Finance', 'Audit and Assurance', 'Taxation', 'Intermediate Management Accounting'], 'the seven CPA Ontario names, in its order');
+  assert.equal(cpa.business.n, 8);
+  for (const c of cpa.courses) {
+    assert.ok(c.uw.length && c.uw.every((x) => /^AFM\d{3}$/.test(x)));
+    assert.ok(c.au.length && c.au.every((x) => /^[A-Z]{4} \d{3}$/.test(x.c) && x.t && x.p && typeof x.listed === 'boolean'));
+  }
+  assert.deepEqual(cpa.courses.flatMap((c) => c.au.filter((x) => x.listed).map((x) => x.c)), ['ACCT 352', 'ACCT 451', 'FNCE 370', 'ACCT 460', 'TAXX 401', 'ACCT 356', 'ACCT 454'], 'the seven courses in CPA Alberta’s guide for Athabasca');
+  assert.ok(cpa.sources.every((s) => /^https:\/\//.test(s.url) && s.name));
+  const known = { href: (c) => `/${c.toLowerCase()}/` };
+  const page = L.cpaPage({ cpa, known, titleOf: (c) => `Title of ${c}`, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(page, /<h3>Intermediate Management Accounting<\/h3>/);
+  assert.match(page, /<a class="cc" href="\/afm382\/">AFM 382<\/a>/);
+  assert.match(page, /href="https:\/\/www\.athabascau\.ca\/syllabi\/acct\/acct454\.html"><b>ACCT 454<\/b>/);
+  assert.match(page, /not in CPA Alberta’s guide/, 'ACCT 351 is said to be uwloo’s reading');
+  assert.match(page, /href="\/exchange\/#lop-h"/);
+  assert.doesNotMatch(page, /undefined|\[object/);
+});
+
+test('pathways: a course taken at another university (away.js)', async () => {
+  const W = await import('../site/pathways/away.js');
+  const E = await import('../site/pathways/engine.js');
+  assert.equal(W.tagFor('Athabasca University', 'acct 352'), 'athabasca-university:ACCT352');
+  assert.equal(W.tagFor('national-university-of-singapore', 'CS3241'), 'national-university-of-singapore:CS3241', 'a slug stays as it is');
+  assert.equal(W.tagFor('École Polytechnique Fédérale de Lausanne (EPFL)', 'CS-444'), 'ecole-polytechnique-federale-de-lausanne:CS-444');
+  assert.equal(W.tagFor('', 'ACCT 352'), '');
+  assert.equal(W.tagFor('Athabasca University', '  '), '');
+  assert.deepEqual(W.parseTag('athabasca-university:ACCT352'), { school: 'athabasca-university', key: 'ACCT352' });
+  assert.equal(W.parseTag('Athabasca:acct352'), null);
+  assert.equal(W.parseTag('<img src=x>:A'), null);
+  assert.equal(W.nameOf('university-of-leeds'), 'University of Leeds');
+  assert.equal(W.shortOf('National University of Singapore (NUS)'), 'NUS');
+  assert.equal(W.shortOf('University of Leeds'), 'Leeds');
+  assert.equal(W.shortOf('Lund University'), 'Lund');
+  assert.equal(W.shortOf('Athabasca University'), 'Athabasca');
+  assert.equal(W.monthOf('2026-05'), 'May 2026');
+  assert.equal(W.monthOf(''), '');
+  assert.ok(E.AWAY_OK.source === W.TAG.source, 'the engine and the page agree on what a tag is');
+
+  // A saved or shared plan keeps a good tag and drops anything else.
+  const clean = (o) => E.cleanState({ v: 1, rows: [{ k: 's', c: ['CS488', 'CS444'], o }] }, { slots: 7, types: [] }).rows[0].o;
+  assert.deepEqual(clean({ 0: { x: 'university-of-leeds:COMP3812' } }), { 0: { x: 'university-of-leeds:COMP3812' } });
+  assert.deepEqual(clean({ 0: { x: 'university-of-leeds:COMP3812', w: 1, a: 'CS 488' }, 1: { x: 'javascript:alert(1)' } }), { 0: { w: 1, x: 'university-of-leeds:COMP3812' } }, 'a tag that isn’t one goes; so does a “counts as” that isn’t a code');
+  assert.equal(clean({ 1: { x: 'Leeds:<b>' } }), undefined);
+  assert.equal(clean({ 5: { x: 'university-of-leeds:COMP3812' } }), undefined, 'no course in that cell');
+
+  const data = {
+    read: { math: '2026-12-08' },
+    schools: { 'university-of-leeds': ['University of Leeds', 'United Kingdom'], 'national-university-of-singapore': ['National University of Singapore (NUS)', 'Singapore'], 'empty-school': ['Empty School', ''] },
+    rows: [
+      ['university-of-leeds', 'COMP3812', 'COMP3812', 'Computer Graphics', ['CS488'], '', 'm', '2026-09', []],
+      ['national-university-of-singapore', 'CS3241', 'CS3241', 'Computer Graphics', ['CS488'], '', 'm', '2026-05', []],
+      ['national-university-of-singapore', 'CS3241', 'CS3241', 'Computer Graphics', ['CS488'], 'technical elective', 'e', '2024-08', ['Software Engineering']],
+      ['national-university-of-singapore', 'ST3232', 'ST3232', 'Design & Analysis of Experiments', ['STAT430', 'STAT332'], '', 'm', '2026-08', []],
+      ['national-university-of-singapore', 'CS2107', 'CS2107', 'Introduction to Information Security', ['CS2XX'], 'not for CS majors', 'm', '2025-03', []],
+      ['national-university-of-singapore', 'GEX1005', 'GEX1005', 'Public Speaking', [], 'GENE 22C: complementary studies elective (list C)', 'e', '2022-08', ['Computer Engineering']],
+      ['nowhere', 'X1', 'X1', 'Lost', ['CS488'], '', 'm', '', []],
+    ],
+  };
+  const idx = W.indexOf(data);
+  assert.equal(idx.schools.get('national-university-of-singapore').rows.length, 5);
+  assert.deepEqual(idx.byCode.get('CS488').map((r) => r.school), ['university-of-leeds', 'national-university-of-singapore', 'national-university-of-singapore'], 'a row for a school that isn’t listed is left out');
+  assert.deepEqual(W.byCountry(idx).map(([c, l]) => [c, l.map((s) => s.short)]), [['Singapore', ['NUS']], ['United Kingdom', ['Leeds']]], 'schools with courses, by country');
+  const d = W.describe(idx, 'national-university-of-singapore:CS3241');
+  assert.deepEqual([d.name, d.short, d.code, d.title, d.rows.length, d.listed], ['National University of Singapore (NUS)', 'NUS', 'CS3241', 'Computer Graphics', 2, true]);
+  const own = W.describe(idx, 'athabasca-university:ACCT352');
+  assert.deepEqual([own.name, own.short, own.code, own.rows.length, own.listed], ['Athabasca University', 'Athabasca', 'ACCT352', 0, false], 'a school the lists don’t have, from its tag');
+  assert.deepEqual(W.describe(null, 'athabasca-university:ACCT352').name, 'Athabasca University', 'before the lists are read');
+  assert.equal(W.describe(idx, 'not a tag'), null);
+
+  const needed = new Map([['STAT332', [{ k: 0 }]], ['CS2XX', [{ k: 0 }, { k: 1 }]]]);
+  const rows = W.finderRows(idx, 'national-university-of-singapore', { needed, have: new Set(['CS488']), isPlaceholder: E.isPlaceholder });
+  assert.deepEqual(rows.map((r) => [r.key, r.fills, r.have, r.options.map((o) => o.as)]), [['CS2107', 2, false, ['CS2XX']], ['ST3232', 1, false, ['STAT332', 'STAT430']], ['CS3241', 0, true, ['CS488']], ['GEX1005', 0, false, ['']]], 'what fills something first; a course once, with each answer it got');
+  assert.deepEqual(rows[2].options[0], { as: 'CS488', ph: false, words: 'technical elective', by: 'm', bys: ['m', 'e'], when: '2026-05', progs: ['Software Engineering'], fills: 0, have: true, others: 0 }, 'both faculties’ answer once: the latest, with every list that says it');
+  assert.equal(rows[0].options[0].ph, true);
+  assert.deepEqual(W.finderRows(idx, 'national-university-of-singapore', { q: 'graphics cs 488' }).map((r) => r.key), ['CS3241']);
+  assert.deepEqual(W.finderRows(idx, 'national-university-of-singapore', { by: 'e' }).map((r) => r.key), ['CS3241', 'GEX1005']);
+  assert.deepEqual(W.finderRows(idx, 'nowhere'), []);
+
+  // The other lists: a letter each; a line that stands for many Waterloo courses offers the ones that matter.
+  assert.deepEqual(Object.keys(W.LISTS), ['m', 'e', 'f', 'p', 'c', 'a']);
+  const more = W.indexOf({
+    schools: { 'athabasca-university': ['Athabasca University', 'Canada'] },
+    rows: [
+      ['athabasca-university', 'MATH265', 'MATH 265', '', ['MATH107', 'MATH109', 'MATH116', 'MATH117', 'MATH124', 'MATH127', 'MATH137', 'MATH147'], 'Calculus 1', 'p', '', []],
+      ['athabasca-university', 'MATH265', 'MATH 265', '', ['MATH137'], '', 'a', '2008-09', []],
+      ['athabasca-university', 'MATH265', 'MATH 265', '', ['MATH116', 'MATH117'], '', 'f', '', []],
+      ['athabasca-university', 'X1', 'X 1', '', ['CS135'], '', 'z', '', []],
+    ],
+  });
+  assert.deepEqual(more.byCode.get('MATH137').map((r) => r.by), ['p', 'a']);
+  assert.equal(more.byTag.get('athabasca-university:X1')[0].by, 'm', 'a letter it doesn’t know is read as the first list');
+  assert.deepEqual([...more.byCode.get('MATH137')].sort((a, b) => W.rankOf(a) - W.rankOf(b)).map((r) => r.by), ['a', 'p'], 'a prerequisite eight courses meet alike comes last');
+  assert.deepEqual([W.rankOf({ by: 'f', as: ['A', 'B', 'C'] }), W.rankOf({ by: 'm', as: ['A'] }), W.rankOf({ by: 'p', as: ['A', 'B'] }), W.rankOf({ by: 'a', as: ['A'] })], [0, 1, 2, 3]);
+  const plain = W.finderRows(more, 'athabasca-university')[0];
+  assert.deepEqual(plain.options.map((o) => [o.as, o.bys, o.others]), [['MATH107', ['p'], 7], ['MATH116', ['f'], 0], ['MATH117', ['f'], 0], ['MATH137', ['a'], 0]], 'nothing needed: the first of the eight, and how many others');
+  const mine = W.finderRows(more, 'athabasca-university', { needed: new Map([['MATH137', [{ k: 0 }]]]), have: new Set(['MATH117']) })[0];
+  assert.deepEqual(mine.options.map((o) => [o.as, o.bys, o.others, o.fills, o.have]), [['MATH137', ['p', 'a'], 6, 1, false], ['MATH116', ['f'], 0, 0, false], ['MATH117', ['p', 'f'], 6, 0, true]], 'the ones your plans need or your grid has, from every list that says so');
+  assert.deepEqual(W.finderRows(more, 'athabasca-university', { by: 'f' })[0].options.map((o) => o.as), ['MATH116', 'MATH117']);
+});
+
+// (Made-up pages in the shape of the real ones.)
+const PHARM_PAGE = `<main><h1>Required Courses for PharmD Admissions</h1><h2>Universities and their acceptable courses (in alphabetical order):</h2>
+<details><summary><h3>Waterloo</h3></summary><ul><li>Biology<ul><li>Cell Biology – BIOL 130</li><li>Genetics – BIOL 239</li></ul></li>
+<li>Chemistry<ul><li>General Chemistry 1 – CHEM 120, CHEM 121</li><li>Organic Chemistry 1 – CHEM 264, CHEM 266, CHEM 262</li></ul></li>
+<li>Math<ul><li>Calculus 1 – MATH 107, MATH 109, MATH 116, MATH 117, MATH 124, MATH 127, MATH 137, or MATH 147</li></ul></li>
+<li>English<ul><li>COMMST 193, EMLS 129, ENGL 100, ENGL 101, ENGL 108, ENGL 109, ENGL 140, ENGL 190, ENGL 193, ENGL 208, or PHIL 121</li></ul></li></ul></details>
+<details><summary><h3>Athabasca</h3></summary><ul><li>Biology<ul><li>Cell Biology – BIOL [204 + 205] or BIOL 401</li><li>Genetics – BIOL 341</li></ul></li>
+<li>Chemistry<ul><li>General Chemistry 1 – CHEM 217</li><li>Organic Chemistry – CHEM 350</li></ul></li>
+<li>Math<ul><li>Calculus 1 - MATH 265</li></ul></li><li>English<ul><li>ENGL 255 or ENGL 177</li></ul></li></ul></details>
+<details><summary><h3>Toronto (all campuses)</h3></summary><ul><li>Chemistry<ul><li>General Chemistry 1 – CHM 110H, CHM [135H + 136H], CHM A10H, or CHM 151Y</li></ul></li></ul></details></main>`;
+const FIRST_PAGE = `<main><h1>Clearing 1A and 1B failed courses</h1><table><tr><th>1A and 1B Courses</th><th colspan="2">Acceptable Equivalent Courses</th></tr>
+<tr><td></td><td>UWaterloo</td><td>Other Universities (Letter of Permission required and to be completed prior to enrolling in the course)</td></tr>
+<tr><td>MATH 116, MATH 117</td><td>MATH 127*, 137*</td><td>Athabasca University - MATH 265^</td></tr>
+<tr><td>AE / CIVE 115</td><td>MATH 114*, MATH 115</td><td>Athabasca University - Math 270^</td></tr>
+<tr><td>MATH 115</td><td>MATH 114*</td><td>Athabasca University - MATH 270^ University of Calgary - MATH 211, 213^ Toronto Metropolitan University - CMTH 108^</td></tr>
+<tr><td>MSE 121</td><td>Not available</td><td>Athabasca University - COMP 218^ Toronto Metropolitan University - CCPS 109^, 118^, 125^</td></tr>
+<tr><td>CIVE 104</td><td>PHYS 115</td><td>Not available</td></tr></table>
+<table><tr><th>Course Acronym</th><th>Meaning</th><th></th></tr><tr><td>AE</td><td>Architectural Engineering</td><td></td></tr></table></main>`;
+const COLLEGE_PAGE = `<main><h1>College pathways to Recreation and Leisure Studies</h1><h2>Unofficial course transfer guide</h2><h2>Conestoga College</h2>
+<table><tr><th>Conestoga course(s)</th><th>Waterloo course equivalent/transfer credit</th><th>Credit weight</th></tr>
+<tr><td>FPLT 1270/FPLT 1200</td><td>REC 253/312*</td><td>0.50</td></tr><tr><td>REC 1090 + REC 2170</td><td>REC 120</td><td>0.50</td></tr>
+<tr><td>REC 1060</td><td>SPCOM 1XX</td><td>0.50</td></tr><tr><td>Program and general education electives</td><td>Up to 1.5 units of additional credits</td><td>1.50</td></tr></table></main>`;
+const AU_JSON = JSON.stringify({ data: `<tr class="odd"><td class="course_number">MATH 137</td><td class="course_name">Calculus 1 For Honours Math</td><td class="course_credits">MATH 265(3)</td><td class="course_effective">200809</td><td class="course_comments"></td><td class="course_status">Approved</td></tr>
+<tr><td class="course_number">CS 137</td><td class="course_name">Programming Principles</td><td class="course_credits">COMP 2XX(3)</td><td class="course_effective">201609</td><td class="course_comments"></td><td class="course_status">Approved</td></tr>
+<tr><td class="course_number">ARTS 280</td><td class="course_name">Statistics for Arts</td><td class="course_credits">MATH 215(3) AND  NOT TO TAKE MATH 216(0)</td><td class="course_effective">202209</td><td class="course_comments"></td><td class="course_status">Approved</td></tr>
+<tr><td class="course_number">PSYCH 211</td><td class="course_name">Developmental Psychology</td><td class="course_credits"></td><td class="course_effective">198109 - 200508</td><td class="course_comments">Additional information required</td><td class="course_status">Denied</td></tr>`, info: { showsearch: 1 }, debug: '' });
+
+test('elsewhere: Pharmacy’s, First-Year Engineering’s, the colleges’ and Athabasca’s lists, as their pages word them', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const ph = L.readPharm(PHARM_PAGE);
+  assert.deepEqual(ph.map((s) => [s.name, s.reqs.length]), [['Waterloo', 6], ['Athabasca', 6], ['Toronto (all campuses)', 1]]);
+  assert.deepEqual(ph[1].reqs[0], ['Biology', 'Cell Biology', 'BIOL [204 + 205] or BIOL 401']);
+  assert.deepEqual(ph[1].reqs[4], ['Math', 'Calculus 1', 'MATH 265'], 'a hyphen for the dash');
+  assert.deepEqual(ph[1].reqs[5], ['English', '', 'ENGL 255 or ENGL 177'], 'English’s list has no name of its own');
+  assert.deepEqual(L.pharmAlts('BIOL [204 + 205] or BIOL 401'), ['BIOL 204 + BIOL 205', 'BIOL 401'], 'a pair to take together is one choice');
+  assert.deepEqual(L.pharmAlts('BIOC 202, 203, or 304; or BIOL 201 or 311'), ['BIOC 202', 'BIOC 203', 'BIOC 304', 'BIOL 201', 'BIOL 311'], 'a bare number goes with the subject before it');
+  assert.deepEqual(L.pharmAlts('[HTH SCI 1I06 + BIOL 1M03], BIOL [1A03 + 1AA3], IBEHS 1EP6 A/B, or MOLBIO 2C03'), ['HTH SCI 1I06 + BIOL 1M03', 'BIOL 1A03 + BIOL 1AA3', 'IBEHS 1EP6 A/B', 'MOLBIO 2C03']);
+  assert.deepEqual(L.pharmAlts('CHEM/ENCH [211 + 212], CHEM 280, or CHEM/ENCH 311'), ['CHEM/ENCH 211 + CHEM/ENCH 212', 'CHEM 280', 'CHEM/ENCH 311']);
+  assert.deepEqual(L.pharmAlts('CHM 110H, CHM [135H + 136H], CHM A10H, or CHM 151Y'), ['CHM 110H', 'CHM 135H + CHM 136H', 'CHM A10H', 'CHM 151Y']);
+  assert.deepEqual(L.pharmAlts('BF 190, CH490, or General Biology II'), ['BF 190', 'CH490', 'General Biology II'], 'what isn’t a code stays as written');
+
+  const first = L.readFirst(FIRST_PAGE);
+  assert.equal(first.length, 5, 'the rows that start with a course; not the headings, not the glossary');
+  assert.deepEqual(first[0], ['MATH 116, MATH 117', 'MATH 127*, 137*', 'Athabasca University - MATH 265^']);
+  assert.deepEqual(L.firstCourses('AE / CIVE / ENVE / GEOE 115'), ['AE115', 'CIVE115', 'ENVE115', 'GEOE115']);
+  assert.deepEqual(L.firstCourses('MATH 116, MATH 117'), ['MATH116', 'MATH117']);
+  assert.deepEqual(L.firstCourses('ENGL / COMMST 191'), ['ENGL191', 'COMMST191']);
+  assert.deepEqual(L.firstOthers('Athabasca University - Math 270^ University of Calgary - MATH 211, 213^ Toronto Metropolitan University - CMTH 108^'), [
+    { school: 'Athabasca University', course: 'MATH 270' },
+    { school: 'University of Calgary', course: 'MATH 211, 213' },
+    { school: 'Toronto Metropolitan University', course: 'CMTH 108' },
+  ]);
+  assert.deepEqual(L.firstOthers('Athabasca University - COMP 218^ Toronto Metropolitan University - CCPS 109^, 118^, 125^')[1], { school: 'Toronto Metropolitan University', course: 'CCPS 109, 118, 125' });
+  assert.deepEqual(L.firstOthers('Not available'), []);
+
+  const college = L.readCollege(COLLEGE_PAGE);
+  assert.equal(college.title, 'College pathways to Recreation and Leisure Studies');
+  assert.deepEqual(college.colleges.map((c) => [c.name, c.rows.length]), [['Conestoga College', 4]]);
+  assert.deepEqual(college.colleges[0].rows[1], ['REC 1090 + REC 2170', 'REC 120', '0.50']);
+  assert.deepEqual(
+    L.collegeLinks('<main><a href="/future-students/transfer-students/college-pathways-recreation-and-leisure-studies">Rec</a> <a href="/future-students/transfer-students/ssw-to-sds#top">SSW</a> <a href="/future-students/transfer-students/how-apply">How</a> <a href="https://example.com/future-students/transfer-students/a-to-b">Elsewhere</a></main>'),
+    ['https://uwaterloo.ca/future-students/transfer-students/college-pathways-recreation-and-leisure-studies', 'https://uwaterloo.ca/future-students/transfer-students/ssw-to-sds'],
+  );
+
+  const au = L.readAu(AU_JSON);
+  assert.equal(au.length, 4);
+  assert.deepEqual(au[0], ['MATH 137', 'Calculus 1 For Honours Math', 'MATH 265(3)', '200809', '', 'Approved']);
+  assert.deepEqual(L.readAu(`<main>${AU_JSON}</main>`).length, 4, 'wrapped, as a saved page is');
+  assert.deepEqual(L.readAu('<html>Service unavailable</html>'), []);
+  assert.deepEqual(L.auCredit('MATH 265(3)'), ['MATH 265']);
+  assert.deepEqual(L.auCredit('COMP 2XX(3)'), [], 'a credit in the subject names no course');
+  assert.deepEqual(L.auCredit('MATH 215(3) AND  NOT TO TAKE MATH 216(0) AND  NOT TO TAKE MGSC 301(0)'), ['MATH 215']);
+  assert.deepEqual(L.auCredit('APST 305(3) OR PHYS 2XX(3)'), ['APST 305']);
+});
+
+test('elsewhere: every list in one model, each shown for what it is', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const resolve = (c) => (c === 'SPCOM100' ? 'COMMST100' : /^(?:CS137|CIVE104)$/.test(c) ? '' : c);
+  const m = L.model(
+    { math: L.readMath(MATH_PAGE), pharm: L.readPharm(PHARM_PAGE), first: L.readFirst(FIRST_PAGE), colleges: [{ url: 'https://uwaterloo.ca/future-students/transfer-students/college-pathways-recreation-and-leisure-studies', ...L.readCollege(COLLEGE_PAGE) }], au: L.readAu(AU_JSON) },
+    { resolve },
+  );
+  const au = m.schools.get('athabasca-university');
+  assert.deepEqual([au.name, au.country, au.by.sort()], ['Athabasca University', 'Canada', ['au', 'first', 'pharm']]);
+  const of = (s, code) => s.courses.find((c) => c.code === code);
+  // One Athabasca course, three lists: Pharmacy's prerequisite, Engineering's failed-course list, Athabasca itself.
+  assert.deepEqual(of(au, 'MATH 265').as.map((h) => [h.by, h.codes, h.note, h.when]).sort(), [
+    ['au', ['MATH137'], '', '2008-09'],
+    ['first', ['MATH116', 'MATH117'], '', ''],
+    ['pharm', ['MATH107', 'MATH109', 'MATH116', 'MATH117', 'MATH124', 'MATH127', 'MATH137', 'MATH147'], 'Calculus 1', ''],
+  ]);
+  assert.deepEqual(of(au, 'MATH 270').as, [{ n: 2, by: 'first', codes: ['AE115', 'CIVE115', 'MATH115'], label: '', note: '', when: '', progs: [] }], 'one course that clears several: one answer, with them all');
+  assert.deepEqual(of(au, 'BIOL 204 + BIOL 205').as[0].codes, ['BIOL130']);
+  assert.equal(of(au, 'BIOL 204 + BIOL 205').key, 'BIOL204BIOL205');
+  assert.deepEqual(of(au, 'CHEM 350').as[0], { n: 1, by: 'pharm', codes: ['CHEM264', 'CHEM266', 'CHEM262'], label: '', note: 'Organic Chemistry', when: '', progs: [] }, '“Organic Chemistry” is Waterloo’s “Organic Chemistry 1”');
+  assert.ok(!of(au, 'ENGL 255'), 'English is any writing course, eleven of them here: a category, not an equivalent');
+  assert.deepEqual(of(au, 'MATH 215').as[0].codes, ['ARTS280'], 'the course Athabasca names; never the ones it says not to take');
+  assert.ok(!au.courses.some((c) => /2XX/.test(c.code)), 'an unspecified Athabasca credit matches nothing');
+  assert.ok(!m.byCourse.has('PSYCH211'), 'a request Athabasca denied');
+  assert.deepEqual(m.schools.get('university-of-toronto').courses.map((c) => c.code), ['CHM 110H', 'CHM 135H + CHM 136H', 'CHM 151Y', 'CHM A10H'], 'Pharmacy’s “Toronto (all campuses)”');
+  assert.deepEqual(m.schools.get('toronto-metropolitan-university').courses.map((c) => [c.code, c.as[0].codes]), [['CCPS 109, 118, 125', ['MSE121']], ['CMTH 108', ['MATH115']]]);
+  const con = m.schools.get('conestoga-college');
+  assert.deepEqual(con.courses.map((c) => [c.code, c.as[0].codes, c.as[0].note]), [
+    ['FPLT 1270/FPLT 1200', ['REC253', 'REC312'], 'Recreation and Leisure Studies'],
+    ['REC 1060', ['SPCOM1XX'], 'Recreation and Leisure Studies'],
+    ['REC 1090 + REC 2170', ['REC120'], 'Recreation and Leisure Studies'],
+  ], 'a rule about electives isn’t a course');
+  assert.deepEqual(con.courses.map((c) => c.as[0].how), ['one of these', '', ''], '“REC 253/312” is one or the other');
+  // The guides' own "+" (both credits) and "OR" (one of them), and the units when a line is worth more than 0.5.
+  const sds = L.model({ colleges: [{ url: 'https://uwaterloo.ca/future-students/transfer-students/ssw-to-sds', title: 'Social Service Worker to Social Development Studies', colleges: [{ name: 'Niagara College', rows: [
+    ['SOWK 1105 + SOWK 1205 + SOWK 1305', 'SOCWK 120R + SOCWK 1XX', '1.00'],
+    ['COMM 1240', 'ENGL 210F OR ENGL 2XX', '0.50'],
+    ['General education electives', 'SOCWK 2XX OR SDS 2XX OR SOC 2XX (up to 1.0 units)', '1.0'],
+    ['Program electives (up to 1.0 units) from: SWRK 2092 + SWRK 2058 OR SWRK 2093', 'SOCWK 2XX OR SDS 2XX (up to 1.0 units)', '1.0'],
+  ] }] }] }).schools.get('niagara-college');
+  assert.deepEqual(sds.courses.map((c) => [c.code || c.title.slice(0, 17), c.as[0].codes, c.as[0].note, c.as[0].how]), [
+    ['COMM 1240', ['ENGL210F', 'ENGL2XX'], 'Social Development Studies', 'one of these'],
+    ['SOWK 1105 + SOWK 1205 + SOWK 1305', ['SOCWK120R', 'SOCWK1XX'], 'Social Development Studies', 'both, 1.0 unit'],
+    ['Program electives', ['SOCWK2XX', 'SDS2XX'], 'Social Development Studies; SOCWK 2XX OR SDS 2XX (up to 1.0 units)', 'one of these'],
+  ], 'electives with no course named are a rule; the page’s own words where each has a condition');
+  assert.match(L.schoolPage(sds, { known: { href: () => '' }, titleOf: () => '', builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' }), /<b>SOCWK 120R<\/b><br><b>SOCWK 1XX<\/b>[^\n]*?<span class="t el-when">Both, 1\.0 unit<\/span>/);
+  assert.equal(L.packed({ schools: new Map([['niagara-college', sds]]) }).rows[1][5], 'Social Development Studies; both, 1.0 unit');
+  const fan = L.model({ colleges: [{ url: 'u', title: 'College pathways to Recreation and Leisure Studies', colleges: [{ name: 'Fanshawe College', rows: [['RECN 1037', 'XXX 999', '0.50']] }] }] }).schools.get('fanshawe-college');
+  assert.deepEqual([fan.courses[0].as[0].codes, fan.courses[0].as[0].label, fan.courses[0].as[0].note], [[], 'XXX 999', 'Recreation and Leisure Studies; a credit with no subject or course named'], 'a credit that names no course is no course of Waterloo’s');
+  // A course's list: what Waterloo approves outright, then the rest; a prerequisite eight courses meet alike, last.
+  assert.deepEqual(m.byCourse.get('MATH117').map((x) => [x.school.slug, x.course.code, x.hit.by]), [['athabasca-university', 'MATH 265', 'first'], ['athabasca-university', 'MATH 265', 'pharm']]);
+  assert.deepEqual(m.byCourse.get('MATH137').map((x) => x.hit.by), ['au', 'pharm']);
+  assert.equal(L.said(m.byCourse.get('MATH137')[0].hit), 'Athabasca’s own decision, the other way round: September 2008');
+  assert.equal(L.said(m.byCourse.get('MATH117')[0].hit), 'First-Year Engineering: clears a failed course, on a Letter of Permission');
+  assert.equal(L.said(m.byCourse.get('MATH117')[1].hit), 'Pharmacy: meets the same PharmD prerequisite (Calculus 1)');
+  assert.equal(L.said(con.courses[0].as[0]), 'College transfer guide: Recreation and Leisure Studies');
+  const p = L.packed(m, { pharm: '2026-12-08' });
+  assert.deepEqual(p.rows.find((r) => r[0] === 'athabasca-university' && r[2] === 'MATH 265' && r[6] === 'f'), ['athabasca-university', 'MATH265', 'MATH 265', '', ['MATH116', 'MATH117'], '', 'f', '', []]);
+  assert.deepEqual([...new Set(p.rows.map((r) => r[6]))].sort(), ['a', 'c', 'f', 'm', 'p']);
+
+  const known = { href: (c) => `/${c.toLowerCase()}/` };
+  const page = L.schoolPage(au, { known, titleOf: () => 'A Title', builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  for (const id of ['first-h', 'pharm-h', 'au-h']) assert.match(page, new RegExp(`<h2 id="${id}">`));
+  assert.match(page, /Clears a failed<\/th>/);
+  assert.match(page, /<b>MATH 270<\/b><\/td><td><a class="cc" href="\/ae115\/">AE 115<\/a>, <a class="cc" href="\/cive115\/">CIVE 115<\/a>, <a class="cc" href="\/math115\/">MATH 115<\/a><\/td>/, 'a run of courses on one line');
+  assert.match(page, /<span class="t el-when">PharmD: Calculus 1<\/span>/);
+  assert.match(page, /It runs the other way/);
+  assert.match(page, /Decided for courses from September 2008/);
+  const sec = L.elsewhereSection('MATH117', m.byCourse.get('MATH117'));
+  assert.match(sec, /1 course at 1 school\./, 'one course on two lists is one course');
+  assert.equal(sec.match(/<tr><td>/g).length, 1);
+  assert.match(sec, /<b>MATH 265<\/b><span class="t el-when">First-Year Engineering: clears a failed course, on a Letter of Permission<\/span><span class="t el-when">Pharmacy: meets the same PharmD prerequisite \(Calculus 1\)<\/span><\/td>/);
+  assert.match(sec, /From First-Year Engineering and Pharmacy\./);
+  const hub = L.elsewherePage({ model: m, read: { math: '2026-12-08', pharm: '2026-12-08' }, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(hub, /<h2 id="c-canada">Canada<\/h2>/);
+  assert.match(hub, /3 First-Year Engineering · 6 Pharmacy · 2 Athabasca/);
+  assert.match(hub, /id="rules-h">Each faculty’s rules/);
+  assert.match(hub, /It can’t be used for any Faculty of Mathematics course/);
+  assert.match(hub, /School of Pharmacy: acceptable courses for PharmD admission<\/a> <span class="t">read 2026-12-08<\/span>/);
+  assert.doesNotMatch(hub, /Engineering: course packages/, 'only the lists it has');
+  for (const html of [page, sec, hub]) assert.doesNotMatch(html, /undefined|\[object/);
+});
+
+test('elsewhere: the monthly reader reads the other four lists too', async () => {
+  const R = await import('./elsewhere.mjs');
+  const L = await import('./lib/elsewhere.mjs');
+  const { mkdtemp, readFile: rf, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const dir = await mkdtemp(`${tmpdir()}/else2-`);
+  const quiet = { log() {}, warn() {} };
+  const rec = L.COLLEGE_URLS[0];
+  const pages = { [L.PHARM_URL]: PHARM_PAGE, [L.FIRST_URL]: FIRST_PAGE, [L.COLLEGE_INDEX]: `<main><a href="${rec}">Recreation</a></main>`, [rec]: COLLEGE_PAGE, [L.AU_URL]: AU_JSON };
+  const asked = [];
+  const get = (set) => async (url) => {
+    asked.push(url);
+    return set[url] ? { status: 200, url, html: set[url] } : { status: 404, url, html: '' };
+  };
+  const read = async (f) => JSON.parse(await rf(`${dir}/${f}.json`, 'utf8'));
+  try {
+    assert.deepEqual(await R.main([], { now: new Date('2026-12-08T10:00:00Z'), dir, get: get(pages), log: quiet }), { written: 4 }, 'the four whose pages answered');
+    assert.deepEqual([(await read('pharm')).schools.length, (await read('first')).rows.length, (await read('colleges')).pages[0].colleges[0].rows.length, (await read('athabasca')).rows.length], [3, 5, 4, 4]);
+    assert.deepEqual([(await read('pharm')).source, (await read('athabasca')).source, (await read('athabasca')).read], [L.PHARM_URL, L.AU_PAGE, '2026-12-08']);
+    assert.equal(asked.filter((u) => u === L.AU_URL).length, 1, 'Athabasca is asked once, for Waterloo’s whole list');
+    // A page that lost Waterloo's own courses (what the others stand for), an error page from Athabasca, a guide gone
+    // from its page: each keeps what it had.
+    const bad = { ...pages, [L.PHARM_URL]: PHARM_PAGE.replace('<h3>Waterloo</h3>', '<h3>Waterloo campus</h3>'), [L.AU_URL]: 'Service unavailable', [rec]: '<main><h1>College pathways</h1></main>' };
+    assert.deepEqual(await R.main([], { now: new Date('2027-01-04T10:00:00Z'), dir, get: get(bad), log: quiet }), { written: 0 });
+    assert.deepEqual([(await read('pharm')).schools[0].name, (await read('athabasca')).rows.length, (await read('colleges')).pages.length], ['Waterloo', 4, 1]);
+    assert.deepEqual(await R.main(['--only', 'first'], { now: new Date('2027-02-04T10:00:00Z'), dir, get: get({ ...pages, [L.FIRST_URL]: FIRST_PAGE.replace('<tr><td>CIVE 104</td>', '<tr><td>ECE 106</td><td>NE 241</td><td>Athabasca University - PHYS 205^</td></tr><tr><td>CIVE 104</td>') }), log: quiet }), { written: 1 });
+    assert.deepEqual([(await read('first')).read, (await read('first')).rows.length], ['2027-02-04', 6]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('elsewhere: the other lists’ data files, and what they add up to', async () => {
+  const L = await import('./lib/elsewhere.mjs');
+  const read = (f) => JSON.parse(readFileSync(new URL(`../data/elsewhere/${f}.json`, import.meta.url), 'utf8'));
+  const [pharm, first, colleges, au] = ['pharm', 'first', 'colleges', 'athabasca'].map(read);
+  assert.ok(pharm.schools.length > 25 && pharm.schools.some((s) => s.name === 'Waterloo') && pharm.schools.every((s) => s.reqs.every((r) => r.length === 3)));
+  assert.ok(first.rows.length > 20 && first.rows.every((r) => r.length === 3));
+  assert.ok(colleges.pages.length >= 2 && colleges.pages.every((p) => /^https:\/\/uwaterloo\.ca\/future-students\//.test(p.url) && p.colleges.length));
+  assert.ok(au.rows.length > 50 && au.rows.every((r) => r.length === 6));
+  const m = L.model({ math: read('math').schools, eng: read('eng').pages, pharm: pharm.schools, first: first.rows, colleges: colleges.pages, au: au.rows });
+  assert.ok(L.countOf(m).schools > 100, `${L.countOf(m).schools} schools`);
+  assert.ok([...m.schools.values()].every((s) => s.country), 'every school has its country');
+  const ath = m.schools.get('athabasca-university');
+  assert.deepEqual(['au', 'eng', 'first', 'pharm'].filter((by) => ath.by.includes(by)), ['au', 'eng', 'first', 'pharm'], 'Athabasca is on four of the lists');
+  const forMath117 = m.byCourse.get('MATH117').filter((x) => x.school.slug === 'athabasca-university').map((x) => [x.course.code, x.hit.by]);
+  assert.deepEqual(forMath117[0], ['MATH 265', 'first'], 'the failed-course list first');
+  assert.ok(m.byCourse.get('BIOL130').some((x) => x.hit.by === 'pharm' && x.school.slug === 'university-of-toronto'));
+  assert.ok(!m.byCourse.get('ENGL109')?.some((x) => x.hit.by === 'pharm'), 'Pharmacy’s English list isn’t an equivalent');
+  for (const s of m.schools.values()) for (const c of s.courses) assert.match(c.key, /^[A-Z0-9.-]{1,24}$/, `${s.slug}: ${c.code} ${c.title}`);
+  const cpa = read('cpa');
+  assert.equal(cpa.carleton.rows.length, 17);
+  assert.deepEqual(cpa.carleton.rows[0], ['Intermediate Financial Accounting I', 'AFM 291', 'ACCT 351']);
+  const page = L.cpaPage({ cpa, known: { href: (c) => `/${c.toLowerCase()}/` }, titleOf: () => 'T', builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
+  assert.match(page, /id="carleton-h">Another reading: Carleton’s Master of Accounting/);
+  assert.match(page, /<a class="cc" href="\/afm382\/">AFM 382<\/a> &amp; <a class="cc" href="\/afm482\/">AFM 482<\/a>/);
+  assert.match(page, /SAF doesn’t let AFM core or specialization courses be taken on exchange/);
+});
+
+test('pathways: CPA Ontario’s fifteen courses against a grid', async () => {
+  const W = await import('../site/pathways/away.js');
+  const cpa = JSON.parse(readFileSync(new URL('../data/elsewhere/cpa.json', import.meta.url), 'utf8'));
+  assert.equal(W.cpaStatus(null, {}), null);
+  const none = W.cpaStatus(cpa, {});
+  assert.deepEqual([none.got, none.business.have.length, none.done], [0, 0, false]);
+  // Second year of AFM: both intermediate courses, corporate finance, and tax planned at Athabasca in the grid.
+  const st = W.cpaStatus(cpa, { planned: ['AFM101', 'AFM102', 'AFM291', 'AFM391', 'AFM273', 'AFM274', 'ECON101', 'CS4XX', 'COMM101'], tags: ['athabasca-university:TAXX401', 'university-of-leeds:ACCT460'], ticked: new Set(['cpa:ACCT356']) });
+  const by = Object.fromEntries(st.seven.map((c) => [c.k, c]));
+  assert.deepEqual([by.ifr1.done, by.ifr1.here], [true, ['AFM291']]);
+  assert.deepEqual([by.fin.done, by.fin.here], [true, ['AFM273', 'AFM274']]);
+  assert.deepEqual([by.tax.done, by.tax.away, by.tax.au[0].how], [true, true, 'grid'], 'Athabasca’s course, in the grid');
+  assert.deepEqual([by.aud.done, by.aud.au[0].on], [false, false], 'the same code at another school isn’t Athabasca’s');
+  assert.deepEqual([by.ima.done, by.ima.au.map((x) => x.how)], [false, ['tick', '']], 'both of its two courses, or neither');
+  assert.equal(st.got, 4);
+  assert.deepEqual(st.business.have, ['AFM101', 'AFM102', 'AFM274', 'COMM101'], 'business subjects, past the ones the seven use; no placeholders, no ECON');
+  assert.equal(st.done, false);
+  const all = W.cpaStatus(cpa, { planned: ['AFM291', 'AFM391', 'AFM491', 'AFM275', 'AFM451', 'AFM362', 'AFM382', 'AFM101', 'AFM102', 'AFM111', 'AFM112', 'AFM113', 'AFM121', 'AFM132', 'AFM341'] });
+  assert.deepEqual([all.got, all.business.have.length, all.done], [7, 8, true]);
+  const ticks = W.cpaStatus(cpa, { ticked: new Set(['cpa:ACCT356', 'cpa:ACCT454', 'cpa:ACCT351']) });
+  assert.deepEqual(ticks.seven.filter((c) => c.done).map((c) => c.k), ['ifr1', 'ima']);
+});
+
+test('router: courses at other universities, and the CPA', () => {
+  assert.equal(to('/exchange/cs488'), '/cs488/#abroad-h', 'a course under /exchange/ is its page’s list');
+  assert.equal(to('/exchange/CS/488/'), '/cs488/#abroad-h');
+  assert.equal(to('/exchange/a-university-that-isnt-there/'), '/exchange/');
+  for (const p of ['/abroad', '/elsewhere/', '/transfer', '/lop', '/exchanges']) assert.equal(to(p), '/exchange/', p);
+  assert.equal(to('/cpa/athabasca'), '/cpa/');
+});

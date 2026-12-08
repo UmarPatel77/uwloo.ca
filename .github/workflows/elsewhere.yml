@@ -1,0 +1,47 @@
+name: Courses elsewhere
+
+# Reads the lists that say which course elsewhere stands for which Waterloo course (scripts/elsewhere.mjs) into
+# data/elsewhere/: Mathematics' exchange course equivalencies, Engineering's course packages and its courses for
+# clearing a failed first-year course, Pharmacy's acceptable courses for PharmD admission, the college pathway
+# pages' transfer guides, and Athabasca's own decisions on Waterloo courses. They feed /exchange/, each course's
+# page and Pathways. Monthly, and by hand any time. When something changed, it rebuilds the site.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only one of them (math, eng, pharm, first, colleges, athabasca); blank for all
+        default: ""
+  schedule:
+    - cron: "23 10 4 * *" # the 4th of each month, ~6 a.m. in Waterloo
+
+permissions:
+  contents: write # commit data/elsewhere
+  actions: write # start the site rebuild
+
+concurrency:
+  group: elsewhere
+  cancel-in-progress: false
+
+jobs:
+  elsewhere:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Read the pages
+        run: node scripts/elsewhere.mjs ${{ inputs.only && format('--only {0}', inputs.only) || '' }}
+      - name: Commit
+        run: |
+          if [ -n "$(git status --porcelain -- data/elsewhere)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/elsewhere
+            git commit -m "Courses elsewhere: $(git diff --cached --name-only -- data/elsewhere | sed 's#data/elsewhere/##; s#\.json##' | tr '\n' ' ')"
+            for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
+            gh workflow run deploy.yml --ref main
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

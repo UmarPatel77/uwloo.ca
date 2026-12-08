@@ -56,7 +56,7 @@ ${head}
 ${body}
 </main>
 <footer>
-  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>.</p>
+  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>. <a href="/exchange/">Courses at other universities</a>.</p>
   <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <a href="${BMC}">Buy me a coffee</a> · <a href="${SPONSORS}">Sponsor on GitHub</a></p>
 </footer>
@@ -299,6 +299,7 @@ ${version ? '' : ctx.counts ?? ''}
 ${version ? '' : ctx.topics ?? ''}
 ${sectionBlocks}
 ${version ? '' : ctx.offerings ?? ''}
+${version ? '' : ctx.elsewhere ?? ''}
 ${version ? '' : ctx.resources ?? ''}
 ${version ? '' : ctx.uwflow ?? ''}
 ${version ? '' : ctx.reddit ?? ''}
@@ -572,7 +573,7 @@ ${subjectList(`/${cat.term}/`, subjects)}`;
   });
 }
 
-export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null, topics = null }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null, topics = null, exchange = null }) {
   // The page opens on its search box; the heading is there for screen readers and for anything that reads outlines.
   const body = `<h1 class="vh">uwloo: Waterloo courses, what they need and when they run</h1>
 <form class="go" action="/" role="search">
@@ -587,6 +588,7 @@ ${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topi
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
+${exchange ? `<p class="plan-link home-plan"><a href="/exchange/">Find courses for an exchange</a> <span class="t">${exchange.courses.toLocaleString('en-CA')} courses at ${exchange.schools} universities that Waterloo has counted before, and what each counted as. Also: <a href="/cpa/">CPA courses at Waterloo and Athabasca</a>.</span></p>` : ''}
 <div class="home-grid">
 ${groups
   .map(

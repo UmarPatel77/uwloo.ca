@@ -683,3 +683,37 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-deepswap { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.5rem 0 0; font-size: 0.92rem; cursor: pointer; }
 .pw-deepswap input { margin-top: 0.25rem; flex: none; }
 .pw-deepflag.swap { color: var(--muted); }
+
+/* Courses taken at another university (away.js): a tag in the cell, the card's part, and Courses elsewhere… */
+.pw-c.away { background: color-mix(in srgb, var(--d3) 9%, var(--paper)); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--d3) 70%, var(--paper)); }
+.pw-c.away.ovr { background: var(--ovr); }
+.pw-at { color: color-mix(in srgb, var(--d3) 80%, var(--ink)); opacity: 1; }
+.pw-c.away .pw-dots { left: auto; right: 0.3rem; bottom: 0.2rem; }
+.pw-c.away.graded .pw-dots { right: 2rem; }
+.pw-attag { display: inline-block; font-size: 0.72rem; font-weight: 700; line-height: 1.4; color: var(--paper); background: color-mix(in srgb, var(--d3) 85%, var(--ink)); border-radius: 4px; padding: 0 0.35rem; vertical-align: 0.08em; }
+.pw-issues .away { color: var(--ink); list-style-type: "→ "; }
+.pw-away[open], .pw-away.on { border-color: color-mix(in srgb, var(--d3) 55%, var(--rule)); background: color-mix(in srgb, var(--d3) 6%, var(--paper)); }
+.pw-awpicks { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: baseline; }
+.pw-awpicks .pw-chip .t { font-weight: 400; }
+.pw-awrow { display: flex; flex-wrap: wrap; gap: 0.3rem 0.45rem; align-items: baseline; }
+.pw-awrow label { font-weight: 650; }
+.pw-awrow input { border: 1px solid var(--rule); border-radius: 6px; padding: 0.15rem 0.4rem; background: var(--paper); max-width: 100%; }
+.pw-awrow input[aria-invalid="true"] { border-color: var(--bad); }
+.pw-awrow button { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: 0.12rem 0.55rem; cursor: pointer; }
+.pw-awrow .t { flex-basis: 100%; font-size: 0.8rem; }
+.pw-awviews { gap: 0.4rem 1.4rem; font-weight: 650; }
+.pw-awbody { display: flex; flex-direction: column; min-height: 0; }
+.pw-awaydlg .pw-fres { max-height: calc(92vh - 16rem); }
+.pw-awaydlg .pw-ffilters label { min-width: 0; max-width: 100%; }
+.pw-awaydlg .pw-ffilters label[hidden] { display: none; }
+.pw-awaydlg select { max-width: 16rem; min-width: 0; }
+.pw-awas { font-size: 0.9rem; }
+.pw-awas a { color: inherit; }
+.pw-awnote { font-size: 0.8rem; }
+.pw-awfill { background: color-mix(in srgb, var(--gold) 8%, var(--paper)); }
+.pw-cpa .pw-cpamark { font-size: 1.1rem; line-height: 1.3; width: 1.4rem; text-align: center; color: var(--muted); }
+.pw-cpa.done .pw-cpamark { color: var(--ok, #1a7f37); font-weight: 700; }
+.pw-cpa .pw-chip { margin: 0.1rem 0.15rem 0.1rem 0; }
+.pw-cpain { border-color: color-mix(in srgb, var(--ok, #1a7f37) 60%, var(--rule)); }
+.pw-cpaau { display: block; margin: 0.1rem 0; }
+@media (max-width: 40rem) { .pw-awaydlg .pw-fres { max-height: none; } .pw-awaydlg select { max-width: 100%; flex: 1 1 auto; } .pw-awaydlg .pw-ffilters label:not(.pw-awviews label) { flex: 1 1 100%; } }

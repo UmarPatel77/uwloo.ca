@@ -22,6 +22,8 @@
 //   /changes/avia416                  → /avia416/  (its page says what changed, year by year)
 //   /changelog, /changes/9900         → /changes/
 //   /topics/cs886                     → /cs886/#topics-h  (each offering's topic); /topic, /topics/x → /topics/
+//   /exchange/cs488                   → /cs488/#abroad-h  (courses elsewhere that counted as it); /abroad,
+//                                       /elsewhere, /transfer, /lop, /exchange/x → /exchange/;  /cpa/x → /cpa/
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -164,6 +166,14 @@ export function resolve(pathname, meta) {
     const own = normalizeCode(segs.slice(1).join(''));
     return done({ type: 'redirect', to: own ? `/${own}/#topics-h` : '/topics/' });
   }
+
+  // Courses at other universities (/exchange/): a course under it is its page's list; a university that isn't
+  // there, or another name for the page, the list of universities.
+  if (['exchange', 'exchanges', 'elsewhere', 'abroad', 'transfer', 'lop'].includes(a)) {
+    const own = normalizeCode(segs.slice(1).join(''));
+    return done({ type: 'redirect', to: own ? `/${own}/#abroad-h` : '/exchange/' });
+  }
+  if (a === 'cpa') return done({ type: 'redirect', to: '/cpa/' });
 
   if (segs.length === 1) {
     if (year) return done(yearTarget(year, meta));
