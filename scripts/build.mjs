@@ -28,20 +28,7 @@ import { loadUgArchive, ugOldSubjectPage, ugOldYearPage, yearLinker } from './li
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
-import {
-  coursePage,
-  homePage,
-  notFoundPage,
-  outlineUrl,
-  redirectPage,
-  SITE,
-  termIndexPage,
-  termNav,
-  yearNav,
-  termSubjectPage,
-  yearPage,
-  yearSubjectPage,
-} from './lib/render.mjs';
+import { coursePage, homePage, notFoundPage, outlineUrl, redirectPage, SITE, termIndexPage, termNav, yearNav, termSubjectPage, yearPage, yearSubjectPage, supportPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
 import { shiftTerm, termCode, termName, termRange } from './lib/terms.mjs';
 
@@ -735,6 +722,8 @@ async function main() {
     pages.push([`changes/${d.to.yearCode}/index.html`, changesYearPage({ ...ctxBase, diff: d, diffs: ugDiffs, names: nameOfSubject, facultyOf: subjectFaculty, known: linkable })]);
     sitemap.push(`/changes/${d.to.yearCode}/`);
   }
+  pages.push(['support/index.html', supportPage({ ...ctxBase, repo })]);
+  sitemap.push('/support/');
   pages.push(['changes/index.html', changesIndexPage({ ...ctxBase, diffs: ugDiffs })]);
   // The same changes as data, for anyone building on them: /changes/2627.json, and index.json to find them.
   const builtDay = ctxBase.builtAt.toISOString().slice(0, 10);
@@ -800,7 +789,7 @@ async function main() {
 
   // /cs → the current year's CS page (or the newest page that has the subject), as a real file so it isn't a 404.
   // Subjects only in older Graduate Calendars go to the newest term that has them.
-  const RESERVED = new Set(['about', 'archive', 'changes', 'cpa', 'exchange', 'files', 'reddit', 'search', 'topics', 'vendor']);
+  const RESERVED = new Set(['about', 'archive', 'changes', 'cpa', 'exchange', 'files', 'reddit', 'search', 'support', 'topics', 'vendor']);
   const allSubjects = new Set();
   for (const cat of [...ug, ...grad, ...oldCats]) for (const s of cat.subjects) if (!RESERVED.has(slug(s))) allSubjects.add(s);
   for (const s of allSubjects) {

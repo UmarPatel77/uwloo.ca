@@ -25,6 +25,7 @@
 //   /exchange/cs488                   → /cs488/#abroad-h  (courses elsewhere that counted as it); /abroad,
 //                                       /elsewhere, /transfer, /lop, /exchange/x → /exchange/;  /cpa/x → /cpa/
 //   /failed, /retake, /supplemental   → /exchange/#fail-h  (clearing a failed course)
+//   /sponsor, /donate, /coffee, /bmac → /support/          (the two ways to chip in)
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -176,6 +177,8 @@ export function resolve(pathname, meta) {
     return done({ type: 'redirect', to: own ? `/${own}/#abroad-h` : '/exchange/' });
   }
   if (a === 'cpa') return done({ type: 'redirect', to: '/cpa/' });
+  // Chipping in: one page for it, under the names people try.
+  if (['support', 'sponsor', 'sponsors', 'donate', 'coffee', 'bmc', 'bmac', 'tip'].includes(a)) return done({ type: 'redirect', to: '/support/' });
 
   if (segs.length === 1) {
     if (year) return done(yearTarget(year, meta));

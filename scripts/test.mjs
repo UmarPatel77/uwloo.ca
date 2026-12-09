@@ -41,8 +41,36 @@ test('the header: exchange and course search beside the rest, each marked on its
   assert.equal(links(page('/exchange/athabasca-university/'))[3], 'Exchange*', 'a school’s page too');
   assert.equal(links(page('/cpa/'))[3], 'Exchange*', 'and the CPA’s courses, which are part of it');
   assert.deepEqual(links(page('/search/')), ['Pathways', 'Timetable', 'Changes', 'Exchange', 'Search*']);
-  assert.match(page('/cs135/'), /<a class="nav-plan" href="\/exchange\/">Exchange<\/a>\n  <a class="nav-plan" href="\/search\/">Search<\/a>\n  <form class="jump"/);
+  assert.match(page('/cs135/'), /<nav class="nav" aria-label="Sections">\n    <a class="nav-plan nav-path" href="\/pathways\/">Pathways<\/a>[\s\S]*<a class="nav-plan" href="\/search\/">Search<\/a>\n  <\/nav>\n  <form class="jump"/, 'the five in a nav of their own, so a narrow window can give them a row');
   assert.match(page('/cs135/'), /<label class="vh" for="q">Go to a course code, or search courses<\/label>/, 'the box takes words as well: they go to the search');
+});
+
+test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of every page, on the home page and at /support/', async () => {
+  const { shell, giveLinks, supportPage, homePage, BMC, SPONSORS } = await import('./lib/render.mjs');
+  assert.deepEqual([BMC, SPONSORS], ['https://buymeacoffee.com/umarhq', 'https://github.com/sponsors/UmarPatel77']);
+  const funding = readFileSync(new URL('../.github/FUNDING.yml', import.meta.url), 'utf8');
+  assert.ok(funding.includes(`github: ${SPONSORS.split('/').pop()}`) && funding.includes(`buy_me_a_coffee: ${BMC.split('/').pop()}`), 'the same two as the repository’s Sponsor button');
+  const page = shell({ title: 't', path: '/cs135/', body: '', builtAt: new Date('2026-12-01'), version: 'v' });
+  const part = (html, a, b) => html.slice(html.indexOf(a), html.indexOf(b));
+  for (const [where, html] of [['header', part(page, '<header class="bar">', '</header>')], ['footer', part(page, '<footer>', '</footer>')]]) {
+    assert.match(html, new RegExp(`<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">`), `${where}: GitHub Sponsors`);
+    assert.match(html, new RegExp(`<a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">`), `${where}: Buy Me a Coffee`);
+    assert.equal(html.match(/class="give /g).length, 2, `${where}: once each`);
+  }
+  // The header's come last, after the box; a phone shows the drawings alone, so each link names itself.
+  assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><\/span>\n<\/header>/);
+  assert.match(part(page, '<footer>', '</footer>'), /uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span> <a href="\/support\/">Other ways to help<\/a>/);
+  assert.match(giveLinks(), /<span>Sponsor<\/span>/);
+  assert.match(giveLinks({ long: true }), /<span>Sponsor on GitHub<\/span>/);
+  const ctx = { builtAt: new Date('2026-12-01'), version: 'v' };
+  const support = supportPage({ ...ctx, repo: 'UmarPatel77/uwloo.ca' });
+  assert.match(support, /<h1>Support uwloo<\/h1>/);
+  assert.match(support, /<p class="give-row"><span class="give-set"><a class="give give-gh"/);
+  assert.match(support, /<a href="https:\/\/github\.com\/UmarPatel77\/uwloo\.ca\/issues">open an issue on GitHub<\/a>/);
+  assert.match(support, /<link rel="canonical" href="https:\/\/uwloo\.ca\/support\/"/);
+  const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], courseCount: 10 });
+  assert.match(home, /<p class="plan-link home-plan home-give"><a href="\/support\/">Keep uwloo free<\/a> <span class="t">No ads and nothing to sign up for\. If it saved you time:<\/span> <span class="give-set"><a class="give give-gh"/);
+  for (const p of ['/sponsor', '/sponsors/', '/donate', '/coffee', '/bmc', '/bmac', '/tip', '/support/anything']) assert.equal(to(p), '/support/', p);
 });
 
 test('every page links the changelog from its header and footer', async () => {
@@ -2039,7 +2067,7 @@ test('planner: saved plans per term; the course page button; the header link', a
   const page = plannerPage({ terms: [{ term: '1271', name: 'Winter 2027', asOf: null, from: '2027-01-11', courses: 1 }], builtAt: new Date(), version: 'v1' });
   assert.match(page, /<a class="nav-plan" href="\/timetable\/" aria-current="page">Timetable<span class="nav-count" aria-hidden="true"><\/span><\/a>/);
   assert.match(page, /<a class="nav-plan nav-path" href="\/pathways\/">Pathways<\/a>/, 'Pathways sits beside it in the header');
-  assert.match(page, /<p class="support">uwloo is free and has no ads\. If it’s useful to you: <a href="https:\/\/buymeacoffee\.com\/umarhq">Buy me a coffee<\/a> · <a href="https:\/\/github\.com\/sponsors\/UmarPatel77">Sponsor on GitHub<\/a><\/p>/);
+  assert.match(page, /<p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set"><a class="give give-gh" href="https:\/\/github\.com\/sponsors\/UmarPatel77"[\s\S]*?<a class="give give-bmc" href="https:\/\/buymeacoffee\.com\/umarhq"[\s\S]*?<\/span> <a href="\/support\/">Other ways to help<\/a><\/p>/, 'every page’s footer says how to chip in');
 });
 
 // ---------------- programs (/programs/, "Counts toward") ----------------

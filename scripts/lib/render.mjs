@@ -44,15 +44,18 @@ ${head}
 <body${faculty ? ` class="f-${faculty}"` : ''}>
 <header class="bar">
   <a class="mark" href="/">uwloo</a>
-  <a class="nav-plan nav-path" href="/pathways/"${path === '/pathways/' ? ' aria-current="page"' : ''}>Pathways</a>
-  <a class="nav-plan" href="/timetable/"${path === '/timetable/' ? ' aria-current="page"' : ''}>Timetable<span class="nav-count" aria-hidden="true"></span></a>
-  <a class="nav-plan" href="/changes/"${path?.startsWith('/changes/') ? ' aria-current="page"' : ''}>Changes</a>
-  <a class="nav-plan" href="/exchange/"${path?.startsWith('/exchange/') || path === '/cpa/' ? ' aria-current="page"' : ''}>Exchange</a>
-  <a class="nav-plan" href="/search/"${path === '/search/' ? ' aria-current="page"' : ''}>Search</a>
+  <nav class="nav" aria-label="Sections">
+    <a class="nav-plan nav-path" href="/pathways/"${path === '/pathways/' ? ' aria-current="page"' : ''}>Pathways</a>
+    <a class="nav-plan" href="/timetable/"${path === '/timetable/' ? ' aria-current="page"' : ''}>Timetable<span class="nav-count" aria-hidden="true"></span></a>
+    <a class="nav-plan" href="/changes/"${path?.startsWith('/changes/') ? ' aria-current="page"' : ''}>Changes</a>
+    <a class="nav-plan" href="/exchange/"${path?.startsWith('/exchange/') || path === '/cpa/' ? ' aria-current="page"' : ''}>Exchange</a>
+    <a class="nav-plan" href="/search/"${path === '/search/' ? ' aria-current="page"' : ''}>Search</a>
+  </nav>
   <form class="jump" action="/" role="search">
     <label class="vh" for="q">Go to a course code, or search courses</label>
     <span aria-hidden="true">uwloo.ca/</span><input id="q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false">
   </form>
+  <span class="give-set">${giveLinks()}</span>
 </header>
 <main id="main">
 ${body}
@@ -60,7 +63,7 @@ ${body}
 <footer>
   <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>. <a href="/exchange/">Courses at other universities</a>.</p>
   <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
-  <p class="support">uwloo is free and has no ads. If it’s useful to you: <a href="${BMC}">Buy me a coffee</a> · <a href="${SPONSORS}">Sponsor on GitHub</a></p>
+  <p class="support">uwloo is free and has no ads. If it’s useful to you: <span class="give-set">${giveLinks({ long: true })}</span> <a href="/support/">Other ways to help</a></p>
 </footer>
 <script type="module" src="/app.js?v=${version}"></script>
 </body>
@@ -204,6 +207,38 @@ function olderYears(years, code) {
  */
 export const BMC = 'https://buymeacoffee.com/umarhq';
 export const SPONSORS = 'https://github.com/sponsors/UmarPatel77';
+// A heart and a cup, drawn plainly (nobody's logo), so the two read at a glance where there's no room for words.
+const HEART = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 14.2 2.3 8.6a3.5 3.5 0 0 1 5-5L8 4.4l.7-.8a3.5 3.5 0 0 1 5 5z"/></svg>';
+const CUP = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M2.5 6h9v3.6A3.4 3.4 0 0 1 8.1 13H5.9a3.4 3.4 0 0 1-3.4-3.4z"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M11.5 7.1h.8a1.5 1.5 0 0 1 0 3h-.8M5.4 1.9v2M8.6 1.9v2"/></svg>';
+/**
+ * The two ways to chip in, as a pair of small buttons: GitHub Sponsors and Buy Me a Coffee. In the header of every
+ * page (where a phone shows the drawings alone, so each link carries its name for a screen reader and as a tooltip),
+ * in the footer, on the home page and on /support/.
+ */
+export function giveLinks({ long = false } = {}) {
+  return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${HEART}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${CUP}<span>Buy me a coffee</span></a>`;
+}
+
+/** /support/: the two ways to chip in, and the ways to help that cost nothing. repo: "owner/name" on GitHub. */
+export function supportPage({ builtAt, version, repo }) {
+  const body = `<header class="cal-head"><h1>Support uwloo</h1></header>
+<p class="lede">uwloo is free, has no ads and needs no account. If it saved you time, here are two ways to chip in.</p>
+<p class="give-row"><span class="give-set">${giveLinks({ long: true })}</span></p>
+<section aria-labelledby="free-h"><h2 id="free-h">Ways to help that cost nothing</h2>
+<ul class="el-how">
+<li><b>Tell someone.</b> Send a friend the page that helped you: <a href="/pathways/">Pathways</a> for planning a degree, <a href="/timetable/">the timetable</a> for a term, <a href="/exchange/">Exchange</a> for courses somewhere else, <a href="/changes/">Changes</a> for what’s new in the calendar.</li>
+<li><b>Say what’s wrong.</b> A course that reads wrong, a plan the grid misjudges, a page that breaks on your phone: ${repo ? `<a href="https://github.com/${esc(repo)}/issues">open an issue on GitHub</a>` : 'open an issue on GitHub'}.</li>
+</ul>
+</section>`;
+  return shell({
+    title: 'Support uwloo',
+    description: 'uwloo is free, has no ads and needs no account. Two ways to chip in, GitHub Sponsors and Buy Me a Coffee, and ways to help that cost nothing.',
+    path: '/support/',
+    body,
+    builtAt,
+    version,
+  });
+}
 
 export function planButton(code, plan) {
   const has = plan?.filter((p) => p.h) ?? [];
@@ -591,6 +626,7 @@ ${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topi
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
 ${exchange ? `<p class="plan-link home-plan"><a href="/exchange/">Find courses for an exchange</a> <span class="t">${exchange.courses.toLocaleString('en-CA')} courses at ${exchange.schools} universities that Waterloo has counted before, and what each counted as. Also: <a href="/cpa/">CPA courses at Waterloo and Athabasca</a>.</span></p>` : ''}
+<p class="plan-link home-plan home-give"><a href="/support/">Keep uwloo free</a> <span class="t">No ads and nothing to sign up for. If it saved you time:</span> <span class="give-set">${giveLinks({ long: true })}</span></p>
 <div class="home-grid">
 ${groups
   .map(
