@@ -453,8 +453,8 @@ const pendingBrowse = hash === 'browse' ? 'all' : hash === 'grad' ? 'grad' : nul
 const gradHash = (h) => (/^grad=/.test(h) ? decodeURIComponent(h.slice(5)) : null);
 const pendingGrad = gradHash(hash);
 // From /exchange/ and a university's page there: Courses elsewhere, at that university (#away=university-of-leeds);
-// from /cpa/: its CPA list (#cpa).
-const awayHash = (h) => (h === 'cpa' ? { view: 'cpa', school: null } : h === 'away' ? { view: 'ex', school: null } : /^away=[a-z0-9-]{1,80}$/.test(h) ? { view: 'ex', school: h.slice(5) } : null);
+// from /cpa/: Courses elsewhere with "CPA" in its search box, which brings up CPA Ontario's list (#cpa).
+const awayHash = (h) => (h === 'cpa' ? { school: null, q: 'CPA' } : h === 'away' ? { school: null, q: '' } : /^away=[a-z0-9-]{1,80}$/.test(h) ? { school: h.slice(5), q: '' } : null);
 const pendingAway = awayHash(hash);
 // The same links followed with Pathways already open.
 addEventListener('hashchange', () => {
@@ -473,7 +473,7 @@ addEventListener('hashchange', () => {
   const away = awayHash(h);
   if (away) {
     history.replaceState(null, '', location.pathname);
-    return openAway(away.view, away.school);
+    return openAway(away.school, away.q);
   }
   const s = decodeURIComponent(h.replace(/^(?:show|add)=/, ''));
   if (!/^(?:show|add)=/.test(h) || !bySlug.has(s)) return;
@@ -1626,7 +1626,7 @@ function awayPart(code, f) {
       ? `<p class="t">${plural(hits.length, 'course')} elsewhere ${hits.length === 1 ? 'has' : 'have'} stood for ${esc(fmt(code))}, by one list or another. Pick the one you’re taking:</p><p class="pw-awpicks">${shown.map(pick).join(' ')}${hits.length > shown.length ? ` <button type="button" class="pw-linkbtn" data-away="more">All ${hits.length}</button>` : ''}</p>`
       : `<p class="t">None of the lists uwloo reads has a course elsewhere for ${esc(fmt(code))} yet. That doesn’t rule one out: the department decides.</p>`;
   return `<details class="pw-ovr pw-away"${awayOpen ? ' open' : ''}><summary>Taking it elsewhere? <span class="t">on exchange, or at another university on a Letter of Permission</span></summary>${list}
-<p class="pw-awrow"><label for="pw-awschool">Or at</label> <input id="pw-awschool" size="20" placeholder="Athabasca University" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <label for="pw-awcode">as</label> <input id="pw-awcode" size="9" placeholder="ACCT 352" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <button type="button" data-away="set">Set</button> <span class="t" id="pw-awnote">any university, and the course’s code there.</span></p>
+<p class="pw-awrow"><label for="pw-awschool">Or at</label> <input id="pw-awschool" size="20" placeholder="Athabasca University" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <label for="pw-awcode">as</label> <input id="pw-awcode" size="9" placeholder="MATH 265" spellcheck="false" autocomplete="off" aria-describedby="pw-awnote"> <button type="button" data-away="set">Set</button> <span class="t" id="pw-awnote">any university, and the course’s code there.</span></p>
 <p class="t">${HOW_COUNTS} · <button type="button" class="pw-linkbtn" data-act="away">Start from a university instead</button></p></details>`;
 }
 /**
@@ -1703,7 +1703,7 @@ function setAway() {
     const bad = school?.value.trim() && W.slugOf(school.value) ? code : school;
     bad?.setAttribute('aria-invalid', 'true');
     const note = document.getElementById('pw-awnote');
-    if (note) note.textContent = bad === school ? 'The university’s name, like Athabasca University.' : 'The course’s code there, like ACCT 352.';
+    if (note) note.textContent = bad === school ? 'The university’s name, like Athabasca University.' : 'The course’s code there, like MATH 265.';
     bad?.focus({ preventScroll: true });
     return;
   }
@@ -2091,6 +2091,14 @@ function cellOf(code) {
   }
   return null;
 }
+/** Courses in a plan's own subjects that count toward none of its rules: where to look when one you expected to
+ *  count doesn't. */
+const leftOf = (p, ev) => (p.t === 'Degree Requirements' ? [] : E.leftovers(p, A.planned, ev.rows, CE));
+function leftHtml(p, ev) {
+  const left = leftOf(p, ev);
+  if (!left.length) return '';
+  return `<div class="pw-uncounted"><p class="t">In your grid, in this plan’s subjects, and counted toward none of its rules${p.tu >= 15 ? ' (only as electives)' : ''}:</p>${left.map((c) => chip(c, 'el')).join('')}</div>`;
+}
 function checklistHtml(p, ev, k) {
   const done = ev.need ? Math.round((ev.have / ev.need) * 100) : 0;
   const open = new Map(poolsNow()[k].map((pl) => [pl.key, pl]));
@@ -2118,7 +2126,9 @@ function checklistHtml(p, ev, k) {
       if (row.kind === 'units' || row.kind === 'count') {
         const done = row.kind === 'units' ? row.sum >= row.units - 1e-9 : row.got.length >= row.want;
         const prog = row.kind === 'units' ? `${units(row.sum)} of ${units(row.units)} units` : `${row.got.length} of ${row.want}`;
-        return `<div class="pw-r ${done ? 'done' : ''}" ${pad}><p>${esc(row.text)} <span class="t">${prog}</span>${browse(row)}</p>${row.got.map((c) => chip(c, 'ok')).join('')}</div>`;
+        // How the sentence was read, beside it: a misreading shows here before it costs anyone a course.
+        const read = row.ra ? `<p class="t pw-ra">Read as: ${esc(row.ra)}</p>` : '';
+        return `<div class="pw-r ${done ? 'done' : ''}" ${pad}><p>${esc(row.text)} <span class="t">${prog}</span>${browse(row)}</p>${read}${row.got.map((c) => chip(c, 'ok')).join('')}</div>`;
       }
       if (row.kind === 'info') return `<p class="pw-info" ${pad}>${esc(row.text)}</p>`;
       return `<label class="pw-r pw-tick ${row.done ? 'done' : ''}" ${pad}><input type="checkbox" data-tick="${esc(row.tick)}"${row.done ? ' checked' : ''}> ${esc(row.text)}</label>`;
@@ -2136,7 +2146,7 @@ function checklistHtml(p, ev, k) {
   const subHtml = subs.length ? `<details class="pw-subs"><summary>Substitutions the calendar names <span class="t">${subs.length}</span></summary><ul>${subs.join('')}</ul><p class="t">Each says who it’s for. Marking one is an override (yellow): confirm it with your advisor.</p></details>` : '';
   // Its Additional Constraints, word for word: what the checks above can't apply by themselves.
   const adds = p.ac?.length ? `<details class="pw-subs pw-adds"><summary>What the calendar adds <span class="t">${p.ac.length}</span></summary><ul>${p.ac.map((t) => `<li>${esc(t)}</li>`).join('')}</ul><p class="t">Its Additional Constraints, in the calendar’s own words. The checks above don’t apply these: read them against your plan.</p></details>` : '';
-  return `<details class="pw-box pw-check" open><summary><i class="pw-dot d${k % 8}"></i><b>${esc(p.n)}</b><span class="pw-prog"><span style="width:${done}%"></span></span><span class="t">${ev.have} of ${ev.need}${ev.unknown ? '+' : ''}</span></summary>${tu}${rows || '<p class="t">The calendar lists no courses by name for this one; see its page.</p>'}${subHtml}${adds}${averagesHtml(p, k)}<p class="t">${p.src ? `<a href="${esc(p.src)}" rel="noopener">All of its rules</a>, in the ${esc(labelOf(calYear))} calendar` : `<a href="/programs/${esc(p.s)}/">All of its rules</a>`}</p></details>`;
+  return `<details class="pw-box pw-check" open><summary><i class="pw-dot d${k % 8}"></i><b>${esc(p.n)}</b><span class="pw-prog"><span style="width:${done}%"></span></span><span class="t">${ev.have} of ${ev.need}${ev.unknown ? '+' : ''}</span></summary>${tu}${rows || '<p class="t">The calendar lists no courses by name for this one; see its page.</p>'}${subHtml}${adds}${averagesHtml(p, k)}${leftHtml(p, ev)}<p class="pw-calbtn"><button type="button" class="pw-linkbtn" data-calview="${esc(p.s)}">Check it against the calendar’s own words</button></p><p class="t">${p.src ? `<a href="${esc(p.src)}" rel="noopener">All of its rules</a>, in the ${esc(labelOf(calYear))} calendar` : `<a href="/programs/${esc(p.s)}/">All of its rules</a>`}</p></details>`;
 }
 
 /** A plan's minimum averages against the grades in the grid, and the degree's limit on failed courses. */
@@ -3348,6 +3358,8 @@ app.addEventListener('click', async (e) => {
     }
     return;
   }
+  const cv = t.closest('[data-calview]');
+  if (cv) return openCalView(cv.dataset.calview);
   const fb = t.closest('[data-find]');
   if (fb) {
     openFind(fb.dataset.find);
@@ -4109,7 +4121,6 @@ function fillPlan() {
         continue;
       }
       const item = { ...pk, key: `${p.s}|${pk.key}`, from: [p.n] };
-      if (state.lean) item.auto = leanPick(pk, planCtx);
       bySig.set(sig, item);
       picks.push(item);
       for (const i of fill.choice.get(item.key) ?? item.auto ?? []) {
@@ -4162,28 +4173,6 @@ function fillPlan() {
   while (fill.grow && res.left.length && more < GROW_MAX) ({ rows, res } = place(++more));
   return { plans, planCtx, must: [...must.values()], picks, words, want, res, rows, lv: E.levels(rows), auto, more, subs };
 }
-// "CS and STAT where there's a choice": of a choice's options, the CS, STAT or math course you can take that opens
-// the most later courses you can take too (STAT 202 over ARTS 280; not STAT 231, kept for Math students).
-const ANALYTIC = /^(CS|STAT|MATH|CO|AMATH|ACTSC|PMATH|CFM)\d/;
-let reachIndex = null;
-function reachOf(code, planCtx) {
-  if (!reachIndex) {
-    reachIndex = new Map();
-    for (const [c, x] of Object.entries(C)) {
-      if (x[7] || E.yearOf(c) < 2) continue;
-      for (const n of new Set(E.needCodes(x[2]))) reachIndex.set(n, [...(reachIndex.get(n) ?? []), c]);
-    }
-  }
-  return (reachIndex.get(code) ?? []).filter((c) => !E.barred(c, CE, planCtx)).length;
-}
-function leanPick(pk, planCtx) {
-  const ok = pk.options.map((o, i) => ({ o, i })).filter(({ o }) => o.codes?.length && o.codes.every((c) => ANALYTIC.test(c) && !E.barred(c, CE, planCtx) && !E.closedTo(c, CE, planCtx).length));
-  // Nothing of the kind, or nothing but (CS 115 or CS 135 is yours to pick).
-  if (!ok.length || ok.length === pk.options.length) return null;
-  const best = ok.map(({ o, i }) => ({ i, r: o.codes.reduce((t, c) => t + reachOf(c, planCtx), 0) })).sort((a, b) => b.r - a.r || a.i - b.i);
-  return new Set(best.slice(0, pk.n).map((x) => x.i));
-}
-
 function renderFill(focus = null) {
   if (!fill) return;
   const active = focus ?? (dlg.contains(document.activeElement) ? selectorOf(document.activeElement) : null);
@@ -4196,7 +4185,7 @@ function renderFill(focus = null) {
   const from = (x) => `<span class="t">${esc(x.from.map((n) => n.replace(/ \((Bachelor|Joint)[^)]*\)$/, '')).join(' · '))}</span>`;
   const pickCard = (item) => {
     const sel = fill.choice.get(item.key) ?? item.auto ?? new Set();
-    const why = !fill.choice.has(item.key) && item.auto?.size ? ` <span class="pw-autopick">${item.key.startsWith('stream:') ? 'the stream’s pick' : 'CS and STAT'}</span>` : '';
+    const why = !fill.choice.has(item.key) && item.auto?.size ? ` <span class="pw-autopick">the stream’s pick</span>` : '';
     const many = item.options.length > 4;
     const opts = item.options
       .map((o, i) => {
@@ -4253,7 +4242,7 @@ function renderFill(focus = null) {
   const autoRow = (a) => `<li><span class="pw-old" title="${esc(title(a.code))}">${esc(fmt(a.code))}</span> <span class="pw-autot">${esc(C[a.code]?.[0] ?? '')}${goalTag(a)}</span> <button type="button" class="pw-drop" data-drop="${esc(a.code)}" aria-label="Don’t pick ${esc(fmt(a.code))}" title="Don’t pick it (another takes its place)">×</button> <span class="t">${a.for ? `for ${esc(fmt(a.for))}’s prerequisites${a.names.length ? '; ' : ''}` : !a.names.length && fill.rel ? 'an elective toward your goal' : ''}${esc(a.names.map(short).join(' · '))}</span></li>`;
   const fits = goalPlans();
   const goalBox = fill.auto
-    ? `<form class="pw-goal" data-goalform><label for="pw-goal">Aim it at a goal <span class="t">(optional): a career, a field, or a textbook’s contents</span></label><div class="pw-goalrow"><input id="pw-goal" type="text" value="${esc(fill.goal)}" placeholder="software engineering, classics professor, machine learning…" autocomplete="off" spellcheck="false"><button type="submit" class="pw-fillbtn">Aim</button>${fill.goal ? '<button type="button" class="pw-linkbtn" data-goal="">Clear</button>' : ''}</div>${
+    ? `<form class="pw-goal" data-goalform><label for="pw-goal">Aim it at a goal <span class="t">(optional): a career, a field, or a textbook’s contents</span></label><div class="pw-goalrow"><input id="pw-goal" type="text" value="${esc(fill.goal)}" placeholder="public health, classics professor, software engineering…" autocomplete="off" spellcheck="false"><button type="submit" class="pw-fillbtn">Aim</button>${fill.goal ? '<button type="button" class="pw-linkbtn" data-goal="">Clear</button>' : ''}</div>${
         !fill.goal
           ? `<p class="t">Try ${GOAL_EXAMPLES.map((x) => `<button type="button" class="pw-linkbtn" data-goal="${esc(x)}">${esc(x)}</button>`).join(', ')}. Without one, it goes for the fewest courses.</p>`
           : fill.relBusy
@@ -4283,7 +4272,7 @@ ${plansBox}
 <section class="pw-fillpicks" aria-label="Choices">${autoBox}${empty && !F.auto.length ? '<p>Everything these plans name is already in your grid.</p>' : ''}${F.picks.length ? `<h3>Choose <span class="t">${open ? `${open} of ${F.picks.length} still open; ones you skip stay in the checklist` : 'all picked'}</span></h3>${F.picks.map(pickCard).join('')}` : ''}${F.words.length ? `<h3>Described in words</h3>${F.words.map(wordsCard).join('')}` : ''}${musts}</section>
 <section class="pw-fillprev" aria-label="Where they’d go"><h3>Where they’d go</h3>${past}${coop}<table class="pw-prev"><tbody>${prev}</tbody></table>${noRoom}${capNote}</section>
 </div>
-<div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-fill="from">${study.map((i) => `<option value="${i}"${i === fill.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label><label>Up to <select data-fill="load">${[4, 5, 6, 7].map((x) => `<option${x === fill.load ? ' selected' : ''}>${x}</option>`).join('')}</select> a term</label><label><input type="checkbox" data-fill="ph"${fill.ph ? ' checked' : ''}> Placeholders</label><label title="Pick the choices and courses described in words that count toward the most of your plans"><input type="checkbox" data-fill="auto"${fill.auto ? ' checked' : ''}> Pick for me</label><label title="Add terms after your last (5A, 5B…) when everything doesn’t fit"><input type="checkbox" data-fill="grow"${fill.grow ? ' checked' : ''}> Add terms if needed</label><label title="Where a plan lets you choose, the CS, STAT or math course you can take that opens the most later courses (STAT 202 rather than ARTS 280)"><input type="checkbox" data-fill="lean"${state.lean ? ' checked' : ''}> CS and STAT where there’s a choice</label></div><div class="pw-fillbtns"><button type="button" data-fill="close">Cancel</button><button type="button" class="pw-primary" data-fill="add"${n ? '' : ' disabled'}>Add ${plural(n, 'course')}</button></div></div>
+<div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-fill="from">${study.map((i) => `<option value="${i}"${i === fill.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label><label>Up to <select data-fill="load">${[4, 5, 6, 7].map((x) => `<option${x === fill.load ? ' selected' : ''}>${x}</option>`).join('')}</select> a term</label><label><input type="checkbox" data-fill="ph"${fill.ph ? ' checked' : ''}> Placeholders</label><label title="Pick the choices and courses described in words that count toward the most of your plans"><input type="checkbox" data-fill="auto"${fill.auto ? ' checked' : ''}> Pick for me</label><label title="Add terms after your last (5A, 5B…) when everything doesn’t fit"><input type="checkbox" data-fill="grow"${fill.grow ? ' checked' : ''}> Add terms if needed</label></div><div class="pw-fillbtns"><button type="button" data-fill="close">Cancel</button><button type="button" class="pw-primary" data-fill="add"${n ? '' : ' disabled'}>Add ${plural(n, 'course')}</button></div></div>
 </div>`;
   const picksEl = dlg.querySelector('.pw-fillpicks');
   if (picksEl) picksEl.scrollTop = scroll;
@@ -4421,11 +4410,7 @@ dlg.addEventListener('change', (e) => {
   else if (t.dataset.fill === 'ph') fill.ph = t.checked;
   else if (t.dataset.fill === 'auto') fill.auto = t.checked;
   else if (t.dataset.fill === 'grow') fill.grow = t.checked;
-  else if (t.dataset.fill === 'lean') {
-    if (t.checked) state.lean = 1;
-    else delete state.lean;
-    save();
-  } else return;
+  else return;
   renderFill(selectorOf(t));
 });
 dlg.addEventListener('close', () => {
@@ -5081,7 +5066,7 @@ function watchDeepList() {
 // Starts from a university: its courses that Waterloo has counted before, the ones that would fill something still
 // open in your plans first, each put into the term you choose with where it's taken (o.x). And the CPA's fifteen
 // courses against your grid (away.js's cpaStatus; /cpa/ says where that list comes from).
-let awayUi = null; // {view: 'ex' | 'cpa', school, q, by, row, last, shown}
+let awayUi = null; // {school, q, by, row, last, shown}
 const dlgAway = document.createElement('dialog');
 dlgAway.className = 'pw-fill pw-find pw-awaydlg';
 dlgAway.setAttribute('aria-labelledby', 'pw-away-h');
@@ -5095,17 +5080,16 @@ function awayRowDefault() {
   const room = (i) => state.rows[i].c.filter(Boolean).length < SLOTS;
   return study.find((i) => Number(termOf(i)) >= Number(data.term) && room(i)) ?? study.find(room) ?? study[0] ?? 0;
 }
-function openAway(view = null, school = null) {
-  awayUi = { view: view ?? awayUi?.view ?? 'ex', school: school ?? awayUi?.school ?? '', q: '', by: '', row: awayRowDefault(), last: null, shown: 80 };
+function openAway(school = null, q = '') {
+  awayUi = { school: school ?? awayUi?.school ?? '', q, by: '', row: awayRowDefault(), last: null, shown: 80 };
   dlgAway.innerHTML = `<div class="pw-fillin">
 <div class="pw-fillhead"><h2 id="pw-away-h">Courses elsewhere</h2><p class="t">An exchange term, or a course at another university on a Letter of Permission, in a study term or a work term. What Waterloo counted before is a guide, not a promise: your faculty approves your own courses. ${HOW_COUNTS}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
-<div class="pw-ffilters pw-awviews" role="group" aria-label="Which courses"><label><input type="radio" name="pw-awview" value="ex"${awayUi.view === 'ex' ? ' checked' : ''}> At another school</label><label><input type="radio" name="pw-awview" value="cpa"${awayUi.view === 'cpa' ? ' checked' : ''}> For the CPA</label></div>
 <div id="pw-awbody" class="pw-awbody"><p class="pw-fnone t">Reading the lists…</p></div>
 </div>`;
   if (!dlgAway.open) dlgAway.showModal();
   loadAway().then(renderAway);
 }
-/** The dialog's body for the view picked: its filters once, then the list (renderAwayList). */
+/** The dialog's body: its filters once, then the list (renderAwayList). */
 function renderAway() {
   const body = dlgAway.querySelector('#pw-awbody');
   if (!awayUi || !body) return;
@@ -5113,14 +5097,13 @@ function renderAway() {
     body.innerHTML = '<p class="pw-fnone">Couldn’t read the lists just now. Close this and try again.</p>';
     return;
   }
-  if (awayUi.view === 'cpa') body.innerHTML = '<div class="pw-fres" id="pw-awres"></div>';
-  else {
+  {
     const terms = state.rows.map((r, i) => (slotsOf(r) > 0 ? `<option value="${i}"${i === awayUi.row ? ' selected' : ''}>${esc(r.k === 'c' ? `Work term · ${E.termName(termOf(i))}` : `${A.lv[i] ?? ''} · ${E.termName(termOf(i))}`)}</option>` : '')).join('');
     body.innerHTML = `<div class="pw-ffilters">
-<label>School <select id="pw-awsel"><option value="">Pick one…</option>${W.byCountry(AWAY).map(([c, list]) => `<optgroup label="${esc(c)}">${list.map((x) => `<option value="${esc(x.slug)}"${x.slug === awayUi.school ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+<label>School <select id="pw-awsel"><option value="">Every school</option>${W.byCountry(AWAY).map(([c, list]) => `<optgroup label="${esc(c)}">${list.map((x) => `<option value="${esc(x.slug)}"${x.slug === awayUi.school ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
 <label>Put them in <select id="pw-awterm">${terms}</select></label>
 <label>From <select id="pw-awby"><option value="">Every list</option>${Object.keys(BY).filter((k) => [...AWAY.schools.values()].some((x) => x.rows.some((r) => r.by === k))).map((k) => `<option value="${k}">${esc(BY[k])}</option>`).join('')}</select></label>
-<label class="pw-fsearch"><span class="vh">Search</span><input id="pw-awq" type="search" placeholder="Search codes and titles" spellcheck="false" autocomplete="off"></label>
+<label class="pw-fsearch"><span class="vh">Search every school, or the one picked</span><input id="pw-awq" type="search" value="${esc(awayUi.q)}" placeholder="Search courses, codes and schools" spellcheck="false" autocomplete="off"></label>
 </div>
 <p class="pw-fstatus" role="status"></p>
 <div class="pw-fres" id="pw-awres"></div>`;
@@ -5130,16 +5113,55 @@ function renderAway() {
 function renderAwayList() {
   const box = dlgAway.querySelector('#pw-awres');
   if (!awayUi || !box || !AWAY) return;
-  if (awayUi.view === 'cpa') {
-    box.innerHTML = cpaHtml();
-    return;
-  }
   const st = dlgAway.querySelector('.pw-fstatus');
   if (st) st.innerHTML = awayUi.last ? `${awayUi.last.full ? `<b>${esc(E.termName(termOf(awayUi.last.r)))}</b> is full${state.rows[awayUi.last.r]?.k === 'c' ? ' (a work term holds two)' : ''}: pick another term above.` : `Added <b>${esc(awayUi.last.code === 'ELECTIVE' ? 'an elective' : fmt(awayUi.last.code))}</b> to ${esc(termWords(awayUi.last.r))}${awayUi.last.again ? `: ${esc(fmt(awayUi.last.again))} is already in your grid, and the grid holds a course once` : ''}. <button type="button" class="pw-linkbtn" data-awundo>Undo</button>`}` : '';
   const sc = AWAY.schools.get(awayUi.school);
+  const needed = neededNow();
+  const opts = { q: awayUi.q, by: awayUi.by, needed, have: new Set(A.planned.keys()), isPlaceholder: E.isPlaceholder, titleOf: (c) => C[c]?.[0] ?? '' };
+  const short = (t, n = 60) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const rowsOf = (sc, list) => {
+    const rows = [];
+    for (const item of list) {
+      for (const o of item.options) {
+        const c = C[o.as];
+        const what = !o.as
+          ? `<b>${esc(o.words || 'an elective')}</b> <span class="t">goes in as an elective</span>`
+          : o.ph
+            ? `<b>${esc(fmt(o.as))}</b> <span class="t">${esc(phCredit(o.as))}</span>`
+            : `<a href="/${o.as.toLowerCase()}/" target="_blank" rel="noopener"><b>${esc(fmt(o.as))}</b></a> ${esc(c?.[0] ?? '')}${c ? '' : ' <span class="t">not in this calendar</span>'}`;
+        const fills = o.as && !o.have ? (needed.get(o.as) ?? []).map((n) => `<span><i class="pw-dot d${n.k % 8}"></i>${esc(A.plans[n.k].n.replace(/\s*\(.*$/, ''))}: ${esc(short(poolLabel(n)))}</span>`).join('') : '';
+        rows.push(
+          `<li class="pw-fr${fills ? ' pw-awfill' : ''}"><button type="button" class="pw-add" data-awadd="${esc(o.as || 'ELECTIVE')}" data-tag="${esc(`${sc.slug}:${item.key}`)}" aria-label="Add ${esc(item.code || item.title)} as ${esc(o.as ? fmt(o.as) : 'an elective')}">Add</button><div><p class="pw-ft"><b>${esc(item.code)}</b> ${esc(item.title)}</p><p class="pw-awas">${o.bys.every((k) => k === 'm' || k === 'e') ? 'Counts as' : 'Stands for'} ${what}${o.others ? ` <span class="t">or ${plural(o.others, 'other')}</span>` : ''} ${[...new Set(o.bys.map((k) => W.kindOf(AWAY, { by: k, school: sc.slug })))].map(kd).join(' ')} <span class="t">${esc(o.bys.map((k) => `${BY[k]}${W.LISTS[k].what ? `: ${W.LISTS[k].what}` : ''}${k === o.by && o.when ? `, ${W.monthOf(o.when)}` : ''}`).join('; '))}${o.progs.length ? ` · ${esc(short(o.progs.join(', '), 70))}` : ''}</span></p>${o.words && o.as ? `<p class="t pw-awnote">${esc(o.words)}</p>` : ''}${o.bys.includes('m') && item.options.filter((x) => x.bys.includes('m')).length > 1 ? '<p class="t pw-awnote pw-awtwo">Mathematics lists this course more than one way: ask it which is yours.</p>' : ''}${o.have ? '<p class="t pw-awnote">Already in your grid.</p>' : fills ? `<p class="pw-fcounts">${fills}</p>` : ''}</div></li>`,
+        );
+      }
+    }
+    return rows;
+  };
+  // A list the search knows by name comes first: typing "CPA" brings CPA Ontario's fifteen courses against your grid.
+  const topic = W.topicsOf(awayUi.q).includes('cpa') ? `<section class="pw-awtopic" aria-labelledby="pw-awtopic-h"><h3 id="pw-awtopic-h">CPA Ontario’s courses</h3>${cpaHtml()}</section>` : '';
   if (!sc) {
-    const n = [...AWAY.schools.values()].filter((x) => x.rows.length).length;
-    box.innerHTML = `<p class="pw-fnone">Pick a school to see its courses that have stood for a Waterloo course before, and which of them would fill what your plans still need. ${n} universities and colleges, from exchange approvals, Letter of Permission lists, Pharmacy’s prerequisites, college guides and Athabasca’s own decisions${AWAY.read?.math ? ` (read ${esc(AWAY.read.math)})` : ''}. <a href="/exchange/" target="_blank" rel="noopener">Browse them all</a></p>`;
+    // No school picked: what was typed is looked for at every school.
+    if (!W.queryOf(awayUi.q).length) {
+      const n = [...AWAY.schools.values()].filter((x) => x.rows.length).length;
+      box.innerHTML = `<p class="pw-fnone">Pick a school, or search all ${n} at once: a course code here or there, a title, a school or a country. These are courses that have stood for a Waterloo course before, from exchange approvals, Letter of Permission lists, Pharmacy’s prerequisites, college guides and Athabasca’s own decisions${AWAY.read?.math ? ` (read ${esc(AWAY.read.math)})` : ''}. <a href="/exchange/" target="_blank" rel="noopener">Browse them all</a></p>`;
+      return;
+    }
+    const groups = W.finderAll(AWAY, opts);
+    let left = awayUi.shown;
+    const parts = [];
+    let hidden = 0;
+    for (const g of groups) {
+      const room = Math.max(0, Math.min(left, 5));
+      const take = rowsOf(g.school, g.items.slice(0, room)).slice(0, room);
+      left -= take.length;
+      hidden += g.items.length - take.length;
+      if (take.length) parts.push(`<h3 class="pw-awschool">${esc(g.school.name)} <span class="t">${esc(g.school.country)}</span> <button type="button" class="pw-linkbtn" data-awschool="${esc(g.school.slug)}">${g.items.length > take.length ? `All ${g.items.length} here` : 'Only this school'}</button></h3><ul class="pw-flist">${take.join('')}</ul>`);
+    }
+    const total = groups.reduce((sum, g) => sum + g.items.length, 0);
+    const filling = groups.reduce((sum, g) => sum + g.fills, 0);
+    box.innerHTML = groups.length
+      ? `${topic}<p class="t">${plural(total, 'course')} at ${plural(groups.length, 'school')}${filling ? `; ${filling} would count toward something still open in your plans, and their schools come first` : ''}.</p>${parts.join('')}${hidden > 0 && left <= 0 ? '<p><button type="button" class="pw-linkbtn" data-awmore>Show more schools</button></p>' : ''}`
+      : topic || '<p class="pw-fnone">Nothing matches at any school. Try a course code (here or there), a word of a title, or a school’s name.</p>';
     return;
   }
   // "From" offers the lists this school is on, and no others.
@@ -5152,29 +5174,13 @@ function renderAwayList() {
     bySel.dataset.school = sc.slug;
     bySel.closest('label').hidden = on.length < 2;
   }
-  const needed = neededNow();
-  const list = W.finderRows(AWAY, sc.slug, { q: awayUi.q, by: awayUi.by, needed, have: new Set(A.planned.keys()), isPlaceholder: E.isPlaceholder });
-  const short = (t, n = 60) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-  const rows = [];
-  for (const item of list) {
-    for (const o of item.options) {
-      const c = C[o.as];
-      const what = !o.as
-        ? `<b>${esc(o.words || 'an elective')}</b> <span class="t">goes in as an elective</span>`
-        : o.ph
-          ? `<b>${esc(fmt(o.as))}</b> <span class="t">${esc(phCredit(o.as))}</span>`
-          : `<a href="/${o.as.toLowerCase()}/" target="_blank" rel="noopener"><b>${esc(fmt(o.as))}</b></a> ${esc(c?.[0] ?? '')}${c ? '' : ' <span class="t">not in this calendar</span>'}`;
-      const fills = o.as && !o.have ? (needed.get(o.as) ?? []).map((n) => `<span><i class="pw-dot d${n.k % 8}"></i>${esc(A.plans[n.k].n.replace(/\s*\(.*$/, ''))}: ${esc(short(poolLabel(n)))}</span>`).join('') : '';
-      rows.push(
-        `<li class="pw-fr${fills ? ' pw-awfill' : ''}"><button type="button" class="pw-add" data-awadd="${esc(o.as || 'ELECTIVE')}" data-tag="${esc(`${sc.slug}:${item.key}`)}" aria-label="Add ${esc(item.code || item.title)} as ${esc(o.as ? fmt(o.as) : 'an elective')}">Add</button><div><p class="pw-ft"><b>${esc(item.code)}</b> ${esc(item.title)}</p><p class="pw-awas">${o.bys.every((k) => k === 'm' || k === 'e') ? 'Counts as' : 'Stands for'} ${what}${o.others ? ` <span class="t">or ${plural(o.others, 'other')}</span>` : ''} ${[...new Set(o.bys.map((k) => W.kindOf(AWAY, { by: k, school: sc.slug })))].map(kd).join(' ')} <span class="t">${esc(o.bys.map((k) => `${BY[k]}${W.LISTS[k].what ? `: ${W.LISTS[k].what}` : ''}${k === o.by && o.when ? `, ${W.monthOf(o.when)}` : ''}`).join('; '))}${o.progs.length ? ` · ${esc(short(o.progs.join(', '), 70))}` : ''}</span></p>${o.words && o.as ? `<p class="t pw-awnote">${esc(o.words)}</p>` : ''}${o.bys.includes('m') && item.options.filter((x) => x.bys.includes('m')).length > 1 ? '<p class="t pw-awnote pw-awtwo">Mathematics lists this course more than one way: ask it which is yours.</p>' : ''}${o.have ? '<p class="t pw-awnote">Already in your grid.</p>' : fills ? `<p class="pw-fcounts">${fills}</p>` : ''}</div></li>`,
-      );
-    }
-  }
+  const list = W.finderRows(AWAY, sc.slug, opts);
+  const rows = rowsOf(sc, list);
   const filling = list.filter((x) => x.fills > 0).length;
   const shown = rows.slice(0, awayUi.shown);
   box.innerHTML = rows.length
-    ? `<p class="t">${plural(list.length, 'course')} at ${esc(sc.name)}${filling ? `; ${filling} would count toward something still open in your plans, and come first` : A.plans.length ? '; none of them is named by what your plans still have open (they can still be electives)' : ''}. <a href="/exchange/${esc(sc.slug)}/" target="_blank" rel="noopener">Its page</a></p><ul class="pw-flist">${shown.join('')}</ul>${rows.length > shown.length ? `<p><button type="button" class="pw-linkbtn" data-awmore>Show ${Math.min(80, rows.length - shown.length)} more</button></p>` : ''}`
-    : '<p class="pw-fnone">Nothing matches.</p>';
+    ? `${topic}<p class="t">${plural(list.length, 'course')} at ${esc(sc.name)}${filling ? `; ${filling} would count toward something still open in your plans, and come first` : A.plans.length ? '; none of them is named by what your plans still have open (they can still be electives)' : ''}. <a href="/exchange/${esc(sc.slug)}/" target="_blank" rel="noopener">Its page</a></p><ul class="pw-flist">${shown.join('')}</ul>${rows.length > shown.length ? `<p><button type="button" class="pw-linkbtn" data-awmore>Show ${Math.min(80, rows.length - shown.length)} more</button></p>` : ''}`
+    : topic || '<p class="pw-fnone">Nothing matches at this school. Choose “Every school” to look everywhere.</p>';
 }
 /** CPA Ontario's fifteen against the grid. */
 function cpaHtml() {
@@ -5228,6 +5234,14 @@ dlgAway.addEventListener('click', (e) => {
     awayUi.shown += 80;
     return renderAwayList();
   }
+  const only = t.closest('[data-awschool]');
+  if (only) {
+    awayUi.school = only.dataset.awschool;
+    awayUi.shown = 80;
+    const sel = dlgAway.querySelector('#pw-awsel');
+    if (sel) sel.value = awayUi.school;
+    return renderAwayList();
+  }
   const cpaAdd = t.closest('[data-cpaadd]');
   if (cpaAdd) {
     place(cpaAdd.dataset.cpaadd);
@@ -5243,11 +5257,6 @@ dlgAway.addEventListener('input', (e) => {
 });
 dlgAway.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.name === 'pw-awview') {
-    awayUi.view = t.value === 'cpa' ? 'cpa' : 'ex';
-    awayUi.last = null;
-    return renderAway();
-  }
   if (t.matches('[data-cpatick]')) {
     const k = `cpa:${t.dataset.cpatick}`;
     state.ticked = t.checked ? [...new Set([...state.ticked, k])] : state.ticked.filter((x) => x !== k);
@@ -5261,6 +5270,105 @@ dlgAway.addEventListener('change', (e) => {
   awayUi.last = null;
   awayUi.shown = 80;
   renderAwayList();
+});
+
+// ---- In the calendar's words: a plan's checked rules set against the calendar's own lines ----
+// The calendar's text for the year the plans follow (a small file a plan, /pathways/cal/{year}/{slug}.json, read
+// when this is opened), line by line as the calendar has it; beside each rule, what Pathways counted for it and how
+// it read the sentence. engine.js's alignCalendar finds each rule's line. Nothing here changes the grid.
+const dlgCal = document.createElement('dialog');
+dlgCal.className = 'pw-fill pw-find pw-caldlg';
+dlgCal.setAttribute('aria-labelledby', 'pw-cal-h');
+root.append(dlgCal);
+const calFiles = new Map();
+let calUi = null; // {s: the plan's slug}
+function calFile(p) {
+  const key = `${calYear}/${p.s}`;
+  if (!calFiles.has(key)) {
+    calFiles.set(
+      key,
+      fetch(`/pathways/cal/${key}.json?v=${V}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    );
+  }
+  return calFiles.get(key);
+}
+function openCalView(slug) {
+  const p = A.plans.find((x) => x.s === slug);
+  if (!p) return;
+  calUi = { s: slug };
+  dlgCal.innerHTML = `<div class="pw-fillin"><div class="pw-fillhead"><h2 id="pw-cal-h">${esc(p.n)}</h2><p class="t">Reading the calendar’s page…</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div></div>`;
+  if (!dlgCal.open) dlgCal.showModal();
+  calFile(p).then((cal) => calUi?.s === slug && renderCalView(cal));
+}
+function renderCalView(cal) {
+  const k = A.plans.findIndex((x) => x.s === calUi?.s);
+  const p = A.plans[k];
+  if (!p || !dlgCal.open) return;
+  const ev = A.evals[k];
+  const year = esc(labelOf(calYear));
+  const own = cal?.src ? `<a href="${esc(cal.src)}" target="_blank" rel="noopener">The calendar’s own page</a>` : `<a href="/programs/${esc(p.s)}/" target="_blank" rel="noopener">Its page here</a>`;
+  const top = (text) => `<div class="pw-fillin"><div class="pw-fillhead"><h2 id="pw-cal-h">${esc(p.n)}</h2><p class="t">${text}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>`;
+  if (!cal?.parts?.length) {
+    dlgCal.innerHTML = `${top(`uwloo has no copy of this plan’s page in the ${year} calendar to set your courses against.`)}<div class="pw-cv"><p class="pw-fnone">${own} has its rules.</p></div></div>`;
+    return;
+  }
+  const lines = cal.parts.flatMap((part) => part.l);
+  // A plan read with today's codes names MSE 211 where its calendar wrote MSCI 211: a course by any of its codes.
+  const forms = (c) => [c, p.was?.[c], ...(FORMER.get(c) ?? [])].filter(Boolean);
+  const al = E.alignCalendar(lines, ev.rows, { forms });
+  const inGrid = (c) => forms(c).some((x) => A.planned.has(x)) || [...A.planned.keys()].some((x) => forms(E.baseCode(x)).includes(c));
+  const tally = (row) => {
+    if (row.kind === 'units') return { done: row.sum >= row.units - 1e-9, text: `${units(row.sum)} of ${units(row.units)} units` };
+    if (row.kind === 'count') return { done: row.got.length >= row.want, text: `${row.got.length} of ${row.want}` };
+    if (row.kind === 'all' || row.kind === 'n') return { done: row.got.length >= row.want, text: `${row.got.length} of ${row.want}` };
+    if (row.kind === 'max') return { done: !row.over, text: `${row.got.length} taken, ${row.n} at most` };
+    if (row.kind === 'not') return { done: !row.bad?.length, text: row.bad?.length ? `${row.bad.map(fmt).join(', ')} can’t count` : 'none of these in your grid' };
+    return null;
+  };
+  const names = (codes) => codes.map((c) => `<span class="cv-chip">${esc(fmt(c))}</span>`).join('');
+  // What Pathways did with one rule, for the column beside the calendar's line.
+  const beside = (row) => {
+    if (row.kind === 'info') return '';
+    if (row.kind === 'text') return `<p class="cv-no">${row.done ? 'Ticked by you. ' : ''}Not checked: Pathways can’t count this one, so it’s yours to tick in the checklist.</p>`;
+    if (row.kind === 'any' || row.kind === 'list') return `<p class="t">A list other rules pick from${row.got?.length ? `: ${plural(row.got.length, 'course')} of it in your grid` : ''}.</p>`;
+    const t = tally(row);
+    const words = Array.isArray(row.codes) ? '' : `${names(row.got ?? [])}${row.ra ? `<p class="t cv-ra">Read as: ${esc(row.ra)}</p>` : ''}`;
+    return `<p class="cv-tally ${t?.done ? 'ok' : 'open'}">${t?.done ? '✓' : '○'} ${esc(t?.text ?? '')}</p>${words}`;
+  };
+  let n = 0;
+  const partHtml = (part) => {
+    const body = part.l
+      .map(([d, text, h]) => {
+        const i = n++;
+        const mine = (al.at.get(i) ?? []).map((r) => beside(ev.rows[r])).join('');
+        // A course on the line: counted for the rule it's under, or in your grid and not counted here.
+        const marks = E.codesInLine(text)
+          .map((c) => (al.got.get(i)?.has(c) ? `<span class="cv-c ok">✓ ${esc(fmt(c))} counted</span>` : inGrid(c) ? `<span class="cv-c el">${esc(fmt(c))} is in your grid, not counted for this rule</span>` : ''))
+          .join('');
+        return `<div class="cv-row${h ? ' cv-h' : ''}${mine || marks ? ' cv-on' : ''}" style="--d:${d}"><p class="cv-t">${esc(text)}</p><div class="cv-w">${mine}${marks}</div></div>`;
+      })
+      .join('');
+    return `<section>${part.h ? `<h3>${esc(part.h)}</h3>` : ''}${body}</section>`;
+  };
+  const parts = cal.parts.map(partHtml).join('');
+  const asks = ev.rows.filter((r) => r.kind !== 'heading' && r.kind !== 'group' && r.kind !== 'info' && !r.free && (r.text || r.codes?.length));
+  const byHand = asks.filter((r) => r.kind === 'text').length;
+  const lost = al.unplaced.map((r) => ev.rows[r]);
+  const lostHtml = lost.length
+    ? `<section class="cv-lost"><h3>Checked, and not found in the words above</h3><p class="t">Pathways checks these too, from a line it reworded or from another part of the calendar. Compare them with the calendar’s page by hand.</p>${lost.map((row) => `<div class="cv-row cv-on" style="--d:0"><p class="cv-t">${esc(row.text ?? `${row.kind === 'n' ? `${row.want} of` : row.kind === 'all' ? 'All of' : 'From'}: ${row.codes.map(fmt).join(', ')}`)}</p><div class="cv-w">${beside(row)}${Array.isArray(row.codes) ? names(row.got ?? []) : ''}</div></div>`).join('')}</section>`
+    : '';
+  const left = leftOf(p, ev);
+  const leftPart = left.length ? `<section class="cv-lost"><h3>In your grid, counted toward none of its rules</h3><p class="t">Courses in this plan’s own subjects that no rule above took${p.tu >= 15 ? ' (they still count as electives)' : ''}. If the calendar says one should count, that’s a mistake here.</p><p>${names(left)}</p></section>` : '';
+  const sum = `${plural(asks.length, 'rule')}: ${asks.length - byHand} checked against your grid${byHand ? `, ${byHand} yours to tick` : ''}${lost.length ? `, ${lost.length} not found in the words below` : ''}.`;
+  dlgCal.innerHTML = `${top(`The ${year} calendar’s own words, and beside each rule what Pathways counted for it. ${sum} ${own} is the authority; if a rule here isn’t the calendar’s, or a course is counted where it shouldn’t be, <a href="/support/" target="_blank" rel="noopener">say so</a>.`)}<div class="pw-cv">${parts}${lostHtml}${leftPart}</div></div>`;
+}
+dlgCal.addEventListener('click', (e) => {
+  if (e.target === dlgCal || e.target.closest('[data-fclose]')) dlgCal.close();
+});
+dlgCal.addEventListener('close', () => {
+  calUi = null;
 });
 
 const dlgFind = document.createElement('dialog');
@@ -5677,5 +5785,5 @@ else if (pendingGrad) openGrad(pendingGrad);
 else render();
 if (pendingAway) {
   history.replaceState(null, '', location.pathname);
-  openAway(pendingAway.view, pendingAway.school);
+  openAway(pendingAway.school, pendingAway.q);
 }

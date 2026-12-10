@@ -980,7 +980,7 @@ export function breadthDepth(html, list1 = []) {
   const noList1 = list1.length && notes.some((t) => /\bList 1 courses do not satisfy the Humanities\b/i.test(t));
   return [
     ...rows.map((r) => ({
-      t: `${r.name}: ${r.u.toFixed(1)} unit${r.u === 1 ? '' : 's'} from ${r.subj.join(', ')}`,
+      t: `${r.name}: ${r.u.toFixed(1)} unit${r.u <= 1 ? '' : 's'} from ${r.subj.join(', ')}`,
       u: r.u,
       subj: r.subj,
       ...(noList1 && /^Humanities$/i.test(r.name) ? { no: list1.filter((c) => r.subj.includes(/^[A-Z]+/.exec(c)?.[0])) } : {}),

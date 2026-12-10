@@ -163,10 +163,40 @@ const natural = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: tr
  * the first, and says how many others there are. The ones that fill something come first, then the rest by code.
  *   q: words to find in the codes and titles; by: a list's letter, or '' for all; isPlaceholder(code)
  */
-export function finderRows(idx, slug, { q = '', by = '', needed = new Map(), have = new Set(), isPlaceholder = () => false } = {}) {
+/** Text as the search reads it: lower case, accents dropped, punctuation as spaces. */
+const plainText = (t) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * What someone typed, as words to find: every word has to be there. A subject and a number typed apart ("afm 101",
+ * "MATH 117") are one code, found with or without the space.
+ */
+export function queryOf(q) {
+  const raw = plainText(q).split(' ').filter(Boolean);
+  const words = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (/^[a-z]{2,8}$/.test(raw[i]) && /^\d{2,4}[a-z]{0,2}$/.test(raw[i + 1] ?? '')) words.push(raw[i] + raw[++i]);
+    else words.push(raw[i]);
+  }
+  return words;
+}
+/** Whether every word of a query (queryOf) is in a text: as written, or with its spaces closed up ("AFM 101" for
+ *  "afm101", "CS3241" for "cs 3241"). */
+export function found(words, text) {
+  const hay = plainText(text);
+  const tight = hay.replace(/ /g, '');
+  return words.every((w) => hay.includes(w) || tight.includes(w));
+}
+/** Lists the search knows by name, for a query: "CPA" (or "chartered professional accountant") is CPA Ontario's. */
+export const topicsOf = (q) => (/\bcpa\b|chartered professional accountan/i.test(String(q ?? '')) ? ['cpa'] : []);
+
+/**
+ * One school's courses for the finder, the ones that would fill something first.
+ *   q: what was typed (codes there or here, titles there or here, what a line says); about: more text every one of
+ *   its courses is found by (the school's name, when every school is searched); titleOf: a Waterloo course's title
+ */
+export function finderRows(idx, slug, { q = '', by = '', needed = new Map(), have = new Set(), isPlaceholder = () => false, titleOf = () => '', about = '' } = {}) {
   const s = idx?.schools.get(slug);
   if (!s) return [];
-  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const words = queryOf(q);
   const byKey = new Map();
   for (const row of s.rows) {
     if (by && row.by !== by) continue;
@@ -196,8 +226,7 @@ export function finderRows(idx, slug, { q = '', by = '', needed = new Map(), hav
   }
   const list = [...byKey.values()].filter((item) => {
     if (!words.length) return true;
-    const text = `${item.code} ${item.title} ${item.options.map((o) => `${o.as} ${o.as.replace(/^([A-Z]+)/, '$1 ')} ${o.words}`).join(' ')}`.toLowerCase();
-    return words.every((w) => text.includes(w));
+    return found(words, `${item.code} ${item.title} ${about} ${item.options.map((o) => `${o.as} ${titleOf(o.as) ?? ''} ${o.words} ${o.bys.map((k) => LISTS[k]?.name ?? '').join(' ')}`).join(' ')}`);
   });
   for (const item of list) {
     item.options.sort((a, b) => b.fills - a.fills || natural(a.as || '~', b.as || '~'));
@@ -205,6 +234,22 @@ export function finderRows(idx, slug, { q = '', by = '', needed = new Map(), hav
     item.have = item.options.some((o) => o.have);
   }
   return list.sort((a, b) => b.fills - a.fills || natural(a.code || '~', b.code || '~') || natural(a.title, b.title));
+}
+
+/**
+ * The same search over every school at once, for a finder with no school picked: [{school, items}] for the schools
+ * with a match, those with something that fills first, then by name. A school's own name or country finds all of
+ * its courses ("leeds", "singapore calculus").
+ */
+export function finderAll(idx, opts = {}) {
+  if (!queryOf(opts.q).length) return [];
+  const out = [];
+  for (const s of idx?.schools.values() ?? []) {
+    if (!s.rows.length) continue;
+    const items = finderRows(idx, s.slug, { ...opts, about: `${s.name} ${s.short ?? ''} ${s.country}` });
+    if (items.length) out.push({ school: s, items, fills: items.filter((x) => x.fills > 0).length });
+  }
+  return out.sort((a, b) => b.fills - a.fills || a.school.name.localeCompare(b.school.name, 'en'));
 }
 
 /** Countries with their schools, for the finder's list: [[country, [school…]]], schools by name. */

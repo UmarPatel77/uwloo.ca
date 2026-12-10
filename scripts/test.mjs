@@ -3466,8 +3466,9 @@ test('pathways: streams a school recommends that aren’t plans (AFM’s Analyti
   // Kept with the plan: switched-on streams and "CS and STAT where there's a choice".
   const clean = (o) => PE.cleanState({ v: 1, rows: [], ...o }, { slots: 7, types: [] });
   assert.deepEqual(clean({ streams: ['afm-analytics', 'afm-analytics', '<x>', 5], lean: 1 }).streams, ['afm-analytics']);
-  assert.equal(clean({ lean: 1 }).lean, 1);
-  assert.equal(clean({ lean: 'yes', streams: 'x' }).lean, undefined);
+  // (An older grid's "CS and STAT where there's a choice" switch is gone: it isn't kept.)
+  assert.equal(clean({ lean: 1 }).lean, undefined);
+  assert.equal(clean({ lean: 'yes', streams: 'x' }).streams, undefined);
 });
 
 test('pathways: a course under three subjects is one destination, and a wall at the edge of the goal isn’t one', () => {
@@ -5934,6 +5935,25 @@ test('pathways: a course taken at another university (away.js)', async () => {
   assert.deepEqual(W.finderRows(idx, 'national-university-of-singapore', { q: 'graphics cs 488' }).map((r) => r.key), ['CS3241']);
   assert.deepEqual(W.finderRows(idx, 'national-university-of-singapore', { by: 'e' }).map((r) => r.key), ['CS3241', 'GEX1005']);
   assert.deepEqual(W.finderRows(idx, 'nowhere'), []);
+  // The search: a code with or without its space, there or here; a Waterloo course's title; every word has to be found.
+  assert.deepEqual(W.queryOf('  AFM 101 '), ['afm101']);
+  assert.deepEqual(W.queryOf('math117 Calculus'), ['math117', 'calculus']);
+  assert.deepEqual(W.queryOf('São Paulo'), ['sao', 'paulo']);
+  assert.equal(W.found(W.queryOf('cs 3241'), 'CS3241 Computer Graphics'), true);
+  assert.equal(W.found(W.queryOf('CS488'), 'counts as CS 488'), true);
+  assert.equal(W.found(W.queryOf('graphics leeds'), 'CS3241 Computer Graphics'), false);
+  const nus = (q, more = {}) => W.finderRows(idx, 'national-university-of-singapore', { q, ...more }).map((r) => r.key);
+  assert.deepEqual(nus('cs488'), ['CS3241']);
+  assert.deepEqual(nus('cs 3241'), ['CS3241']);
+  assert.deepEqual(nus('rendering', { titleOf: (c) => (c === 'CS488' ? 'Introduction to Rendering' : '') }), ['CS3241'], 'by the title of the Waterloo course it counts as');
+  assert.deepEqual(nus('zzz'), []);
+  // With no school picked, every school is searched; a school's name or country finds its courses.
+  const all = W.finderAll(idx, { q: 'singapore graphics' });
+  assert.deepEqual(all.map((g) => [g.school.slug, g.items.map((r) => r.key)]), [['national-university-of-singapore', ['CS3241']]]);
+  assert.deepEqual(W.finderAll(idx, { q: '' }), [], 'nothing typed: nothing to look for');
+  assert.ok(W.finderAll(idx, { q: 'cs488' }).some((g) => g.school.slug === 'national-university-of-singapore'));
+  // "CPA" is a list the search knows by name (it used to be a view of its own).
+  assert.deepEqual([W.topicsOf('cpa'), W.topicsOf('the CPA at Athabasca'), W.topicsOf('Chartered Professional Accountant'), W.topicsOf('cpap'), W.topicsOf('')], [['cpa'], ['cpa'], ['cpa'], [], []]);
 
   // The other lists: a letter each; a line that stands for many Waterloo courses offers the ones that matter.
   assert.deepEqual(Object.keys(W.LISTS), ['m', 'e', 'f', 'p', 'c', 'a']);
@@ -6410,7 +6430,7 @@ test('pathways: Computer Science breadth and depth, from the table under Graduat
   const bcs = PW.breadthDepth(`${table}<h5>Depth Requirement</h5><ul><li>Complete 1 of the following: <div><ul><li>1.5 units with the same subject, including at least 0.5 unit at 300-level or higher</li><li>1.5 units with the same subject forming a prerequisite chain of length three</li></ul></div></li></ul>${notes}`, ['COMMST100', 'ENGL109', 'EMLS101R']);
   assert.deepEqual(bcs.slice(0, 3), [
     { t: 'Humanities: 1.0 unit from CLAS, ENGL, PHIL', u: 1, subj: ['CLAS', 'ENGL', 'PHIL'], no: ['ENGL109'] },
-    { t: 'Pure Sciences: 0.5 units from BIOL, PHYS', u: 0.5, subj: ['BIOL', 'PHYS'] },
+    { t: 'Pure Sciences: 0.5 unit from BIOL, PHYS', u: 0.5, subj: ['BIOL', 'PHYS'] },
     { t: 'Social Sciences: 1.0 unit from ECON, PSYCH', u: 1, subj: ['ECON', 'PSYCH'] },
   ]);
   assert.deepEqual(bcs[3], { g: 'n', n: 1, i: [{ t: '1.5 units with the same subject, including at least 0.5 unit at 300-level or higher', u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 }, { t: '1.5 units with the same subject forming a prerequisite chain of length three', u: 1.5, dp: 'chain', ov: 1 }] });
@@ -6556,4 +6576,123 @@ test('light or dark: a choice is applied before the page is drawn, and the style
   assert.match(style, /:root\[data-theme="dark"\] \{\s*color-scheme: dark;/);
   const app = readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   assert.match(app, /const THEME_KEY = 'uwloo\.theme';/);
+});
+
+// ---- Showing the work (Dec 2026): how a rule was read, what's left uncounted, the calendar's own words ----
+
+test('pathways: how a rule in words was read, and the courses a plan leaves uncounted', () => {
+  assert.equal(PE.readAs({ nc: 1, rg: [['CS', 440, 498], ['CS', 600, 699], ['CS', 700, 799]] }), '1 course from CS 440 to 498 or CS 600 to 799');
+  assert.equal(PE.readAs({ nc: 2, rg: [['CS', 440, 489]], cs: ['CS499T'] }), '2 courses from CS 440 to 489 or CS 499T');
+  assert.equal(PE.readAs({ nc: 4, subj: ['AE', 'BIOL', 'BME', 'SYDE', 'PHYS'], one: 1, sg: [['BME', 'SYDE']] }), '4 courses all in one subject, from AE, BIOL, BME/SYDE, PHYS');
+  assert.equal(PE.readAs({ nc: 4, subj: ['AE', 'BIOL', 'BME', 'SYDE', 'CHE', 'CHEM', 'CIVE', 'EARTH', 'ECE', 'ECON', 'PHYS'], one: 1, sg: [['BME', 'SYDE']] }), '4 courses all in one subject, from 10 subjects (AE, BIOL, BME/SYDE … PHYS)');
+  assert.equal(PE.readAs({ u: 4, subj: ['PHYS'], al: { u: 2, min: 3 }, pl: 1 }), '4.0 units from the lists it names, or any PHYS course, at least 2.0 units of it at the 300 level or above');
+  assert.equal(PE.readAs({ u: 1.5, subj: ['ECON'], min: 3 }), '1.5 units from ECON at the 300 level or above');
+  assert.equal(PE.readAs({ nc: 3, subj: ['ACTSC', 'CO'], no: ['ACTSC221', 'CO380'] }), '3 courses from ACTSC, CO, not ACTSC 221, CO 380');
+  assert.equal(PE.readAs({ nc: 4, pl: 1, ms: 1, al: { nc: 2, min: 2 } }), '4 courses from the lists it names, at least 2 of them at the 200 level or above, at most 1.0 unit from one subject');
+  assert.equal(PE.readAs({ u: 5, nm: 1, ov: 1 }), '5.0 units of any course that isn’t math (a total: courses other rules count are counted here too)');
+  assert.equal(PE.readAs({ u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 }), '1.5 units in one subject that isn’t math, 0.5 unit of it at the 300 level or above');
+  assert.equal(PE.readAs({ u: 1.5, dp: 'chain', ov: 1 }), '3 courses in one subject that isn’t math, each a prerequisite of the next');
+  assert.equal(PE.readAs({ u: 1, fa: 1, fac: ['env', 'hea', 'sci'] }), '1.0 unit from any subject of Environment, Health, Science');
+  assert.equal(PE.readAs({ u: 1, subj: ['BET'], fa: 1, fac: ['art'] }, { faculties: false }), '1.0 unit from BET (its faculties aren’t checked here)');
+  // What it doesn't count has no reading: a line to tick, a list of courses, a note.
+  assert.deepEqual([PE.readAs({ t: 'Complete the co-op requirements' }), PE.readAs({ r: 'all', c: ['CS135'] }), PE.readAs({ t: 'See Additional Constraints', info: 1 })], [null, null, null]);
+  // A checked rule's row carries it, for the checklist and the calendar view.
+  const ev = PE.evaluate({ s: 'p', n: 'P', t: 'Major', req: [{ h: 'R', r: [{ t: 'Complete 1 CS course at the 300-level', nc: 1, subj: ['CS'], min: 3, max: 3 }], l: [] }] }, new Map([['CS341', {}]]));
+  assert.equal(ev.rows.find((r) => r.kind === 'count').ra, '1 course from CS at the 300 level');
+  // Units as the calendar writes them.
+  assert.deepEqual([13, 0.5, 14.25, 20.25, 4].map(PE.unitsText), ['13.0', '0.5', '14.25', '20.25', '4.0']);
+  // Leftovers: in the plan's own subjects (those it names, not a breadth rule's many), and counted by no rule.
+  const plan = { s: 'p', n: 'P', t: 'Specialization', req: [{ h: 'Required', r: [{ r: 'n', n: 1, c: ['PHYS234', 'AMATH271'] }, { t: 'Complete 1.0 unit of ECON courses', u: 1, subj: ['ECON'] }, { t: 'Humanities: 1.0 unit from CLAS, ENGL, PHIL, HIST', u: 1, subj: ['CLAS', 'ENGL', 'PHIL', 'HIST'] }], l: [] }] };
+  const grid = new Map(['PHYS234', 'PHYS256', 'ECON101', 'ECON102', 'ECON201', 'PHIL145', 'CS135', 'PHYS3XX'].map((c) => [c, {}]));
+  assert.deepEqual([...PE.homeSubjects(plan)].sort(), ['AMATH', 'ECON', 'PHYS']);
+  assert.deepEqual(PE.leftovers(plan, grid, PE.evaluate(plan, grid).rows), ['PHYS256', 'ECON201'], 'PHIL 145 counts; CS 135 isn’t this plan’s subject; a placeholder isn’t a course');
+});
+
+test('pathways: a plan’s rules set against the calendar’s own lines', () => {
+  assert.deepEqual(PE.codesInLine('PD22 - Professionalism (0.50); PD 1, COOP 1, CS 115 and PSYCH 212R/PSYCH 212; level 3A; Fall 2024'), ['PD22', 'PD1', 'COOP1', 'CS115', 'PSYCH212R', 'PSYCH212']);
+  const lines = [
+    [0, 'Complete all of the following'],
+    [1, 'Complete 1 of the following:'],
+    [2, 'CS115 - Introduction to Computer Science 1 (0.50)'],
+    [2, 'CS135 - Designing Functional Programs (0.50)'],
+    [1, 'Complete all the following:'],
+    [2, 'MATH135 - Algebra for Honours Mathematics (0.50)'],
+    [2, 'MATH137 - Calculus 1 for Honours Mathematics (0.50)'],
+    [1, 'Complete 2 additional CS courses chosen from CS440-CS489, CS499T'],
+    [1, 'Complete the co-op requirements'],
+    [0, 'Notes', 1],
+    [0, 'See Additional Constraints.'],
+  ];
+  const prog = { s: 'p', n: 'P', t: 'Major', req: [{ h: 'Required Courses', r: [{ g: 'all', i: [{ r: 'n', n: 1, c: ['CS115', 'CS135'] }, { r: 'all', c: ['MATH135', 'MATH137'] }, { t: 'Complete 2 additional CS courses chosen from CS440-CS489, CS499T', nc: 2, rg: [['CS', 440, 489]], cs: ['CS499T'] }, { t: 'Complete the co-op requirements' }, { t: 'A rule the calendar words another way', nc: 1, subj: ['STAT'] }] }], l: [] }] };
+  const rows = PE.evaluate(prog, new Map(['CS135', 'MATH137', 'CS451'].map((c) => [c, {}]))).rows;
+  const al = PE.alignCalendar(lines, rows);
+  const kindsAt = (i) => (al.at.get(i) ?? []).map((r) => rows[r].kind);
+  // A list of courses sits at its lead; a rule in words at its sentence; a line to tick at its own.
+  assert.deepEqual([kindsAt(1), kindsAt(4), kindsAt(7), kindsAt(8)], [['n'], ['all'], ['count'], ['text']]);
+  // On each course's line: counted for that rule, or not.
+  assert.deepEqual([2, 3, 5, 6].map((i) => [...al.got.get(i)]), [[], ['CS135'], [], ['MATH137']]);
+  assert.deepEqual(al.unplaced.map((r) => rows[r].text), ['A rule the calendar words another way'], 'what can’t be found is said, not hidden');
+  // A plan read with today's codes finds its course under the code its calendar wrote.
+  const old = PE.alignCalendar([[0, 'One of'], [1, 'MSCI 211 Organizational Behaviour'], [1, 'PSYCH 238 Organizational Psychology']], [{ kind: 'n', want: 1, codes: ['MSE211', 'PSYCH238'], got: ['MSE211'] }], { forms: (c) => (c === 'MSE211' ? ['MSE211', 'MSCI211'] : [c]) });
+  assert.deepEqual([[...old.at.get(0)], [...old.got.get(1)], old.unplaced], [[0], ['MSCI211'], []]);
+  // An older calendar's line can hold two rules.
+  const two = PE.alignCalendar([[0, 'PHYS 111 or PHYS 121; PHYS 112 or PHYS 122']], [{ kind: 'n', want: 1, codes: ['PHYS111', 'PHYS121'], got: ['PHYS121'] }, { kind: 'n', want: 1, codes: ['PHYS112', 'PHYS122'], got: [] }]);
+  assert.deepEqual([two.at.get(0), [...two.got.get(0)], two.unplaced], [[0, 1], ['PHYS121'], []]);
+  // A rule built from a table's row is found by nearly all of its words; each row once.
+  const table = PE.alignCalendar([[0, 'Humanities | 1.0 unit | CLAS, ENGL, PHIL'], [0, 'Pure Sciences | 0.5 unit | BIOL, PHYS']], [{ kind: 'units', text: 'Humanities: 1.0 unit from CLAS, ENGL, PHIL' }, { kind: 'units', text: 'Pure Sciences: 0.5 unit from BIOL, PHYS' }]);
+  assert.deepEqual([table.at.get(0), table.at.get(1), table.unplaced], [[0], [1], []]);
+  // A total the grid adds ("Electives and other courses") isn't a line of the calendar.
+  assert.deepEqual(PE.alignCalendar([[0, 'x']], [{ kind: 'count', text: 'Electives and other courses, for 20.0 units in all', free: true }]).unplaced, []);
+});
+
+test('calendar view: a plan in the calendar’s own words, and the audit of what the parse left out', async () => {
+  const CV = await import('./lib/calendarview.mjs');
+  // A rule tree as the calendar prints it.
+  assert.deepEqual(CV.treeLines(kualiToTree(fx['BUS247W.prerequisites'])), [
+    [0, 'Complete 1 of the following'],
+    [1, 'Must have completed the following:'],
+    [2, 'AFM101 - Introduction to Financial Accounting (0.50)'],
+    [1, 'Must have completed the following:'],
+    [2, 'BUS127W'],
+  ]);
+  // Prose and tables, a line each, nothing reworded; a table that only lays the page out is read through.
+  assert.deepEqual(CV.htmlLines('<h4>Depth</h4><p>Complete <b>1</b> of:</p><ul><li>First <a href="#">CS 115</a><ul><li>nested</li></ul></li><li>Second<br>line</li></ul><table><tr><th>Requirement</th><th>Units</th></tr><tr><td>Humanities</td><td>1.0 unit</td></tr></table>'), [
+    [0, 'Depth', 1],
+    [0, 'Complete 1 of:'],
+    [1, 'First CS 115'],
+    [2, 'nested'],
+    [1, 'Second'],
+    [1, 'line'],
+    [0, 'Requirement | Units'],
+    [0, 'Humanities | 1.0 unit'],
+  ]);
+  assert.deepEqual(CV.htmlLines('<table><tr><td><p>One</p><ul><li>Two</li></ul></td></tr></table><script>x()</script>'), [[0, 'One'], [1, 'Two']]);
+  assert.deepEqual(CV.htmlLines(''), []);
+  // A Kuali plan: graduation requirements, its rule sections with their lists, then its additional constraints.
+  const parts = CV.kualiParts({
+    text: { graduationRequirements: '<ul><li>Complete a total of 4.0 units.</li></ul>', additionalConstraints: '<p>One course from any cross-listed set.</p>', specialNotice: '<p>not a requirement</p>' },
+    sections: [{ heading: 'Required Courses', tree: [{ type: 'rule', lead: 'Complete all the following:', courses: [{ code: 'CS135', title: 'Designing Functional Programs', units: '0.50' }] }], lists: [{ heading: 'List 1', tree: [{ type: 'text', text: 'Choose any course from the following: CS440-CS498' }], lists: [] }] }],
+  });
+  assert.deepEqual(parts, [
+    { h: 'Graduation requirements', l: [[1, 'Complete a total of 4.0 units.']] },
+    { h: 'Required Courses', l: [[0, 'Complete all the following:'], [1, 'CS135 - Designing Functional Programs (0.50)'], [0, 'List 1', 1], [0, 'Choose any course from the following: CS440-CS498']] },
+    { h: 'Additional constraints', l: [[0, 'One course from any cross-listed set.']] },
+  ]);
+  assert.deepEqual(CV.archiveParts('<html><body><div>menu</div><h1>Physics Specialization</h1><p>4.0 units from the following list:</p><ul><li>AMATH 271</li><li>Any PHYS course</li></ul><p>Office of the Registrar <br> University of Waterloo</p></body></html>'), [{ h: '', l: [[0, 'Physics Specialization', 1], [0, '4.0 units from the following list:'], [1, 'AMATH 271'], [1, 'Any PHYS course']] }]);
+  // The audit: a course on a line of its own that no rule accounts for; a sentence with something the parse lost.
+  const plan = { s: 'p', req: [{ h: 'Required', r: [{ r: 'n', n: 1, c: ['CS115', 'CS135'] }, { t: 'Complete 1 additional course from: CS440-CS498.', nc: 1, rg: [['CS', 440, 498]] }, { t: 'Complete 2 courses from: CO487, CS340-CS398.', nc: 2, pl: 1 }, { t: 'Complete 3 courses in the same subject', nc: 3 }], l: [] }] };
+  const lines = [{ h: 'Required Courses', l: [[0, 'Complete 1 of the following:'], [1, 'CS115 - Intro (0.50)'], [1, 'CS135 - Designing (0.50)'], [1, 'CS145 - Advanced (0.50)'], [1, 'CS486 - AI (0.50)'], [0, 'Students who took CS 999 before 2020 are exempt.']] }];
+  assert.deepEqual(CV.auditPlan(plan, lines), [
+    { k: 'course', c: 'CS145', t: 'CS145 - Advanced (0.50)' },
+    { k: 'words', why: 'a range of courses', t: 'Complete 2 courses from: CO487, CS340-CS398.' },
+    { k: 'words', why: '“the same subject”', t: 'Complete 3 courses in the same subject' },
+  ]);
+  assert.deepEqual(CV.auditPlan(plan, lines, { courseLines: false }).map((f) => f.k), ['words', 'words'], 'an older calendar’s page: its sentences only');
+  // Over every plan: what's known is told from what's new.
+  const all = CV.auditAll([{ year: 2025, plan, parts: lines, courseLines: true }], PE, {}, ['2025|p|course|CS145']);
+  assert.deepEqual(all.years, { 2025: { plans: 1, rules: 4, placed: 1, byHand: 2, courses: 1, words: 2 } });
+  assert.deepEqual([all.fresh.map((f) => f.k), all.keys.length], [['words', 'words'], 3]);
+  // The findings on file are the build's own (AUDIT_WRITE=1 rewrites them).
+  const known = JSON.parse(readFileSync(new URL('../data/pathways-audit.json', import.meta.url), 'utf8'));
+  assert.ok(Array.isArray(known) && known.every((k) => /^\d{4}\|[a-z0-9-]+\|(course|words)\|/.test(k)));
 });

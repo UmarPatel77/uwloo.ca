@@ -637,7 +637,7 @@ ${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topi
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>
 ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out your degree</a> <span class="t">Your major, minors and specializations, term by term: prerequisites, course loads, and what’s still open.</span></p>
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
-${exchange ? `<p class="plan-link home-plan"><a href="/exchange/">Find courses for an exchange</a> <span class="t">${exchange.courses.toLocaleString('en-CA')} courses at ${exchange.schools} universities that Waterloo has counted before, and what each counted as. Also: <a href="/cpa/">CPA courses at Waterloo and Athabasca</a>.</span></p>` : ''}
+${exchange ? `<p class="plan-link home-plan"><a href="/exchange/">Find courses for an exchange</a> <span class="t">${exchange.courses.toLocaleString('en-CA')} courses at ${exchange.schools} universities that Waterloo has counted before, and what each counted as.</span></p>` : ''}
 <p class="plan-link home-plan home-give"><a href="/support/">Keep uwloo free</a> <span class="t">No ads and nothing to sign up for. If it saved you time:</span> <span class="give-set">${giveLinks({ long: true })}</span></p>
 <div class="home-grid">
 ${groups

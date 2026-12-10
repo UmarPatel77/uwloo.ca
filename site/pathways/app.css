@@ -149,6 +149,36 @@ span.pw-chip { cursor: default; }
 .pw-ovrsum { display: flex; flex-wrap: wrap; gap: 0.25rem 0.35rem; align-items: baseline; }
 .pw-ovrsum .t { flex-basis: 100%; font-size: 0.8rem; }
 .pw-subs { margin: 0.5rem 0 0.2rem; font-size: 0.84rem; }
+/* How a rule in words was read, under it; courses a plan left uncounted; the way into the calendar's own words. */
+.pw-ra { margin: 0.1rem 0 0.25rem; font-size: 0.8rem; }
+.pw-uncounted { margin: 0.6rem 0 0.2rem; }
+.pw-uncounted > p { margin: 0 0 0.25rem; font-size: 0.84rem; }
+.pw-calbtn { margin: 0.6rem 0 0.2rem; font-size: 0.9rem; }
+/* In the calendar's words: the calendar's line on the left, what was counted for it on the right; one under the
+   other on a phone. */
+.pw-caldlg { width: min(76rem, 96vw); }
+.pw-cv { overflow: auto; padding: 0.4rem 1.1rem 1.2rem; }
+.pw-cv section { margin: 0 0 1rem; }
+.pw-cv h3 { margin: 0.9rem 0 0.35rem; font-size: 1rem; }
+.cv-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 1.2rem; padding: 0.16rem 0; border-top: 1px solid transparent; }
+.cv-row.cv-on { border-top-color: var(--rule); background: color-mix(in srgb, var(--soft) 55%, transparent); }
+.cv-t { margin: 0; padding-left: calc(var(--d, 0) * 1.1rem); max-width: none; font-size: 0.92rem; }
+.cv-h .cv-t { font-weight: 700; margin-top: 0.5rem; }
+.cv-w { font-size: 0.86rem; min-width: 0; }
+.cv-w p { margin: 0 0 0.15rem; max-width: none; }
+.cv-tally { font-weight: 700; }
+.cv-tally.ok, .cv-c.ok { color: var(--f-env); }
+.cv-tally.open { color: var(--ink); }
+.cv-no { color: var(--muted); font-style: italic; }
+.cv-c { display: block; font-weight: 650; }
+.cv-c.el { color: var(--muted); font-weight: 400; }
+.cv-chip { display: inline-block; margin: 0 0.3rem 0.2rem 0; padding: 0.02rem 0.4rem; border: 1px solid var(--rule); border-radius: 6px; font-size: 0.82rem; font-weight: 650; white-space: nowrap; }
+.cv-lost { border-top: 2px solid var(--rule); padding-top: 0.3rem; }
+@media (max-width: 44rem) {
+  .cv-row { grid-template-columns: minmax(0, 1fr); }
+  .cv-w { padding-left: calc(var(--d, 0) * 1.1rem + 0.9rem); }
+  .cv-w:empty { display: none; }
+}
 .pw-subs > summary { cursor: pointer; font-weight: 650; }
 .pw-subs ul { margin: 0.3rem 0; padding-left: 1.1rem; }
 .pw-subs li { margin: 0 0 0.3rem; max-width: none; }
@@ -719,7 +749,11 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-awrow input[aria-invalid="true"] { border-color: var(--bad); }
 .pw-awrow button { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: 0.12rem 0.55rem; cursor: pointer; }
 .pw-awrow .t { flex-basis: 100%; font-size: 0.8rem; }
-.pw-awviews { gap: 0.4rem 1.4rem; font-weight: 650; }
+/* Searching every school: a school's name over its first few matches; a list the search knows by name ("CPA"). */
+.pw-awschool { margin: 0.9rem 0 0.2rem; font-size: 0.95rem; }
+.pw-awschool .t { font-weight: 400; margin: 0 0.4rem; }
+.pw-awtopic { margin: 0 0 0.9rem; padding: 0 0 0.6rem; border-bottom: 1px solid var(--rule); }
+.pw-awtopic h3 { margin: 0.2rem 0 0.3rem; font-size: 0.95rem; }
 .pw-awbody { display: flex; flex-direction: column; min-height: 0; }
 .pw-awaydlg .pw-fres { max-height: calc(92vh - 16rem); }
 .pw-awaydlg .pw-ffilters label { min-width: 0; max-width: 100%; }

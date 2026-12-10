@@ -6,7 +6,7 @@
 //
 // Only the School of Accounting and Finance publishes one: the Analytics Stream (AFM only). Other programs' routes
 // into CS and statistics are choices in their own requirements (Geospatial Data Science's "CS 115 or CS 135", a
-// minor's "one of ARTS 280, PSYCH 292, STAT 202…"), which Fill in's "CS and STAT where there's a choice" picks.
+// minor's "one of ARTS 280, PSYCH 292, STAT 202…"), which stay the student's to make.
 
 const SAF = 'https://uwaterloo.ca/school-of-accounting-and-finance';
 const AFM = 'h-accounting-and-financial-management';

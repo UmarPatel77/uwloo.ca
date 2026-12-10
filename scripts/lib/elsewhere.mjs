@@ -1137,7 +1137,7 @@ ${laurierPart(laurier, known)}
 <li><b>It comes back as a transfer credit.</b> It counts toward your degree and as a prerequisite, and its grade isn’t factored into your Waterloo averages. In Mathematics, one exchange term brings back 2.5 units at most, and students who already hold more than 7.5 units of transfer credit can’t go on exchange. <a href="${NO_GRADE_URL}">Psychology’s notes on exchange grades</a></li>
 <li id="lop-h"><b>Not on exchange? A Letter of Permission.</b> For a course at another university (Athabasca’s online courses, a summer course near home), Waterloo’s form has to be in, with your advisor’s approval and the department’s for each course, before the course starts ($30). You need 60% for the credit, and the other university sends your transcript to Waterloo afterwards. Laurier courses go by cross-registration instead${laurier.length ? ' (<a href="#laurier-h">At Laurier</a>)' : ''}. <a href="${LOP_URL}">The Registrar’s Letter of Permission page</a></li>
 <li><b>At another Ontario university or college.</b> Waterloo points to ONTransfer’s course-to-course guide for how courses elsewhere in Ontario have transferred here. <a href="${TRANSFER_URL}">Waterloo’s transfer credit policies</a> · <a href="https://www.ontransfer.ca/i/ontransfer+search_course_transfers">ONTransfer’s search</a></li>
-<li><b>For the CPA.</b> <a href="/cpa/">The courses CPA Ontario asks for</a>, at Waterloo and at Athabasca.</li>
+<li><b>For a professional designation.</b> One body’s list is here so far: <a href="/cpa/">the courses CPA Ontario asks for</a>, at Waterloo and at Athabasca.</li>
 </ul>
 </section>
 <section aria-labelledby="rules-h"><h2 id="rules-h">Each faculty’s rules</h2>

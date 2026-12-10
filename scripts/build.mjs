@@ -10,6 +10,7 @@ import * as programsLib from './lib/programs.mjs';
 import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, wordsFits } from './lib/pathways.mjs';
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
+import { archiveParts, auditAll, kualiParts } from './lib/calendarview.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
@@ -411,6 +412,18 @@ async function main() {
       // requirements of the year someone started.
       const years = [];
       const later = [];
+      // The calendar's own words for each plan, a small file each (/pathways/cal/{year}/{slug}.json), for the
+      // "In the calendar's words" view; and with them the audit of what the parsed rules don't account for.
+      const calItems = [];
+      const calFiles = (year, label, list, partsOf, srcOf, courseLines) => {
+        for (const plan of list) {
+          const parts = partsOf(plan);
+          if (!parts.length) continue;
+          pages.push([`pathways/cal/${year}/${plan.s}.json`, JSON.stringify({ y: year, label, src: srcOf(plan), parts })]);
+          calItems.push({ year, plan, parts, courseLines });
+        }
+      };
+      const kualiCal = (cat, progs, list) => calFiles(cat.start, cat.label, list, (x) => kualiParts(progs.bySlug.get(x.s) ?? {}), (x) => (progs.bySlug.get(x.s)?.pid ? `${cat.pageUrl}#/programs/${progs.bySlug.get(x.s).pid}` : ''), true);
       for (const cat of ug) {
         if (cat === progCat) {
           years.push({ year: cat.start, label: cat.label, file: null });
@@ -425,12 +438,14 @@ async function main() {
           const list = pathwaysPrograms({ programs: progs, combos });
           later.push({ year: cat.start, list });
           pages.push([file, JSON.stringify({ year: cat.start, label: cat.label, programs: list })]);
+          kualiCal(cat, progs, list);
           years.push({ year: cat.start, label: cat.label, file: `/${file}` });
         } catch (err) {
           console.warn(`! Pathways: ${cat.label} programs skipped (${err.message})`);
         }
       }
       const pw = pathwaysData({ programs, combos: byProgram, catalog: progCat, schedules, published, curTerm, retired, years, faculty: offerings?.faculty ?? new Map() });
+      kualiCal(progCat, programs, pw.programs);
       // What changed in each calendar, as far as a plan can feel it (units, listings, codes), by the year it took
       // effect: for someone whose rules come from an earlier calendar.
       pw.ch = Object.fromEntries(ugDiffs.map((d) => [d.to.start, compactChanges(d)]).filter(([, x]) => Object.keys(x).length));
@@ -470,12 +485,41 @@ async function main() {
           for (const p of list) walk(p.req);
           const file = `pathways/programs-${year}.json`;
           pages.push([file, JSON.stringify({ year, label, programs: list, courses })]);
+          const byUrl = new Map(archived.map((pg) => [pg.url, pg]));
+          calFiles(year, label, list, (x) => archiveParts(byUrl.get(x.src)?.html ?? ''), (x) => x.src ?? '', false);
           years.push({ year, label, file: `/${file}` });
           console.log(`Pathways ${label} (archive): ${list.length} plans, ${list.filter((p) => known.some((q) => q.s === p.s)).length} by their later names; ${Object.keys(courses).length} older courses`);
         }
         years.sort((a, b) => a.year - b.year);
       } catch (err) {
         console.warn(`! Pathways: archived calendars skipped (${err.message})`);
+      }
+      // The audit: what each calendar says that the parsed rules don't account for, and how much of each checklist
+      // the calendar view can place in the calendar's own lines. Known findings are in data/pathways-audit.json
+      // (AUDIT_WRITE=1 rewrites it); a build says what's new, and stops for it only when asked (AUDIT_STRICT=1).
+      try {
+        const E = await import('../site/pathways/engine.js');
+        const knownFile = new URL('../data/pathways-audit.json', import.meta.url);
+        const known = JSON.parse(await readFile(knownFile, 'utf8').catch(() => '[]'));
+        const audit = auditAll(calItems, E, pw.courses, known);
+        pages.push(['pathways/audit.json', JSON.stringify({ years: audit.years, findings: audit.findings.slice(0, 600) })]);
+        const total = Object.values(audit.years).reduce((t, y) => ({ rules: t.rules + y.rules, placed: t.placed + y.placed }), { rules: 0, placed: 0 });
+        console.log(`Pathways audit: ${calItems.length} plans in the calendar's words; ${total.placed} of ${total.rules} rules found in them; ${audit.findings.length} findings, ${audit.fresh.length} new`);
+        for (const f of audit.fresh.slice(0, 12)) {
+          const line = `${f.y} ${f.s}: ${f.k === 'course' ? `${f.c} is named and in no rule` : `not kept: ${f.why}`} · ${f.t.slice(0, 90)}`;
+          console.warn(`  ! ${line}`);
+          // On GitHub Actions, also as a warning on the run's page, where it's seen without reading the log.
+          if (process.env.GITHUB_ACTIONS) console.log(`::warning title=Pathways audit::${line.replace(/%/g, '%25').replace(/\r?\n/g, ' ')}`);
+        }
+        if (process.env.AUDIT_WRITE) await writeFile(knownFile, `${JSON.stringify(audit.keys.sort(), null, 0).replace(/","/g, '",\n"')}\n`);
+        // (Strict: the site is still written, and the build ends as failed.)
+        if (process.env.AUDIT_STRICT && audit.fresh.length) {
+          console.error(`Pathways audit: ${audit.fresh.length} new findings (AUDIT_STRICT)`);
+          process.exitCode = 1;
+        }
+      } catch (err) {
+        console.warn(`! Pathways audit skipped (${err.message})`);
+        if (process.env.AUDIT_STRICT) process.exitCode = 1;
       }
       const json = JSON.stringify(pw);
       pages.push(['pathways/data.json', json]);
