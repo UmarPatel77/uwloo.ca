@@ -5,13 +5,20 @@
   --bad: #b3261e; --warn: #8a5a00;
   --ovr: color-mix(in srgb, var(--gold) 62%, var(--paper)); /* an override: highlighter yellow */
 }
+/* (As in style.css: the device's dark setting unless Light was picked, and Dark when it was picked.) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --d0: #ff5cb0; --d1: #8aa6ff; --d2: #ff8c52; --d3: #4fcad6;
     --d4: #c49bff; --d5: #bccd52; --d6: #ff7a8a; --d7: #f3c93f;
     --bad: #ff8a80; --warn: #f3c93f;
     --ovr: color-mix(in srgb, var(--gold) 30%, var(--paper));
   }
+}
+:root[data-theme="dark"] {
+  --d0: #ff5cb0; --d1: #8aa6ff; --d2: #ff8c52; --d3: #4fcad6;
+  --d4: #c49bff; --d5: #bccd52; --d6: #ff7a8a; --d7: #f3c93f;
+  --bad: #ff8a80; --warn: #f3c93f;
+  --ovr: color-mix(in srgb, var(--gold) 30%, var(--paper));
 }
 main:has(.pw) { max-width: 84rem; }
 .d0 { --dc: var(--d0); } .d1 { --dc: var(--d1); } .d2 { --dc: var(--d2); } .d3 { --dc: var(--d3); }

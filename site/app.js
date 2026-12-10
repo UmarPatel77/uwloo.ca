@@ -283,3 +283,52 @@ function markPathways() {
 markPathways();
 addEventListener('storage', (e) => e.key === 'uwloo.pathways' && markPathways());
 addEventListener('pageshow', (e) => e.persisted && markPathways());
+
+// Light or dark. With no choice made here the device's setting decides (the stylesheets' own rule); a choice is kept
+// in this browser and put on <html>, where the page's first script has already set it before anything was drawn.
+const THEME_KEY = 'uwloo.theme';
+const themeMedia = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+/** The choice kept in this browser: 'light', 'dark', or '' for the device's setting. */
+export function storedTheme(store = globalThis.localStorage) {
+  try {
+    const t = store?.getItem(THEME_KEY);
+    return t === 'light' || t === 'dark' ? t : '';
+  } catch {
+    return '';
+  }
+}
+/** What the header's button switches to: the other of light and dark, from what the page looks like now. */
+export const flippedTheme = (choice, deviceDark) => ((choice ? choice === 'dark' : deviceDark) ? 'light' : 'dark');
+function showTheme() {
+  const choice = document.documentElement.dataset.theme ?? '';
+  for (const b of document.querySelectorAll('[data-theme-set]')) b.setAttribute('aria-pressed', String(b.dataset.themeSet === choice));
+  const to = flippedTheme(choice, Boolean(themeMedia?.matches));
+  for (const b of document.querySelectorAll('[data-theme-flip]')) {
+    b.setAttribute('aria-label', `Switch to ${to} colours`);
+    b.title = `Switch to ${to} colours`;
+  }
+}
+function setTheme(choice, keep = true) {
+  if (keep) {
+    try {
+      if (choice) localStorage.setItem(THEME_KEY, choice);
+      else localStorage.removeItem(THEME_KEY);
+    } catch {
+      // Private windows can refuse: the choice then lasts for this page.
+    }
+  }
+  if (choice) document.documentElement.dataset.theme = choice;
+  else delete document.documentElement.dataset.theme;
+  showTheme();
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const set = e.target.closest?.('[data-theme-set]');
+    if (set) return setTheme(set.dataset.themeSet);
+    if (e.target.closest?.('[data-theme-flip]')) setTheme(flippedTheme(document.documentElement.dataset.theme ?? '', Boolean(themeMedia?.matches)));
+  });
+  // Changed in another tab, or the device switched while following it.
+  addEventListener('storage', (e) => e.key === THEME_KEY && setTheme(storedTheme(), false));
+  themeMedia?.addEventListener?.('change', showTheme);
+  showTheme();
+}

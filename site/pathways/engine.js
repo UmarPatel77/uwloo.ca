@@ -6,11 +6,21 @@
 //   {r: 'all'|'n'|'any'|'max'|'not'|'list', n, c: [codes]} a rule over listed courses
 //   {t: text, lv, en, u, nc, subj, rg, min, pl, fa}     words: a level ("3A"), a plan to be enrolled in, or units
 //                                                        or courses from the section's lists, subjects or faculties
+//     one (sg): the courses share one subject ("all from any one of the following subject codes"; sg: slashed pairs
+//     that count as one); fac: the faculties named ('art', 'sci'); nm: non-math courses; ls: a list given as ranges
+//     ("Choose any course from the following: CS440-CS498"); dp: Computer Science's depth requirement, 'level' (1.5
+//     units in a subject, du of them at level min or above) or 'chain' (three courses, each a prerequisite of the next);
+//     cs: courses named beside ranges ("CS440-CS489, CS499T"); al: {u | nc, min}, "at least 2.0 units of which are
+//     at the 300-level"; pl with subj: the lists or any course of the subject ("the list below or any PHYS course")
+//   A plan can also carry mu and nmu: its minimum units of math and of non-math courses.
 // A program's requirements are sections: {h: heading, u: units, r: [nodes], l: [sections]}.
 // A course is [title, units, prereq, coreq, antireq codes, [Fall, Winter, Spring] terms run lately, cross-listed,
 // gone, antireq codes that count only once completed]: gone is 1 when it isn't in the current calendar.
 
 export const UNIT = 0.5; // a usual course, for turning units into a number of courses
+// The calendar's "math courses", as its own rules list them ("from the following subject codes: ACTSC, AMATH, CO, CS,
+// MATBUS, MATH, PMATH, STAT"). Anything else is a non-math course, COMM and MTHEL too.
+export const MATH_SUBJECTS = new Set(['ACTSC', 'AMATH', 'CO', 'CS', 'MATBUS', 'MATH', 'PMATH', 'STAT']);
 
 // ---------------- placeholders ----------------
 
@@ -668,6 +678,8 @@ export function cleanState(s, { slots = 7, types = [] } = {}) {
     .filter((x) => x.q && x.c.length)
     .slice(-4);
   if (routes.length) out.deep = routes;
+  // A later calendar than the start year's that the plans follow (the app checks it's one it has).
+  if (Number.isInteger(s.cal) && s.cal >= 2000 && s.cal < 2200) out.cal = s.cal;
   if (s.exorder === 'fac' || s.exorder === 'near') out.exorder = s.exorder;
   if (text(s.exfac)) out.exfac = text(s.exfac);
   if (text(s.goal, 200)) out.goal = text(s.goal, 200);
@@ -903,6 +915,7 @@ export function codesToday(program, gone, courses = {}) {
       if (n.i) walk(n.i);
       if (n.c) n.c = read(n.c);
       if (n.no) n.no = read(n.no);
+      if (n.cs) n.cs = read(n.cs);
     }
   };
   const section = (x) => {
@@ -1094,13 +1107,18 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
   // "LS 327" and counts as an LS course. keyOf: the code it's planned under.
   const aliases = (c) => courses[baseCode(c)]?.[6] ?? [];
   const keyOf = (c) => (planned.has(c) ? c : aliases(c).find((a) => planned.has(a)) ?? null);
-  const take = (codes, limit = Infinity) => {
+  const take = (codes, limit = Infinity, { overlay = false, perSubject = null } = {}) => {
     const got = [];
     const keys = new Set();
+    const bySubj = new Map();
     for (const c of codes) {
       if (got.length >= limit) break;
       const k = keyOf(c);
-      if (k && !used.has(k) && !keys.has(k)) {
+      // "No more than two in the same subject": a course past that is left for another rule.
+      const subj = numbered(c)?.[0];
+      if (perSubject && k && (bySubj.get(subj) ?? 0) + unitsOf(k) > perSubject + 1e-9) continue;
+      if (k && (overlay || !used.has(k)) && !keys.has(k)) {
+        bySubj.set(subj, (bySubj.get(subj) ?? 0) + unitsOf(k));
         got.push(c);
         keys.add(k);
       }
@@ -1139,21 +1157,104 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     const f = faculty[numbered(c)?.[0]];
     return f && f !== fac && !WORK_COURSE.test(c);
   });
+  // A math course, or one cross-listed with one (which the calendar counts as math too).
+  const isMath = (c) => [c, ...aliases(c)].some((x) => MATH_SUBJECTS.has(numbered(x)?.[0]));
+  const nonMath = () => [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && !isPlaceholder(c) && !isMath(c));
+  // "chosen from the Faculty of Arts", "from the following Faculties: Environment, Health, Science": the courses
+  // whose subject is one of theirs, where the build knows each subject's faculty (it does when it has Open Data).
+  const knowsFaculties = Object.keys(faculty).length > 0;
+  const facultyPool = (facs) => [...planned.keys()].filter((c) => facs.includes(faculty[numbered(c)?.[0]]) && !WORK_COURSE.test(c) && !isMath(c));
   // Lowest levels first, so a rule that takes any level ("1.0 unit of CS") leaves the 300- and 400-level courses
   // for one that needs them ("0.5 unit of CS at the 300-level"), whatever terms they're in.
-  const subjectPool = (n) =>
-    [...planned.keys()]
-      .filter((c) =>
-        [c, ...aliases(c)].some((x) => {
-          const m = numbered(x);
-          if (!m) return false;
-          const [subj, num] = m;
-          if (n.rg) return num != null && n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
-          // min: "at the 300-level or above"; max: "at the 100-level" names a level and none above it
-          return n.subj.includes(subj) && (!n.min || (num != null && num >= n.min * 100)) && (!n.max || (num != null && num < (n.max + 1) * 100));
-        }),
-      )
-      .sort((a, b) => (numbered(a)?.[1] ?? 999) - (numbered(b)?.[1] ?? 999));
+  const subjectPool = (n) => {
+    const fits = (x) => {
+      // "CS440-CS489, CS499T": a course named beside the ranges.
+      if (n.cs?.includes(baseCode(x))) return true;
+      const m = numbered(x);
+      if (!m) return false;
+      const [subj, num] = m;
+      if (n.rg) return num != null && n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
+      if (!n.subj) return false;
+      // min: "at the 300-level or above"; max: "at the 100-level" names a level and none above it
+      return n.subj.includes(subj) && (!n.min || (num != null && num >= n.min * 100)) && (!n.max || (num != null && num < (n.max + 1) * 100));
+    };
+    const all = [...planned.keys()].filter((c) => [c, ...aliases(c)].some(fits)).sort((a, b) => (numbered(a)?.[1] ?? 999) - (numbered(b)?.[1] ?? 999));
+    if (!n.one) return all;
+    // "All from any one (and only one) of the following subject codes": the one subject with the most still free
+    // to count, a slashed pair (BME/SYDE) being one subject.
+    const groupOf = (s) => (n.sg ?? []).find((g) => g.includes(s))?.[0] ?? s;
+    const by = new Map();
+    for (const c of all) {
+      if (used.has(keyOf(c) ?? c)) continue;
+      const g = groupOf(numbered([c, ...aliases(c)].find(fits))[0]);
+      by.set(g, [...(by.get(g) ?? []), c]);
+    }
+    // How far a subject's courses get the rule, in its own measure (units or courses), short by what an "at least
+    // one of which is at the 200-level" still misses.
+    const amount = (c) => (n.u ? unitsOf(c) : 1);
+    const size = (list) => list.reduce((s, c) => s + amount(c), 0);
+    const reach = (list) => Math.min(n.u ?? n.nc, size(list)) - (n.al ? Math.max(0, atLevelWant(n) - size(list.filter((c) => atLevel(n, c)))) : 0);
+    return [...by.values()].sort((a, b) => reach(b) - reach(a) || size(b) - size(a))[0] ?? [];
+  };
+  // "At least 2.0 units of which are at the 300- or 400-level", "at least one of which is at the 200-level": what
+  // a rule wants from that level up, in its own measure, and whether a course is there.
+  const atLevel = (n, c) => (numbered(c)?.[1] ?? 0) >= n.al.min * 100;
+  const atLevelWant = (n) => (n.u ? n.al.u ?? n.al.nc * UNIT : n.al.nc ?? Math.round(n.al.u / UNIT));
+  /** A rule's courses with enough of that level first, so the rest of the rule is filled around them. */
+  const levelFirst = (n, codes) => {
+    const lead = [];
+    let sum = 0;
+    for (const c of codes) {
+      if (sum >= atLevelWant(n) - 1e-9) break;
+      const k = keyOf(c);
+      if (!k || (!n.ov && used.has(k)) || !atLevel(n, c) || lead.includes(c)) continue;
+      lead.push(c);
+      sum += n.u ? unitsOf(c) : 1;
+    }
+    return [...lead, ...codes.filter((c) => !lead.includes(c))];
+  };
+  // Computer Science's depth requirement, either way: 1.5 units in one non-math subject with 0.5 unit of it at the
+  // 300-level or higher, or three courses in one subject where each is a prerequisite of the next. Both look at
+  // courses other rules count too, so they add nothing to the number of courses a plan names; an unmet one shows
+  // in its own line, and as the "+" beside that number.
+  const prereqOf = (c) => new Set(needCodes(courses[baseCode(c)]?.[2]).flatMap((p) => [p, ...aliases(p)]));
+  const chainFrom = (c, list, seen = new Set([c])) => {
+    let best = [c];
+    for (const next of list) {
+      if (seen.has(next) || ![c, ...aliases(c)].some((x) => prereqOf(next).has(baseCode(x)))) continue;
+      const rest = chainFrom(next, list, new Set([...seen, next]));
+      if (rest.length + 1 > best.length) best = [c, ...rest];
+    }
+    return best;
+  };
+  const depthNode = (n, key, depth) => {
+    const bySubj = new Map();
+    for (const c of nonMath()) bySubj.set(numbered(c)[0], [...(bySubj.get(numbered(c)[0]) ?? []), c]);
+    let best = { got: [], sum: 0 };
+    for (const list of bySubj.values()) {
+      let got = [];
+      let sum = 0;
+      if (n.dp === 'chain') {
+        got = list.map((c) => chainFrom(c, list)).sort((a, b) => b.length - a.length)[0].slice(0, Math.round(n.u / UNIT));
+        sum = Math.min(n.u, got.reduce((s, c) => s + unitsOf(c), 0));
+      } else {
+        // The courses at the level first; without enough of those the rest can't finish it.
+        const senior = list.filter((c) => numbered(c)[1] >= n.min * 100).sort((a, b) => numbered(a)[1] - numbered(b)[1]);
+        const others = list.filter((c) => !senior.includes(c)).sort((a, b) => numbered(b)[1] - numbered(a)[1]);
+        let high = 0;
+        for (const c of [...senior, ...others]) {
+          if (sum >= n.u - 1e-9) break;
+          got.push(c);
+          sum += unitsOf(c);
+          if (senior.includes(c)) high += unitsOf(c);
+        }
+        sum = Math.min(n.u, sum, n.u - Math.max(0, (n.du ?? 0) - high));
+      }
+      if (sum > best.sum + 1e-9) best = { got, sum };
+    }
+    emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum: best.sum, got: best.got });
+    return { need: 0, have: 0, unknown: best.sum < n.u - 1e-9 };
+  };
   const electives = () => [...planned.keys()].filter((c) => baseCode(c) === 'ELECTIVE');
 
   // One requirement node → {need, have, got, unknown}. Groups take their best children.
@@ -1221,12 +1322,16 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       return { need: 0, have: 0, unknown: false };
     }
     // Words.
-    if (n.info) {
+    if (n.info || n.ls) {
       emit({ key, depth, kind: 'info', text: n.t });
       return { need: 0, have: 0, unknown: false };
     }
+    if (n.dp) return depthNode(n, key, depth);
     if (n.u || n.nc) {
-      let codes = n.any ? anyPool(n) : n.subj || n.rg ? subjectPool(n) : n.pl ? pool : null;
+      let codes = n.any ? anyPool(n) : n.subj || n.rg ? subjectPool(n) : n.pl ? pool : n.nm ? nonMath() : null;
+      // "From the list of courses below or any PHYS course": the lists, and the subject.
+      if (n.pl && (n.subj || n.rg)) codes = [...new Set([...pool, ...codes])];
+      if (n.fac && knowsFaculties) codes = [...new Set([...(codes ?? []), ...facultyPool(n.fac)])];
       if (n.of) codes = [...new Set([...(codes ?? []), ...otherFaculty(n.of)])];
       if (codes && (n.no || n.nos)) codes = codes.filter((c) => !(n.no ?? []).includes(baseCode(c)) && !(n.nos ?? []).includes(numbered(c)?.[0]));
       // Elective placeholders stand in for what the grid can't check by subject: "from the Faculty of Arts",
@@ -1235,16 +1340,28 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
         const w = electives();
         if (w.length) codes = [...(codes ?? []), ...w];
       }
-      if (codes?.length || n.subj || n.rg || n.any) {
+      if (codes?.length || n.subj || n.rg || n.any || n.nm || (n.fac && knowsFaculties)) {
+        if (n.al) codes = levelFirst(n, codes ?? []);
         if (n.u) {
-          const { got, sum } = takeUnits(codes ?? [], n.u, { overlay: n.ov, perSubject: n.ms });
+          const taken = takeUnits(codes ?? [], n.u, { overlay: n.ov, perSubject: n.ms });
+          const { got } = taken;
+          // Short of the level it asks some of them to be at, the rule is short by as much.
+          const sum = n.al ? Math.max(0, Math.min(taken.sum, n.u - Math.max(0, atLevelWant(n) - got.filter((c) => atLevel(n, c)).reduce((s, c) => s + unitsOf(c), 0)))) : taken.sum;
           if (!n.ov) for (const c of got) used.add(c);
           emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum, got });
+          // "A total of 5.0 units of non-math courses satisfying the Breadth and Depth Requirement": a total over
+          // courses the lines under it count one by one, so it adds none of its own.
+          if (n.ov && n.nm) return { need: 0, have: 0, unknown: sum < n.u - 1e-9 };
           return { need: Math.round(n.u / UNIT), have: Math.min(Math.round(n.u / UNIT), Math.round(sum / UNIT)), unknown: false };
         }
-        const got = take(codes, n.nc);
-        markUsed(got);
+        let got = take(codes, n.nc, { overlay: n.ov, perSubject: n.ms });
+        // (As above: room is left for the courses at the level that are still missing.)
+        if (n.al) got = got.slice(0, Math.max(0, n.nc - Math.max(0, atLevelWant(n) - got.filter((c) => atLevel(n, c)).length)));
         emit({ key, depth, kind: 'count', text: n.t, want: n.nc, got });
+        // "10 math courses … (including any taken to satisfy the above requirements)": a total over courses the
+        // rules above count, so it uses none and adds none.
+        if (n.ov) return { need: 0, have: 0, unknown: got.length < n.nc };
+        markUsed(got);
         return { need: n.nc, have: got.length, unknown: false };
       }
     }
@@ -1262,10 +1379,13 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     const at = emit({ key, depth, kind: 'heading', text: s.h, units: s.u });
     // A section's lists ("Choose any of the following", List 1, List 2…) are what its words draw from.
     const pool = [];
+    const ranges = [];
     const gather = (sec) => {
       const walk = (ns) => {
         for (const x of ns ?? []) {
           if (x.r === 'any' || x.r === 'list') pool.push(...x.c);
+          // "Choose any course from the following: CS440-CS498, any CS course at the 600- or 700-level"
+          if (x.ls && x.rg) ranges.push(...x.rg);
           if (x.g) walk(x.i);
         }
       };
@@ -1273,6 +1393,12 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       for (const l of sec.l ?? []) gather(l);
     };
     gather(s);
+    if (ranges.length) {
+      pool.push(...[...planned.keys()].filter((c) => {
+        const [subj, num] = numbered(c) ?? [];
+        return num != null && ranges.some(([sj, lo, hi]) => sj === subj && num >= lo && num <= hi);
+      }));
+    }
     let sNeed = 0;
     let sHave = 0;
     // Required courses first, so a course counts where it must before it fills an elective.
@@ -1295,6 +1421,17 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     const r = section(s, `s${j}`, 0);
     need += r.need;
     have += r.have;
+  }
+  // A Mathematics plan's minimums, from its graduation requirements: "a minimum of 13.0 units of math courses",
+  // "a minimum of 5.0 units of non-math courses". Totals over courses the rules above count, so they add none.
+  for (const [key, min, list, what] of [
+    ['math', program.mu, [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && !isPlaceholder(c) && isMath(c)), 'math courses'],
+    ['nonmath', program.nmu, nonMath(), 'non-math courses'],
+  ]) {
+    if (!min) continue;
+    const { got, sum } = takeUnits(list, min, { overlay: true });
+    emit({ key, depth: 0, kind: 'units', text: `A minimum of ${min.toFixed(1)} units of ${what}`, units: min, sum, got });
+    if (sum < min - 1e-9) unknown = true;
   }
   // The program's total: "4.0 units of GSJ courses" can be counted; "4.0 units" alone only sets the size.
   if (program.tsub) {
@@ -1403,20 +1540,30 @@ export function evaluateAll(plans, planned, opts = {}) {
 
 const nodeCodes = (n) => (n.r && n.r !== 'not' ? n.c : n.i ? n.i.flatMap(nodeCodes) : []);
 const sectionCodes = (s) => [...(s.r ?? []).flatMap(nodeCodes), ...(s.l ?? []).flatMap(sectionCodes)];
+/** A section's lists given as ranges ("Choose any course from the following: CS440-CS498"): the ranges. */
+const sectionRanges = (s) => {
+  const of = (n) => (n.ls && n.rg ? n.rg : n.g ? n.i.flatMap(of) : []);
+  return [...(s.r ?? []).flatMap(of), ...(s.l ?? []).flatMap(sectionRanges)];
+};
 // A section's own lists ("Choose any of the following", "At most 2 of"), not the courses it requires.
 const listy = (n) => (n.r === 'any' || n.r === 'list' || n.r === 'max' ? n.c : n.g ? n.i.flatMap(listy) : []);
 /**
  * The courses a requirement in words draws from: "from List 1" (or "Lists 1 and 2") is those lists, wherever
  * they are in the program; "from the lists below" or "Technical Electives" is its own section's lists.
  */
-function listPool(program, sec, text) {
+function listPool(program, sec, text, courses = null) {
+  // (With the catalog, a list given as ranges is every course in them.)
+  const ranged = (s) => {
+    const rg = courses ? sectionRanges(s) : [];
+    return rg.length ? fitting({ rg }, courses) : [];
+  };
   const names = [...String(text ?? '').matchAll(/\bLists?\s+([A-Z0-9]{1,3}(?:(?:,\s*|\s+(?:and|or)\s+)[A-Z0-9]{1,3}\b)*)/g)].flatMap((m) => m[1].split(/,\s*|\s+(?:and|or)\s+/)).map((x) => `list ${x.toLowerCase()}`);
   if (names.length) {
     const found = [];
     const walk = (secs) => {
       for (const x of secs ?? []) {
         const h = String(x.h ?? '').toLowerCase().trim();
-        if (names.some((nm) => h === nm || h.startsWith(`${nm}:`) || h.startsWith(`${nm} `))) found.push(...sectionCodes(x));
+        if (names.some((nm) => h === nm || h.startsWith(`${nm}:`) || h.startsWith(`${nm} `))) found.push(...sectionCodes(x), ...ranged(x));
         else walk(x.l);
       }
     };
@@ -1424,20 +1571,29 @@ function listPool(program, sec, text) {
     if (found.length) return found;
   }
   // "Complete 1 approved elective" in a term's section isn't one of that term's required courses.
-  return [...(sec.r ?? []).flatMap(listy), ...(sec.l ?? []).flatMap(sectionCodes)];
+  return [...(sec.r ?? []).flatMap(listy), ...(sec.l ?? []).flatMap(sectionCodes), ...(sec.l ?? []).flatMap(ranged)];
 }
 /** Catalog courses a requirement in words fits: subjects ("ECON courses at the 300-level"), or ranges. */
 function fitting(n, courses) {
   return Object.keys(courses)
     .filter((c) => {
       if (courses[c][7]) return false;
+      if (n.cs?.includes(c)) return true;
       const [subj, num] = numbered(c) ?? [];
       if (n.rg) return n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
-      return n.subj.includes(subj) && (!n.min || num >= n.min * 100) && (!n.max || num < (n.max + 1) * 100);
+      return Boolean(n.subj?.includes(subj)) && (!n.min || num >= n.min * 100) && (!n.max || num < (n.max + 1) * 100);
     })
     .sort((a, b) => numbered(a)[1] - numbered(b)[1] || a.localeCompare(b));
 }
 const recent = (x) => Boolean(x && !x[7] && x[5]?.[0] + x[5]?.[1] + x[5]?.[2]);
+/** For a rule that takes one subject only ("all from any one of the following subject codes"): once some of its
+ *  courses count, what could still fill it is more of that subject (or its slashed partner, BME/SYDE). */
+const sameSubject = (n, row, codes) => {
+  const have = n.one && row?.got?.length ? numbered(row.got[0])?.[0] : null;
+  if (!have) return codes;
+  const group = (n.sg ?? []).find((g) => g.includes(have)) ?? [have];
+  return codes.filter((c) => group.includes(numbered(c)?.[0]));
+};
 
 /**
  * What could still meet each of a program's open requirements, for finding electives: [{key, where, label,
@@ -1492,8 +1648,9 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
     }
     if (n.r || n.info || n.ov || !(n.u || n.nc)) return;
     const k = leftOf(row.get(key), n);
-    if (n.subj || n.rg) push(key, where, n.t, k, fitting(n, courses).filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])), 'words');
-    else if (n.pl) push(key, where, n.t, k, listPool(program, sec, n.t), 'words');
+    // (Its subjects or ranges, and for "the list below or any PHYS course" its lists as well.)
+    const fits = sameSubject(n, row.get(key), [...new Set([...(n.pl ? listPool(program, sec, n.t, courses) : []), ...(n.subj || n.rg ? fitting(n, courses) : [])])]);
+    if (n.subj || n.rg || n.pl) push(key, where, n.t, k, fits.filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])), 'words');
   };
   const section = (x, key, path) => {
     if (x.skip) return;
@@ -1544,7 +1701,7 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
   // Courses to pick from instead of a placeholder: those that fit its subjects, or the lists it draws from.
   const cands = (n, sec) => {
     if (n.fa && !n.pl) return [];
-    const from = n.subj || n.rg ? fitting(n, courses) : n.pl ? [...new Set(listPool(program, sec, n.t))] : [];
+    const from = [...new Set([...(n.pl ? listPool(program, sec, n.t, courses) : []), ...(n.subj || n.rg ? fitting(n, courses) : [])])];
     return from.filter((c) => recent(courses[c]) && !inPlan(c));
   };
   const left = (r, n) => {
@@ -1601,7 +1758,7 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
     if (n.pl && !(n.subj || n.rg) && !at) k -= listed(sec);
     // "No more than 1.0 unit in the same discipline": placeholders take turns among its subjects.
     const phs = n.ms && n.subj?.length > 1 && n.subj.length <= 6 ? Array.from({ length: k }, (_, i) => `${n.subj[Math.floor((i * UNIT) / n.ms) % n.subj.length]}${n.min ? `${n.min}XX` : 'XXX'}`) : null;
-    if (k > 0) out.words.push({ key, count: k, ph: phFor(n), ...(phs ? { phs } : {}), text: n.t, at, cands: cands(n, sec).filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])) });
+    if (k > 0) out.words.push({ key, count: k, ph: phFor(n), ...(phs ? { phs } : {}), text: n.t, at, cands: sameSubject(n, row.get(key), cands(n, sec)).filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])) });
   };
   const section = (s, key, at) => {
     if (s.skip) return;

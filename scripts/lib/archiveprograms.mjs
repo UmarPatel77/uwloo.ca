@@ -159,7 +159,12 @@ export function wordsRule(text) {
   let m;
   // "1.5 units with the same subject forming a prerequisite chain of length three": not something the grid can
   // count, so a line to tick by hand.
-  if (/\bsame subject\b|\bprerequisite chain\b/i.test(t)) return { t };
+  // Computer Science's depth requirement is one the grid can check, either way of meeting it. (Other "in the same
+  // subject" lines are read with the rest: "two courses in the same subject from any of … subject codes: …".)
+  if (/\bwith the same subject\b|\bprerequisite chain\b/i.test(t)) {
+    const h = hints(t);
+    return h.dp ? h : { t };
+  }
   // "1.0 BIOL elective unit, 400-level", "0.5 ENGL unit: …" (with no courses left in it)
   if ((m = /^(\d+(?:\.\d+)?) ([A-Z]{2,8}) (?:elective )?units?\b(?:,? (\d)00-level(?: or (?:higher|above))?)?/.exec(t))) return { t, u: Number(m[1]), subj: [m[2]], ...(m[3] ? { min: Number(m[3]) } : {}) };
   // "6.0 elective units chosen from any subject", "Free elective courses: 6.5 units", "Electives totaling 0.5 unit"
@@ -191,6 +196,67 @@ export function wordsRule(text) {
   // "Completion of a total of 160 hours of in-school volunteer experience": asked for, but not in courses.
   return /^(?:successful )?completion of|^complete\b/i.test(t) && !/average/i.test(t) ? { t } : { t, info: 1 };
 }
+
+/**
+ * A plan's rules, tidied once its lines are read:
+ * - "Any PHYS course", a line of a list, goes to the rule that draws on the list ("4.0 units … from the following
+ *   list:" → those lists or any PHYS course); with no such rule before it, it's dropped as before.
+ * - Computer Science's two ways of meeting depth, which the calendar joins with "or", become one of the two.
+ */
+// A rule that picks from what comes after it: "four courses to be chosen, …, from:", "Three additional courses from".
+const CHOOSES_FROM = /^(?=.*\bfrom\b).*(?::|\bfrom|\bbelow\.?|\bfollowing)$/i;
+export function finishRules(nodes) {
+  const out = [];
+  const draws = (x) => Boolean(x && !x.g && !x.r && x.t && x.pl && (x.u || x.nc));
+  const all = nodes ?? [];
+  let carry = [];
+  all.forEach((n, k) => {
+    if (n.g) {
+      out.push({ ...n, i: finishRules(n.i) });
+      return;
+    }
+    if (n.anySubj) {
+      // The rule right after it (its list's lead), else the one before.
+      if (draws(all.slice(k + 1).find((x) => !x.anySubj))) carry.push(n.anySubj);
+      else {
+        const rule = out.findLast(draws);
+        if (rule) rule.subj = [...new Set([...(rule.subj ?? []), n.anySubj])];
+      }
+      return;
+    }
+    // "Three additional courses with ACTSC, AMATH, CO, PMATH, STAT subject codes, excluding the following:" and
+    // the courses under it: those are what the rule leaves out (no), not courses to take.
+    const left = all[k - 1];
+    if ((n.r === 'all' || n.r === 'list') && left && !left.g && !left.r && (left.u || left.nc) && /\b(?:excluding|except(?: for)?|other than) the following:?$/i.test(left.t ?? '')) {
+      const rule = out.at(-1);
+      rule.no = [...new Set([...(rule.no ?? []), ...n.c])];
+      return;
+    }
+    const last = out.at(-1);
+    // (Inside a group that is already "one of", the two stay as its choices.)
+    if (n.dp && last?.dp) out[out.length - 1] = { g: 'n', n: 1, i: [last, n] };
+    else if (draws(n)) {
+      out.push(carry.length ? { ...n, subj: [...new Set([...(n.subj ?? []), ...carry])] } : { ...n });
+      carry = [];
+    } else out.push(n.t && !n.r ? { ...n } : n);
+  });
+  // "four courses to be chosen, with at least two from the 200-level or above, … from:" and the lines of courses
+  // after it (paragraphs, not a list): those are what to choose from, not courses to take. Only where there are
+  // more of them than the rule asks for ("Three required courses:" over three stays as it is).
+  const chooses = (x) => !x.g && !x.r && x.t && (x.u || x.nc) && !x.subj && !x.rg && !x.no && !x.any && CHOOSES_FROM.test(x.t.trim());
+  const courses = (x) => (x.r === 'all' || x.r === 'n' || x.r === 'list' ? x.c : x.g && x.i.every((y) => courses(y)) ? x.i.flatMap(courses) : null);
+  for (let k = 0; k < out.length; k++) {
+    // (A rule that already has its list, from the items under it, keeps it.)
+    if (!chooses(out[k]) || out[k + 1]?.r === 'list') continue;
+    let end = k + 1;
+    while (end < out.length && courses(out[end])) end++;
+    const c = [...new Set(out.slice(k + 1, end).flatMap(courses))];
+    if (end === k + 1 || c.length <= (out[k].nc ?? Math.round(out[k].u / 0.5))) continue;
+    out.splice(k, end - k, { ...out[k], pl: 1 }, { r: 'list', c });
+  }
+  return out;
+}
+const finishSections = (secs) => (secs ?? []).map((s) => ({ ...s, r: finishRules(s.r), l: finishSections(s.l) }));
 
 // ---------------- lists ----------------
 
@@ -231,6 +297,10 @@ export function lineNodes(text) {
     .replace(/,?\s*\bor[.:]?$/i, '')
     .replace(/^(?:successful )?completion of (?=\d|at least|a minimum)/i, '');
   if (!t) return [];
+  // "Any PHYS course (see Note 3)", the last line of a list a rule draws on ("4.0 units … from the following
+  // list:"): every course of the subject is on it. Marked, for finishRules to give to that rule.
+  const anySubject = /^[Aa]ny (?:additional |other )?([A-Z]{2,8}) course(?:s|\(s\))?(?:\s*\([^)]*\))?\.?$/.exec(t);
+  if (anySubject) return [{ t, anySubj: anySubject[1] }];
   // "(0.5 unit) fourth-year seminar course: HLTH 421, HLTH 427, …": that many units of them.
   const share = /^\((\d+(?:\.\d+)?) units?\)\s*[^:]*:\s*/i.exec(t);
   if (share) {
@@ -253,6 +323,10 @@ export function lineNodes(text) {
     const parts = t.replace(/^either\s+/i, '').split(/,?\s+or\s+/).map(lineNodes).filter((x) => x.length);
     if (parts.length >= 2) return [{ g: 'n', n: 1, i: parts.map(asOne) }];
   }
+  // "CS 600- or 700-level courses", one of the things the BCS's "one additional course chosen from" lists: a course
+  // at those levels (the note after it, on when one may be taken, stays in its words).
+  const level = /^([A-Z]{2,8}) ((?:\d00-?,?\s*(?:or\s+|and\s+)?)*\d00)[- ]level courses?\b/.exec(t);
+  if (level) return [{ t, rg: [...level[2].matchAll(/(\d)00/g)].map((x) => [level[1], Number(x[1]) * 100, Number(x[1]) * 100 + 99]), nc: 1 }];
   const { items, ranges } = codesIn(t);
   if (!items.length) {
     if (ranges.length) {
@@ -364,7 +438,7 @@ export function listNodes(list) {
       continue;
     }
     // What each item under it asks, one node an item ("CS 136 and CS 136L" stay together).
-    const kids = nested
+    const under = nested
       .flatMap((l) => {
         const sub = itemsOf(l);
         const strays = sub.stray.map((x) => listNodes(x));
@@ -373,6 +447,9 @@ export function listNodes(list) {
       })
       .filter((x) => x.length)
       .map(asOne);
+    // "Any PHYS course", a line of the list: for the rule over the list (finishRules), not one of its courses.
+    out.push(...under.filter((k) => k.anySubj));
+    const kids = under.filter((k) => !k.anySubj);
     if (!kids.length) {
       out.push(...lineNodes(own));
       continue;
@@ -399,16 +476,33 @@ export function listNodes(list) {
     const counted = kind.all && /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten)\b/i.test(own) && !/distributed|plan-level|including|requirements/i.test(own) ? wordsRule(own) : null;
     // A count that is the rules under it ("six additional courses …:" over six courses) adds nothing.
     const lead = counted && (counted.nc || counted.u) && (counted.nc ?? Math.round((counted.u ?? 0) / 0.5)) !== termLoad(kids) ? [counted] : [];
+    // "1.0 unit Natural/Physical Sciences from:" over its own lines of courses, some of them a course with its
+    // lab: a list to choose from (every course on the lines), where there are more than it asks for.
+    const onlyCourses = (k) => Boolean(k.r) || (k.g && k.i.every(onlyCourses));
+    const picks = lead.length && !counted.subj && !counted.rg && CHOOSES_FROM.test(own.trim()) && kids.every(onlyCourses) ? [...codesOf(kids)] : [];
+    if (picks.length > (counted?.nc ?? Math.round((counted?.u ?? 0) / 0.5))) {
+      out.push({ ...counted, pl: 1 }, { r: 'list', c: picks });
+      continue;
+    }
     // "11 courses chosen from the following:" over lines of courses: all of their courses are the choices.
     const choices = (k) => (single(k) || alts(k) || LISTY.has(k) ? k.c : k.g === 'all' && k.i.every((x) => single(x) || alts(x) || LISTY.has(x) || (!x.r && !x.g)) ? k.i.flatMap((x) => x.c ?? []) : null);
     if (kind.n && kids.length < kind.n && kids.every(choices)) {
       out.push({ r: 'n', n: kind.n, c: [...new Set(kids.flatMap(choices))] });
       continue;
     }
+    // A list or a subject: "three courses (1.5 units) from the following:" over lines of courses and "any EASIA
+    // course(s)"; "six courses from any of CROAT, REES, RUSS, or courses on the list of … approved courses:". Every
+    // course on the lines is a choice ("RS 100, RS 204" is two), and so is every course of the subjects: the lead
+    // as a rule over that list (finishRules gives it the subjects of "any … course" lines).
+    const leadSubjects = kind.n && /\bor courses on the list\b/i.test(own) ? wordsRule(own).subj : null;
+    if (kind.n && (leadSubjects || under.some((k) => k.anySubj)) && /\bcourses?\b[^:]*\bfrom\b/i.test(own) && kids.every((k) => single(k) || alts(k) || k.r === 'all')) {
+      out.push({ t: own.replace(/:$/, ''), nc: kind.n, pl: 1, ...(leadSubjects ? { subj: leadSubjects } : {}) }, { r: 'list', c: [...new Set(kids.flatMap((k) => k.c))] });
+      continue;
+    }
     // Every item a course (or cross-listed course), or for "n of", lines of courses: a rule over them.
     if (kids.every((k) => single(k) || alts(k) || (kind.n && LISTY.has(k)))) {
       const c = [...new Set(kids.flatMap((k) => k.c))];
-      if (lead.length) out.push(...lead, { r: 'list', c });
+      if (lead.length) out.push(...lead.map((l) => (l.subj || l.rg || l.pl ? l : { ...l, pl: 1 })), { r: 'list', c });
       else if (kind.all && kids.every(single)) out.push({ r: 'all', c });
       else if (kind.all) out.push(...kids);
       else out.push({ r: 'n', n: kind.n, c });
@@ -762,6 +856,7 @@ export function archivePrograms(pages, { known = [], subjects = new Map() } = {}
         if (r.length) req = [{ h: pl.name, r, l: [] }];
       }
       if (!req.length) continue;
+      req = finishSections(req);
       // "at least eight academic course units (16 courses) in History, including:": the plan's total in History,
       // which the later calendars give as "Complete a total of 8.0 units of HIST courses" (tsub).
       let tsub = null;

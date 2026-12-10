@@ -181,8 +181,14 @@ const yearList = data.years ?? [];
 const years = yearList.map((y) => y.year).sort((a, b) => a - b);
 /** The calendar year whose rules apply to someone starting in a given Fall. */
 const yearFor = (y) => years.filter((x) => x <= y).at(-1) ?? years[0] ?? data.year;
+/** The calendars someone can follow: the one of the year they started, and each one since. */
+const calChoices = () => years.filter((y) => y >= yearFor(startYear()));
 async function loadYear() {
-  const y = yearFor(startYear());
+  // The calendar of the year someone started, unless they follow a later one (state.cal): when requirements change,
+  // a student can usually choose the newer calendar's.
+  const base = yearFor(startYear());
+  if (!(state.cal > base && years.includes(state.cal))) delete state.cal;
+  const y = state.cal ?? base;
   if (!sets.has(y)) {
     const info = yearList.find((x) => x.year === y);
     try {
@@ -199,6 +205,15 @@ async function loadYear() {
   linkGone();
 }
 const labelOf = (y) => yearList.find((x) => x.year === y)?.label ?? data.cat;
+/** Which calendar's rules the plans follow: said, and where there's a later one, chosen. */
+function calPicker() {
+  const base = yearFor(startYear());
+  const edge = base > startYear() ? 'the earliest here' : base < startYear() ? 'the newest here' : 'the year you started';
+  const all = calChoices();
+  const title = 'Requirements follow the calendar of the year you started. When they change you can usually follow a later calendar instead: your advisor makes the switch.';
+  if (all.length < 2) return `<span class="pw-cal t" title="${title}">${esc(labelOf(calYear))} rules${edge === 'the year you started' ? '' : ` (${edge})`}${calLink()}</span>`;
+  return `<label class="pw-calpick" title="${title}">Rules <select id="pw-cal">${all.map((y) => `<option value="${y}"${y === calYear ? ' selected' : ''}>${esc(labelOf(y))}${y === base ? ` · ${edge}` : ''}</option>`).join('')}</select></label><span class="pw-cal t">${calLink().replace(/^ · /, '')}</span>`;
+}
 // Courses as the engine sees them: C, plus the "counts as" overrides in the grid (MATH 117 = MATH 137), which make
 // two courses one the way a cross-listing does. equiv: code → the codes that stand for it. Both redone in analyze()
 // when the overrides change.
@@ -935,7 +950,7 @@ function barHtml() {
   const short = (n) => n.replace(/\s*\(.*$/, '');
   return `<div class="pw-bar">
   <label>Starts <select id="pw-start">${starts.map((t) => `<option value="${t}"${t === state.start ? ' selected' : ''}>${esc(E.termName(t))}</option>`).join('')}</select></label>
-  <span class="pw-cal t" title="Requirements follow the calendar of the year you started">${esc(labelOf(calYear))} rules${calYear > startYear() ? ' (the earliest here)' : calYear < startYear() ? ' (the newest here)' : ''}${calLink()}</span>
+  ${calPicker()}
   <label>Terms <select id="pw-seq">${cur ? '' : '<option value="" selected>Your own terms</option>'}<option value="regular"${cur === 'regular' ? ' selected' : ''}>Regular: Fall and Winter, Spring off · ${esc(yearsText(regLen.terms))}</option><option value="all"${cur === 'all' ? ' selected' : ''}>Every term, no breaks</option>${groups.map((g) => `<optgroup label="Co-op: ${esc(short(g.p.n))}">${g.opts.map((o) => `<option value="${esc(o.id)}"${cur === o.id ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</optgroup>`).join('')}</select></label>
   <label class="pw-from" title="Switching partway (out of co-op, into it, honours to general): terms before this stay as they are">from <select id="pw-from"><option value="0">the start</option>${state.rows.map((_, i) => (i ? `<option value="${i}"${seqFrom === i ? ' selected' : ''}>${esc(E.termName(termOf(i)))}${A.lv[i] ? ` (${A.lv[i]})` : ''}</option>` : '')).join('')}</select></label>
   <button type="button" class="pw-termsbtn" data-act="terms" title="Which terms you study, work or take off, one by one: an 8-month work term, a switch of sequence, the terms you’ve already done">Term by term…</button>
@@ -2119,7 +2134,9 @@ function checklistHtml(p, ev, k) {
     return `<li${x.no ? ' class="no"' : ''}>${esc(x.t)}${acts ? ` ${acts}` : ''}</li>`;
   });
   const subHtml = subs.length ? `<details class="pw-subs"><summary>Substitutions the calendar names <span class="t">${subs.length}</span></summary><ul>${subs.join('')}</ul><p class="t">Each says who it’s for. Marking one is an override (yellow): confirm it with your advisor.</p></details>` : '';
-  return `<details class="pw-box pw-check" open><summary><i class="pw-dot d${k % 8}"></i><b>${esc(p.n)}</b><span class="pw-prog"><span style="width:${done}%"></span></span><span class="t">${ev.have} of ${ev.need}${ev.unknown ? '+' : ''}</span></summary>${tu}${rows || '<p class="t">The calendar lists no courses by name for this one; see its page.</p>'}${subHtml}${averagesHtml(p, k)}<p class="t">${p.src ? `<a href="${esc(p.src)}" rel="noopener">All of its rules</a>, in the ${esc(labelOf(calYear))} calendar` : `<a href="/programs/${esc(p.s)}/">All of its rules</a>`}</p></details>`;
+  // Its Additional Constraints, word for word: what the checks above can't apply by themselves.
+  const adds = p.ac?.length ? `<details class="pw-subs pw-adds"><summary>What the calendar adds <span class="t">${p.ac.length}</span></summary><ul>${p.ac.map((t) => `<li>${esc(t)}</li>`).join('')}</ul><p class="t">Its Additional Constraints, in the calendar’s own words. The checks above don’t apply these: read them against your plan.</p></details>` : '';
+  return `<details class="pw-box pw-check" open><summary><i class="pw-dot d${k % 8}"></i><b>${esc(p.n)}</b><span class="pw-prog"><span style="width:${done}%"></span></span><span class="t">${ev.have} of ${ev.need}${ev.unknown ? '+' : ''}</span></summary>${tu}${rows || '<p class="t">The calendar lists no courses by name for this one; see its page.</p>'}${subHtml}${adds}${averagesHtml(p, k)}<p class="t">${p.src ? `<a href="${esc(p.src)}" rel="noopener">All of its rules</a>, in the ${esc(labelOf(calYear))} calendar` : `<a href="/programs/${esc(p.s)}/">All of its rules</a>`}</p></details>`;
 }
 
 /** A plan's minimum averages against the grades in the grid, and the degree's limit on failed courses. */
@@ -3537,6 +3554,13 @@ app.addEventListener('change', async (e) => {
     // Requirements follow the calendar of the year someone started.
     await loadYear();
     render();
+  } else if (t.id === 'pw-cal') {
+    // … or a later calendar they choose to follow.
+    state.cal = Number(t.value);
+    undo = null;
+    await loadYear();
+    render();
+    document.getElementById('pw-cal')?.focus();
   } else if (t.id === 'pw-seq' && t.value) {
     resequence(t.value, seqFrom, `${patternWords(t.value)}${seqFrom ? ` from ${E.termName(termOf(seqFrom))}` : ''}.`);
     render();

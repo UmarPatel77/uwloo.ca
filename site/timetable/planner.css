@@ -4,11 +4,16 @@
   --c4: #57058b; --c5: #4c5d00; --c6: #a8102f; --c7: #6b5000;
   --ppm: 0.9px; /* timetable height per minute */
 }
+/* (As in style.css: the device's dark setting unless Light was picked, and Dark when it was picked.) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --c0: #ff5cb0; --c1: #8aa6ff; --c2: #ff8c52; --c3: #4fcad6;
     --c4: #c49bff; --c5: #bccd52; --c6: #ff7a8a; --c7: #f3c93f;
   }
+}
+:root[data-theme="dark"] {
+  --c0: #ff5cb0; --c1: #8aa6ff; --c2: #ff8c52; --c3: #4fcad6;
+  --c4: #c49bff; --c5: #bccd52; --c6: #ff7a8a; --c7: #f3c93f;
 }
 @media (max-width: 40rem) { :root { --ppm: 0.72px; } }
 main:has(.pl) { max-width: 72rem; }

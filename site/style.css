@@ -17,8 +17,10 @@
   --pad: clamp(1rem, 4vw, 2.5rem);
   color-scheme: light dark;
 }
+/* Dark colours: when the device asks for them, unless Light was picked here; and when Dark was picked here (the
+   light/dark button and the footer's three choices set data-theme on <html>). The two lists are the same. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --paper: #161719;
     --ink: #e7e8e4;
     --muted: #a2a7ae;
@@ -32,6 +34,22 @@
     --f-env: #bccd52;
     --f-hea: #4fcad6;
   }
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #161719;
+  --ink: #e7e8e4;
+  --muted: #a2a7ae;
+  --rule: #33363a;
+  --soft: #222427;
+  --gold-ink: #f3c93f;
+  --f-mat: #ff5cb0;
+  --f-eng: #c49bff;
+  --f-art: #ff8c52;
+  --f-sci: #8aa6ff;
+  --f-env: #bccd52;
+  --f-hea: #4fcad6;
 }
 body.f-mat { --fac: var(--f-mat); }
 body.f-eng { --fac: var(--f-eng); }
@@ -91,6 +109,14 @@ p, li, dd { max-width: 70ch; }
 .give-gh .give-i { color: var(--f-mat); }
 .give-bmc { background: var(--gold); border-color: var(--gold); color: #1d1f22; }
 .give-bmc:hover { border-color: #1d1f22; }
+/* Light or dark: a round button in the header that switches, and three choices in the footer (the device's
+   setting, light, dark). */
+.theme { display: inline-flex; align-items: center; padding: 0.36rem; border: 1.5px solid var(--rule); border-radius: 999px; background: none; color: var(--ink); cursor: pointer; }
+.theme:hover { border-color: var(--ink); }
+.theme-row { margin-top: 0.6rem; }
+.theme-row button { padding: 0.1rem 0.55rem; margin: 0.15rem 0.1rem; border: 1.5px solid var(--rule); border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.theme-row button:hover { border-color: var(--ink); }
+.theme-row button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
 .give-row { margin: 1.2rem 0 0; }
 .give-row .give { font-size: 1rem; padding: 0.4rem 0.9rem; }
 .home-give .give-set { margin-left: 0.2rem; }
@@ -672,7 +698,8 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--gold); outline-offset:
 .kd-college { color: var(--f-env); }
 .kd-prereq { color: var(--f-hea); }
 .kd-theirs { color: var(--muted); }
-@media (prefers-color-scheme: dark) { .kd-uw { color: #1d1f22; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .kd-uw { color: #1d1f22; } }
+:root[data-theme="dark"] .kd-uw { color: #1d1f22; }
 .kdn { white-space: nowrap; margin-right: 0.35rem; }
 .el-when .kd { margin-right: 0.15rem; }
 .el-two { color: var(--ink); border-left: 3px solid var(--gold); padding-left: 0.5rem; margin-top: 0.2rem; }

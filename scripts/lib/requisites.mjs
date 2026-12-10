@@ -202,7 +202,10 @@ function liToNode(li) {
     // codes: ACTSC, AMATH, CO, CS, MATH, PMATH, STAT (excluding CS100 and MATH103)" names the two courses it leaves
     // out: read as a list, the rule became "pick from CS 100 and MATH 103" and lost its subjects.
     const found = codesIn(tail);
-    const listed = found.length && tail.replace(/\s+/g, '').toUpperCase().startsWith(found[0]) && !/\b(?:exclud|exclusive|except|other than)/i.test(tail);
+    // Nor when it holds a range: "Complete 1 course from the following: CS440-CS498, any CS course at the 600- or
+    // 700-level" is every course from CS 440 to CS 498, not those two. Left as words, Pathways reads the range.
+    const ranged = /[A-Z]{2,8} ?\d{3}[A-Z]?\s*[-–]\s*(?:[A-Z]{2,8} ?)?\d{3}/.test(tail);
+    const listed = found.length && !ranged && tail.replace(/\s+/g, '').toUpperCase().startsWith(found[0]) && !/\b(?:exclud|exclusive|except|other than)/i.test(tail);
     for (const code of listed ? found : []) {
       if (!seen.has(code)) {
         seen.add(code);

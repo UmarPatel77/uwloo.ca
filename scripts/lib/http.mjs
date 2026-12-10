@@ -141,7 +141,7 @@ export async function writeCache(path, value) {
   await writeFile(path, JSON.stringify(value));
 }
 
-export const ageDays = (iso) => (Date.now() - Date.parse(iso ?? 0)) / 86_400_000;
+export const ageDays = (iso, now = Date.now()) => (now - Date.parse(iso ?? 0)) / 86_400_000;
 
 /** A stable number from a string (FNV-1a), to give each key its own day. */
 export function spreadOf(key) {

@@ -29,6 +29,7 @@ export function shell({ title, description, path, body, faculty, builtAt, versio
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${THEME_BOOT}
 <title>${esc(title)}</title>
 ${description ? `<meta name="description" content="${esc(description)}">` : ''}
 ${path ? `<link rel="canonical" href="${SITE}${esc(path)}">` : ''}
@@ -55,7 +56,7 @@ ${head}
     <label class="vh" for="q">Go to a course code, or search courses</label>
     <span aria-hidden="true">uwloo.ca/</span><input id="q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false">
   </form>
-  <span class="give-set">${giveLinks()}</span>
+  <span class="give-set">${giveLinks()}${themeButton()}</span>
 </header>
 <main id="main">
 ${body}
@@ -64,6 +65,7 @@ ${body}
   <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>. <a href="/exchange/">Courses at other universities</a>.</p>
   <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <span class="give-set">${giveLinks({ long: true })}</span> <a href="/support/">Other ways to help</a></p>
+  ${themeChoices()}
 </footer>
 <script type="module" src="/app.js?v=${version}"></script>
 </body>
@@ -215,6 +217,16 @@ const CUP = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria
  * page (where a phone shows the drawings alone, so each link carries its name for a screen reader and as a tooltip),
  * in the footer, on the home page and on /support/.
  */
+// Light or dark. The choice is kept in this browser (uwloo.theme) and put on <html> before the page is drawn, so a
+// page never flashes the other colours; with no choice the device's setting decides, as it always has.
+export const THEME_BOOT = `<script>try{var t=localStorage.getItem('uwloo.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>`;
+const CONTRAST = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="currentColor" d="M8 1.8a6.2 6.2 0 0 1 0 12.4z"/></svg>';
+/** The header's button: switches to the other of light and dark (app.js). */
+export const themeButton = () => `<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours" title="Light or dark">${CONTRAST}</button>`;
+/** The footer's three choices; the one in force is marked by app.js. */
+export const themeChoices = () =>
+  `<p class="theme-row">Light or dark: <button type="button" data-theme-set="" aria-pressed="true">Same as my device</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></p>`;
+
 export function giveLinks({ long = false } = {}) {
   return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${HEART}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${CUP}<span>Buy me a coffee</span></a>`;
 }

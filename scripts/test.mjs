@@ -58,7 +58,7 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
     assert.equal(html.match(/class="give /g).length, 2, `${where}: once each`);
   }
   // The header's come last, after the box; a phone shows the drawings alone, so each link names itself.
-  assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><\/span>\n<\/header>/);
+  assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><button type="button" class="theme" data-theme-flip[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><\/button><\/span>\n<\/header>/);
   assert.match(part(page, '<footer>', '</footer>'), /uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span> <a href="\/support\/">Other ways to help<\/a>/);
   assert.match(giveLinks(), /<span>Sponsor<\/span>/);
   assert.match(giveLinks({ long: true }), /<span>Sponsor on GitHub<\/span>/);
@@ -4392,7 +4392,9 @@ test('archive programs: lines and lists of the older calendars as rules', async 
   assert.equal(wordsRule('5.5 units chosen from any subject, with a maximum of 1.5 lab units').any, 1);
   assert.deepEqual(wordsRule('A fine or performing arts course: FINE, MUSIC, THPERF'), { t: 'A fine or performing arts course: FINE, MUSIC, THPERF', nc: 1, subj: ['FINE', 'MUSIC', 'THPERF'] });
   assert.deepEqual(wordsRule('four 300-level HIST courses'), { t: 'four 300-level HIST courses', nc: 4, subj: ['HIST'], min: 3 });
-  assert.deepEqual(wordsRule('1.5 units with the same subject forming a prerequisite chain of length three'), { t: '1.5 units with the same subject forming a prerequisite chain of length three' });
+  // Computer Science's depth requirement, either way of meeting it, is checked (pathways' hints).
+  assert.deepEqual(wordsRule('1.5 units with the same subject forming a prerequisite chain of length three'), { t: '1.5 units with the same subject forming a prerequisite chain of length three', u: 1.5, dp: 'chain', ov: 1 });
+  assert.deepEqual(wordsRule('1.5 units with the same subject, including at least 0.5 unit at 300-level or higher'), { t: '1.5 units with the same subject, including at least 0.5 unit at 300-level or higher', u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 });
   // Lists: an item's courses stay together, "X, or" items are alternatives, "one course in each of three fields".
   assert.deepEqual(list('<ul><li>One of <ul><li>CS 116</li><li>CS 136 and CS 136L</li></ul></li></ul>'), [{ g: 'n', n: 1, i: [{ r: 'all', c: ['CS116'] }, { r: 'all', c: ['CS136', 'CS136L'] }] }]);
   assert.deepEqual(list('<ul><li>One of <ul><li>CS 115</li><li>CS 135</li></ul></li><li>All of <ul><li>CS 240</li><li>CS 241</li></ul></li></ul>'), [{ r: 'n', n: 1, c: ['CS115', 'CS135'] }, { r: 'all', c: ['CS240', 'CS241'] }]);
@@ -6331,4 +6333,227 @@ test('router: courses at other universities, and the CPA', () => {
   for (const p of ['/abroad', '/elsewhere/', '/transfer', '/lop', '/exchanges']) assert.equal(to(p), '/exchange/', p);
   assert.equal(to('/cpa/athabasca'), '/cpa/');
   for (const p of ['/failed', '/retake/', '/supplemental', '/supp', '/fail']) assert.equal(to(p), '/exchange/#fail-h', p);
+});
+
+// ---- Rules the calendar gives in a sentence (Dec 2026): ranges in a list, one subject, breadth and depth ----
+
+test('Kuali: a range after a colon is not a list of two courses', () => {
+  const html =
+    '<div><ul><li><span>Complete 1 of the following</span><ul><li data-test="ruleView-A"><div data-test="ruleView-A-result"><div>Complete 1 course from the following: CS440-CS498, any CS course at the 600- or 700-level (see Additional Constraints)</div></div></li><li data-test="ruleView-B"><div data-test="ruleView-B-result">Complete <span>1</span> of the following: <div><ul style="margin-top:5px;margin-bottom:5px"><li><span><a href="#/courses/view/x" target="_blank">CO487</a> - Applied Cryptography <span style="margin-left:5px">(0.50)</span></span></li></ul></div></div></li></ul></li></ul></div>';
+  const tree = kualiToTree(html);
+  // CS 440 and CS 498 are the ends of a range, not two courses to choose between: the sentence stays in words
+  // (which Pathways reads as a range), and the rule beside it keeps its course.
+  assert.deepEqual(tree[0].items.map((n) => n.type), ['text', 'rule']);
+  assert.equal(tree[0].items[0].text, 'Complete 1 course from the following: CS440-CS498, any CS course at the 600- or 700-level (see Additional Constraints)');
+  assert.deepEqual(tree[0].items[1].courses.map((c) => c.code), ['CO487']);
+  // Inactive courses listed in words are still read.
+  assert.deepEqual([...treeCodes(kualiToTree(fx['BUS247W.prerequisites']))], ['AFM101', 'BUS127W']);
+});
+
+test('pathways: rules in words keep their ranges, single subject, levels and totals', () => {
+  const h = (t) => {
+    const { t: _, ...rest } = PW.hints(t);
+    return rest;
+  };
+  // BCS List 1: every course from CS 440 to CS 498, and CS at the 600 and 700 levels.
+  assert.deepEqual(h('Complete 1 course from the following: CS440-CS498, any CS course at the 600- or 700-level (see Additional Constraints)'), { nc: 1, rg: [['CS', 440, 498], ['CS', 600, 699], ['CS', 700, 799]] });
+  assert.deepEqual(h('Choose any course from the following: CS440-CS498, any CS course at the 600- or 700-level (see Additional Constraints)'), { rg: [['CS', 440, 498], ['CS', 600, 699], ['CS', 700, 799]], ls: 1 });
+  // Courses named beside ranges count too; an exclusion isn't one of them.
+  assert.deepEqual(h('Complete 2 additional courses from: CO487, CS251 or CS251E, CS340-CS398, CS440-CS498.'), { nc: 2, rg: [['CS', 340, 398], ['CS', 440, 498]], cs: ['CO487', 'CS251', 'CS251E'] });
+  assert.deepEqual(h('Complete 2 additional CS courses chosen from CS440-CS489, CS499T'), { nc: 2, rg: [['CS', 440, 489]], cs: ['CS499T'] });
+  assert.deepEqual(h('Complete 3 additional CS courses chosen from CS340-CS398, CS440-CS489 (excluding CS 399)'), { nc: 3, no: ['CS399'], rg: [['CS', 340, 398], ['CS', 440, 489]] });
+  assert.deepEqual(h('Complete 3 additional CS courses chosen from CS340-CS398, CS440-CS489'), { nc: 3, rg: [['CS', 340, 398], ['CS', 440, 489]] });
+  // Applied Mathematics' subject concentration: the whole list (it used to stop at the first slash), one subject
+  // only, a slashed pair counting as one.
+  const conc = h('Subject concentration: Complete 4 additional courses, all from any one (and only one) of the following subject codes: AE, BIOL, BME/SYDE, CHE, CHEM, CIVE, EARTH, ECE, ECON, ENVE, GEOE, GEOG, ME/MTE, MNS, MSE, NE, PHYS');
+  assert.deepEqual(conc.subj, ['AE', 'BIOL', 'BME', 'SYDE', 'CHE', 'CHEM', 'CIVE', 'EARTH', 'ECE', 'ECON', 'ENVE', 'GEOE', 'GEOG', 'ME', 'MTE', 'MNS', 'MSE', 'NE', 'PHYS']);
+  assert.deepEqual([conc.nc, conc.one, conc.sg], [4, 1, [['BME', 'SYDE'], ['ME', 'MTE']]]);
+  assert.deepEqual(h('Complete 3 non-math courses, at least one of which is at the 200-, 300-, or 400-level, all from the same subject code, from the following choices: AE, BIOL, BME'), { nc: 3, subj: ['AE', 'BIOL', 'BME'], one: 1, al: { nc: 1, min: 2 } });
+  assert.deepEqual(h('Complete 1.0 unit of courses in the same subject from any of the following language and culture subject codes: ARABIC, ASL, CHINA'), { u: 1, subj: ['ARABIC', 'ASL', 'CHINA'], one: 1 });
+  // "Some of them at a level" is asked of those, not of all (al); a level for all of them stays (min).
+  assert.deepEqual(h('Complete 3.0 units of ANTH courses at the 300-level or above, 0.5 unit of which must be at the 400-level'), { u: 3, subj: ['ANTH'], al: { u: 0.5, min: 4 }, min: 3 });
+  assert.deepEqual(h('Complete 3.0 units of CHEM lecture courses, with a minimum of 1.0 unit at the 300-level or above.'), { u: 3, subj: ['CHEM'], al: { u: 1, min: 3 } });
+  assert.deepEqual(h('Complete 5 additional AMATH courses, at least 3 courses must be at the 300- or 400-level'), { nc: 5, subj: ['AMATH'], al: { nc: 3, min: 3 } });
+  assert.deepEqual(h('Complete nine additional courses from COMMST or DAC, three of which must be at the 400-level'), { nc: 9, subj: ['COMMST', 'DAC'], al: { nc: 3, min: 4 } });
+  assert.deepEqual(h('Complete 2.5 units from the list of approved courses, where at least two courses must be at the 200-, 300-, or 400-level'), { u: 2.5, al: { nc: 2, min: 2 }, pl: 1 });
+  assert.deepEqual(h('Complete 2 AMATH courses at the 300- or 400-level'), { nc: 2, subj: ['AMATH'], min: 3 });
+  // Subject lists after a clause, non-math courses, faculties by name, a cap on one subject, a total over earlier courses.
+  assert.deepEqual(h('Complete 2.0 units from the following subject codes, with at least 1.5 units at the 300-level or higher: BIOL, CHEM, EARTH, PHYS, SCI'), { u: 2, subj: ['BIOL', 'CHEM', 'EARTH', 'PHYS', 'SCI'], al: { u: 1.5, min: 3 } });
+  assert.deepEqual(h('Complete 5.25 units of Science courses from the following subjects: BIOL, CHEM, EARTH, MNS, PHYS, SCI (see Additional Constraints)'), { u: 5.25, subj: ['BIOL', 'CHEM', 'EARTH', 'MNS', 'PHYS', 'SCI'] });
+  assert.deepEqual(h('Complete 1.0 unit of additional non-math courses'), { u: 1, nm: 1 });
+  assert.deepEqual(h('Complete 1.0 unit of courses, in any combination, chosen from the following Faculties: Environment, Health, Science.'), { u: 1, fa: 1, fac: ['env', 'hea', 'sci'] });
+  assert.deepEqual(h('Complete 1.0 unit of courses, in any combination, chosen from the Faculty of Arts, or from the following subject codes: BET, BUS, COMM, STV.'), { u: 1, subj: ['BET', 'BUS', 'COMM', 'STV'], fa: 1, fac: ['art'] });
+  assert.equal(h('Complete four electives to be chosen, with no more than two in the same subject, from:').ms, 1);
+  assert.deepEqual(h('Complete 10 math courses at the 300- or 400-level from the following subject codes (including any taken to satisfy the above requirements): ACTSC, AMATH, CO'), { nc: 10, subj: ['ACTSC', 'AMATH', 'CO'], min: 3, ov: 1 });
+  // Depth, in either wording; and the list-or-subject sentence of Applied Mathematics' specializations.
+  assert.deepEqual(h('Complete 1.5 units with the same subject, including a minimum of 0.5 unit at 300-level or above;'), { u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 });
+  assert.deepEqual(h('or complete 1.5 units with the same subject forming a prerequisite chain of length three.'), { u: 1.5, dp: 'chain', ov: 1 });
+  const said = PW.proseRules('<p>Complete a total of 4.0 units, from the list of courses below or any PHYS course. At least 2.0 units must be at the 300- or 400-level.</p>');
+  assert.deepEqual(said, [{ t: 'Complete a total of 4.0 units, from the list of courses below or any PHYS course. At least 2.0 units must be at the 300- or 400-level.', u: 4, subj: ['PHYS'], al: { u: 2, min: 3 }, pl: 1 }]);
+  assert.deepEqual(PW.proseRules('<p>Complete a total of 4.0 units.</p>'), []);
+  assert.deepEqual(PW.mathUnits('<ul><li>Complete a minimum of 13.0 units of math courses.</li><li>Complete a minimum of 5.0 units of non-math courses.</li></ul>'), { mu: 13, nmu: 5 });
+  assert.deepEqual(PW.mathUnits('<p>Complete a total of 20.0 units.</p>'), {});
+  assert.deepEqual(PW.proseItems('<ul><li>Students may only complete one course from any cross-listed set.</li><li>For the subject concentration requirement, a set of four courses from another academic unit may be eligible:<ul><li>subject to approval by the advisor.</li></ul></li></ul><p>See <a href="#">Course Subjects</a>.</p>'), [
+    'Students may only complete one course from any cross-listed set.',
+    'For the subject concentration requirement, a set of four courses from another academic unit may be eligible:',
+    'subject to approval by the advisor.',
+    'See Course Subjects .',
+  ]);
+  // A course a rule names beside its ranges is one it fits, on course pages too.
+  assert.deepEqual(PW.fittingCodes({ rg: [['CS', 440, 489]], cs: ['CS499T'] }, ['CS341', 'CS452', 'CS499R', 'CS499T']), ['CS452', 'CS499T']);
+});
+
+test('pathways: Computer Science breadth and depth, from the table under Graduation Requirements', () => {
+  const table =
+    '<h4>Breadth and Depth Requirement</h4><h5>Breadth Requirement</h5><table><tbody><tr><th>Requirement</th><th>Units Required</th><th>Subject Codes</th></tr><tr><td>Humanities</td><td>1.0 unit</td><td>CLAS, ENGL, PHIL</td></tr><tr><td>Pure Sciences</td><td>0.5 unit</td><td>BIOL, PHYS</td></tr><tr><td>Social Sciences</td><td>1.0 unit</td><td>ECON, PSYCH</td></tr></tbody></table>';
+  const notes = '<h5>Additional Constraints</h5><ol><li>No course can satisfy more than one of the breadth requirements.</li><li>Undergraduate Communication Requirement\'s List 1 courses do not satisfy the Humanities breadth requirement.</li></ol>';
+  const bcs = PW.breadthDepth(`${table}<h5>Depth Requirement</h5><ul><li>Complete 1 of the following: <div><ul><li>1.5 units with the same subject, including at least 0.5 unit at 300-level or higher</li><li>1.5 units with the same subject forming a prerequisite chain of length three</li></ul></div></li></ul>${notes}`, ['COMMST100', 'ENGL109', 'EMLS101R']);
+  assert.deepEqual(bcs.slice(0, 3), [
+    { t: 'Humanities: 1.0 unit from CLAS, ENGL, PHIL', u: 1, subj: ['CLAS', 'ENGL', 'PHIL'], no: ['ENGL109'] },
+    { t: 'Pure Sciences: 0.5 units from BIOL, PHYS', u: 0.5, subj: ['BIOL', 'PHYS'] },
+    { t: 'Social Sciences: 1.0 unit from ECON, PSYCH', u: 1, subj: ['ECON', 'PSYCH'] },
+  ]);
+  assert.deepEqual(bcs[3], { g: 'n', n: 1, i: [{ t: '1.5 units with the same subject, including at least 0.5 unit at 300-level or higher', u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 }, { t: '1.5 units with the same subject forming a prerequisite chain of length three', u: 1.5, dp: 'chain', ov: 1 }] });
+  assert.deepEqual(bcs.slice(4).map((n) => n.info), [1, 1], 'the calendar\'s own conditions, as notes');
+  // The BMath plan says depth in one sentence, before the table.
+  const bmath = PW.breadthDepth(`<h4>Breadth and Depth Requirement</h4><h5>Depth Requirement</h5><p>Complete 1.5 units with the same subject, including a minimum of 0.5 unit at 300-level or above; or complete 1.5 units with the same subject forming a prerequisite chain of length three.</p>${table.replace('<h4>Breadth and Depth Requirement</h4>', '')}`);
+  assert.deepEqual(bmath.at(-1).i.map((n) => n.dp), ['level', 'chain']);
+  assert.equal(bmath[0].no, undefined, 'no List 1 note, no exclusion');
+  assert.equal(PW.breadthDepth('<p>Complete a total of 20.0 units.</p>'), null);
+
+  // In the grid. Catalog rows: [title, units, prereq tree, …, cross-listed at 6].
+  const row = (pre = 0, cross = []) => ['', 0.5, pre, 0, 0, [1, 1, 1], cross, 0];
+  const need = (c) => [{ g: 'n', n: 1, i: [{ r: 'n', n: 1, c: [c, 'COMM103'] }] }];
+  const C = { ENGL109: row(), PHIL145: row(), CLAS104: row(), PSYCH101: row(), ECON101: row(), ECON201: row(need('ECON101')), ECON301: row(need('ECON201')), ECON371: row(), PHYS121: row(), CS135: row(), PHYS467: row(0, ['CS467']), CS467: row(0, ['PHYS467']) };
+  const plan = { s: 'bcs', n: 'BCS', t: 'Major', req: [{ h: 'Required Courses', r: [{ g: 'all', i: [{ t: 'Complete a total of 5.0 units of non-math courses satisfying the Breadth and Depth Requirement', u: 5, nm: 1, ov: 1 }, ...bcs] }], l: [] }] };
+  const P = (...codes) => new Map(codes.map((c) => [c, {}]));
+  const rows = (ev, re) => ev.rows.find((r) => re.test(r.text ?? ''));
+  const ev = PE.evaluate(plan, P('ENGL109', 'PHIL145', 'CLAS104', 'PSYCH101', 'ECON101', 'ECON201', 'ECON301', 'PHYS121', 'CS135', 'PHYS467'), { courses: C });
+  assert.deepEqual(rows(ev, /^Humanities/).got, ['CLAS104', 'PHIL145'], 'ENGL 109 is on the Communication Requirement\'s List 1');
+  assert.deepEqual(rows(ev, /^Pure Sciences/).got, ['PHYS121'], 'PHYS 467 is cross-listed with CS 467: a math course');
+  assert.equal(rows(ev, /^Social Sciences/).sum, 1);
+  assert.deepEqual([rows(ev, /300-level or higher/).sum, rows(ev, /300-level or higher/).got], [1.5, ['ECON301', 'ECON201', 'ECON101']]);
+  assert.deepEqual(rows(ev, /5\.0 units of non-math/).got, ['ENGL109', 'PHIL145', 'CLAS104', 'PSYCH101', 'ECON101', 'ECON201', 'ECON301', 'PHYS121'], 'CS and cross-listed-with-CS courses are math courses');
+  assert.deepEqual([ev.need, ev.have, ev.unknown], [5, 5, true], 'five breadth courses, all planned; the 5.0-unit total is still short');
+  // Depth by level needs 0.5 unit at the 300 level; by chain, each course a prerequisite of the next.
+  const flat = PE.evaluate(plan, P('ECON101', 'ECON201', 'ECON371'), { courses: { ...C, ECON201: row() } });
+  assert.equal(rows(flat, /300-level or higher/).sum, 1.5);
+  const low = PE.evaluate({ ...plan, req: [{ h: 'Depth', r: [bcs[3].i[0]], l: [] }] }, P('PSYCH101', 'ECON101', 'ECON201'), { courses: C });
+  assert.equal(low.rows[1].sum, 1, 'two ECON courses: 1.0 of the 1.5 units');
+  const lowThree = PE.evaluate({ ...plan, req: [{ h: 'Depth', r: [bcs[3].i[0]], l: [] }] }, P('ECON101', 'ECON201', 'ECON202'), { courses: { ...C, ECON202: row() } });
+  assert.deepEqual([lowThree.rows[1].sum, lowThree.unknown], [1, true], 'three, none at the 300 level: still short by the 0.5 unit it must have there');
+  const chain = PE.evaluate({ ...plan, req: [{ h: 'Depth', r: [bcs[3].i[1]], l: [] }] }, P('ECON101', 'ECON201', 'ECON301', 'ECON371'), { courses: C });
+  assert.deepEqual([chain.rows[1].sum, chain.rows[1].got, chain.unknown], [1.5, ['ECON101', 'ECON201', 'ECON301'], false]);
+  const noChain = PE.evaluate({ ...plan, req: [{ h: 'Depth', r: [bcs[3].i[1]], l: [] }] }, P('ECON101', 'ECON201', 'ECON371'), { courses: C });
+  assert.deepEqual([noChain.rows[1].sum, noChain.unknown], [1, true], 'ECON 371 doesn\'t follow ECON 201');
+});
+
+test('pathways engine: one subject only, ranges with named courses, some at a level, a list or a subject', () => {
+  const P = (...codes) => new Map(codes.map((c) => [c, {}]));
+  const one = (r, planned, opts = {}) => PE.evaluate({ s: 'p', n: 'P', t: 'Major', req: [{ h: 'Rules', r, l: [] }] }, planned, opts);
+  const first = (ev) => ev.rows.find((x) => x.kind === 'count' || x.kind === 'units');
+  // Applied Mathematics' subject concentration: PHYS counts; two subjects don't add up; BME/SYDE are one.
+  const conc = { t: 'Subject concentration', nc: 4, subj: ['BIOL', 'BME', 'SYDE', 'CHEM', 'PHYS'], one: 1, sg: [['BME', 'SYDE']] };
+  assert.deepEqual(first(one([conc], P('PHYS121', 'PHYS122', 'PHYS234', 'PHYS256'))).got, ['PHYS121', 'PHYS122', 'PHYS234', 'PHYS256']);
+  assert.deepEqual(first(one([conc], P('PHYS121', 'PHYS122', 'CHEM120', 'CHEM123', 'CHEM266'))).got, ['CHEM120', 'CHEM123', 'CHEM266'], 'the subject with the most, and only it');
+  assert.equal(first(one([conc], P('BME101', 'BME122', 'SYDE192', 'SYDE252'))).got.length, 4);
+  // BCS List 1, and a list given as ranges that another rule draws on.
+  const list1 = { t: 'Complete 1 course from the following: CS440-CS498, any CS course at the 600- or 700-level', nc: 1, rg: [['CS', 440, 498], ['CS', 600, 699], ['CS', 700, 799]] };
+  for (const c of ['CS486', 'CS698', 'CS798']) assert.deepEqual(first(one([list1], P(c))).got, [c]);
+  assert.deepEqual(first(one([list1], P('CS341', 'CS499T'))).got, []);
+  const drawn = PE.evaluate({ s: 'p', n: 'P', t: 'Major', req: [{ h: 'Required Courses', r: [{ t: 'Complete 1 additional course from the options in List 1', nc: 1, pl: 1 }], l: [{ h: 'List 1', r: [{ t: 'Choose any course from the following: CS440-CS498', rg: [['CS', 440, 498]], ls: 1 }], l: [] }] }] }, P('CS341', 'CS486'));
+  assert.deepEqual([first(drawn).got, drawn.need, drawn.have], [['CS486'], 1, 1]);
+  assert.equal(drawn.rows.find((x) => /Choose any course/.test(x.text ?? '')).kind, 'info', 'the list itself asks for nothing');
+  // Courses named beside ranges.
+  const mixed = { t: 'Complete 2 additional CS courses chosen from CS440-CS489, CS499T', nc: 2, rg: [['CS', 440, 489]], cs: ['CS499T'] };
+  assert.deepEqual(first(one([mixed], P('CS499T', 'CS451', 'CS499R'))).got, ['CS451', 'CS499T']);
+  // Some of them at a level: those first; short of them, room is left.
+  const some = { t: '4.0 units from the list below or any PHYS course, at least 2.0 at the 300- or 400-level', u: 4, pl: 1, subj: ['PHYS'], al: { u: 2, min: 3 } };
+  const list = { r: 'any', c: ['AMATH271', 'AMATH373'] };
+  assert.equal(first(one([some, list], P('AMATH271', 'PHYS234', 'PHYS256', 'PHYS358', 'AMATH373', 'PHYS334', 'PHYS359', 'PHYS363'))).sum, 4, 'the list and any PHYS course');
+  assert.equal(first(one([some, list], P('AMATH271', 'PHYS121', 'PHYS122', 'PHYS234', 'PHYS236', 'PHYS242', 'PHYS256', 'PHYS263'))).sum, 2, 'none at the 300 level: short by those 2.0 units');
+  const count = { t: 'Complete 3 non-math courses, at least one of which is at the 200-level, all from the same subject code', nc: 3, subj: ['PHYS', 'CHEM'], one: 1, al: { nc: 1, min: 2 } };
+  assert.deepEqual(first(one([count], P('PHYS121', 'PHYS122', 'PHYS234'))).got, ['PHYS234', 'PHYS121', 'PHYS122']);
+  assert.deepEqual(first(one([count], P('PHYS111', 'PHYS121', 'PHYS122'))).got, ['PHYS111', 'PHYS121']);
+  assert.deepEqual(first(one([count], P('PHYS111', 'PHYS121', 'PHYS122', 'CHEM120', 'CHEM123', 'CHEM266'))).got, ['CHEM266', 'CHEM120', 'CHEM123'], 'the subject that can finish it');
+  // A cap on one subject, for a count of courses; a total over courses the rules above already count.
+  const capped = { t: 'four electives, with no more than two in the same subject, from:', nc: 4, pl: 1, ms: 1 };
+  assert.deepEqual(first(one([capped, { r: 'list', c: ['PSCI252', 'PSCI282', 'PSCI283', 'HIST268', 'ECON231'] }], P('PSCI252', 'PSCI282', 'PSCI283', 'HIST268'))).got, ['PSCI252', 'PSCI282', 'HIST268']);
+  const total = one([{ r: 'all', c: ['STAT330', 'CO342'] }, { t: 'Complete 3 math courses at the 300-level (including any taken to satisfy the above requirements)', nc: 3, subj: ['STAT', 'CO', 'PMATH'], min: 3, ov: 1 }], P('STAT330', 'CO342', 'PMATH347'));
+  assert.deepEqual([total.need, total.have, total.unknown, total.rows.at(-1).got.length], [2, 2, false, 3]);
+  // Faculties, where the build knows each subject's; non-math courses; a Mathematics plan's two minimums.
+  const fac = { t: 'Complete 1.0 unit from the following Faculties: Environment, Health, Science.', u: 1, fa: 1, fac: ['env', 'hea', 'sci'] };
+  assert.equal(first(one([fac], P('BIOL130', 'KIN100', 'PHIL145'), { faculty: { BIOL: 'sci', KIN: 'hea', PHIL: 'art' } })).sum, 1);
+  assert.equal(one([fac], P('BIOL130', 'KIN100')).rows.at(-1).kind, 'text', 'with no map of subjects to faculties it stays a line to tick');
+  assert.deepEqual(first(one([{ t: 'Complete 1.0 unit of additional non-math courses', u: 1, nm: 1 }], P('CS135', 'MATH137', 'ECON101', 'MTHEL131', 'COMM101'))).got, ['ECON101', 'MTHEL131'], 'COMM and MTHEL are non-math');
+  const mins = PE.evaluate({ s: 'p', n: 'P', t: 'Major', mu: 1.5, nmu: 1, req: [{ h: 'Required', r: [{ r: 'all', c: ['MATH137'] }], l: [] }] }, P('MATH137', 'MATH138', 'ECON101'));
+  assert.deepEqual(mins.rows.filter((x) => /^A minimum of/.test(x.text)).map((x) => [x.text, x.sum]), [['A minimum of 1.5 units of math courses', 1], ['A minimum of 1.0 units of non-math courses', 0.5]]);
+  assert.equal(mins.unknown, true);
+  assert.deepEqual([...PE.MATH_SUBJECTS].sort(), ['ACTSC', 'AMATH', 'CO', 'CS', 'MATBUS', 'MATH', 'PMATH', 'STAT']);
+  // What could still fill a one-subject rule: any of its subjects at first, then more of the one that counts.
+  const row = (subj) => ['', 0.5, 0, 0, 0, [1, 1, 1], [], 0];
+  const cat = Object.fromEntries(['PHYS121', 'PHYS122', 'PHYS234', 'CHEM120', 'BME101', 'SYDE192'].map((c) => [c, row()]));
+  const concPlan = { s: 'p', n: 'P', t: 'Major', req: [{ h: 'Rules', r: [{ ...conc, nc: 2 }], l: [] }] };
+  const open = (planned) => PE.pools(concPlan, planned, { courses: cat }).flatMap((x) => x.codes);
+  assert.deepEqual(open(P()), ['PHYS121', 'CHEM120', 'PHYS122', 'BME101', 'SYDE192', 'PHYS234'].sort((a, b) => a.slice(-3) - b.slice(-3) || a.localeCompare(b)));
+  assert.deepEqual(open(P('PHYS121')), ['PHYS122', 'PHYS234']);
+  assert.deepEqual(open(P('BME101')), ['SYDE192'], 'its slashed partner counts as the same subject');
+  // A later calendar the plans follow is kept with the grid, when it is a year.
+  const kept = (cal) => PE.cleanState({ v: 1, start: '1249', rows: [{ k: 's', c: ['MATH137'] }], plans: [], ticked: [], cal }, { slots: 7, types: ['Major', 'Minor'] })?.cal;
+  assert.deepEqual([kept(2025), kept('2025'), kept(12), kept(undefined)], [2025, undefined, undefined, undefined]);
+});
+
+test('archive programs: lists a rule draws on, "any PHYS course", exclusions and depth', async () => {
+  const { lineNodes, listNodes, finishRules } = await import('./lib/archiveprograms.mjs');
+  const { parseHtml } = await import('./lib/requisites.mjs');
+  const list = (html) => finishRules(listNodes(parseHtml(html)));
+  // "Any PHYS course" is a line of the list; the rule over the list takes every PHYS course too.
+  assert.deepEqual(lineNodes('Any PHYS course (see Note 3)'), [{ t: 'Any PHYS course (see Note 3)', anySubj: 'PHYS' }]);
+  const spec = list('<ul><li>4.0 units, at least 2.0 units of which are at the 300- or 400-level, from the following list: <ul><li>AMATH 271</li><li>AMATH 473/PHYS 454</li><li>Any PHYS course (see Note 3)</li></ul></li></ul>');
+  assert.deepEqual(spec, [{ t: '4.0 units, at least 2.0 units of which are at the 300- or 400-level, from the following list:', u: 4, al: { u: 2, min: 3 }, pl: 1, subj: ['PHYS'] }, { r: 'list', c: ['AMATH271', 'AMATH473', 'PHYS454'] }]);
+  const diploma = list('<ul><li>three courses (1.5 units) from the following: <ul><li>any EASIA course(s) (see Note)</li><li>GEOG 215</li><li>PSCI 259, PSCI 358, PSCI 479</li><li>RS 100, RS 204</li></ul></li></ul>');
+  assert.deepEqual(diploma, [{ t: 'three courses (1.5 units) from the following', nc: 3, pl: 1, subj: ['EASIA'] }, { r: 'list', c: ['GEOG215', 'PSCI259', 'PSCI358', 'PSCI479', 'RS100', 'RS204'] }]);
+  // A course with its lab under "one course from" stays a pair (no "any … course" line, no subjects in the lead).
+  const labs = list('<ul><li>one course from List A: <ul><li>BIOL 201</li><li>KIN 100 and KIN 100L</li></ul></li></ul>');
+  assert.deepEqual(labs, [{ g: 'n', n: 1, i: [{ r: 'all', c: ['BIOL201'] }, { r: 'all', c: ['KIN100', 'KIN100L'] }] }]);
+  // Paragraphs of courses after "… to be chosen … from:" are what to choose from, where there are more than asked for.
+  const lead = { t: 'four courses to be chosen, with at least two from the 200-level or above, from:', nc: 4, al: { nc: 2, min: 2 } };
+  assert.deepEqual(finishRules([lead, { r: 'all', c: ['AFM121'] }, { r: 'n', n: 1, c: ['AFM333', 'ARBUS301'] }, { r: 'all', c: ['ECON231', 'ECON332', 'ECON436'] }]), [{ ...lead, pl: 1 }, { r: 'list', c: ['AFM121', 'AFM333', 'ARBUS301', 'ECON231', 'ECON332', 'ECON436'] }]);
+  const three = [{ t: 'Three courses from:', nc: 3 }, { r: 'all', c: ['FR151', 'FR152', 'FR192A'] }];
+  assert.deepEqual(finishRules(three), three, 'three of three: required, as written');
+  // The courses under "excluding the following:" are left out, not required.
+  assert.deepEqual(finishRules([{ t: 'Three additional courses with ACTSC, CO subject codes, excluding the following:', nc: 3, subj: ['ACTSC', 'CO'] }, { r: 'all', c: ['ACTSC221', 'CO380'] }]), [{ t: 'Three additional courses with ACTSC, CO subject codes, excluding the following:', nc: 3, subj: ['ACTSC', 'CO'], no: ['ACTSC221', 'CO380'] }]);
+  // The two ways of meeting depth, joined by "or" in the calendar, are one of the two.
+  const depth = finishRules([lineNodes('1.5 units with the same subject, including at least 0.5 unit at 300-level or higher'), lineNodes('1.5 units with the same subject forming a prerequisite chain of length three')].flat());
+  assert.deepEqual([depth.length, depth[0].g, depth[0].n, depth[0].i.map((n) => n.dp)], [1, 'n', 1, ['level', 'chain']]);
+  // "CS 600- or 700-level courses", one of the BCS's choices; "in the same subject" lines are read like the rest.
+  assert.deepEqual(lineNodes('CS 600- or 700-level courses'), [{ t: 'CS 600- or 700-level courses', rg: [['CS', 600, 699], ['CS', 700, 799]], nc: 1 }]);
+  const same = lineNodes('two courses in the same subject from any of the following language and culture subject codes: ARABIC, CHINA')[0];
+  assert.deepEqual([same.nc, same.subj, same.one], [2, ['ARABIC', 'CHINA'], 1]);
+});
+
+test('light or dark: a choice is applied before the page is drawn, and the stylesheets obey it', async () => {
+  const { shell, THEME_BOOT } = await import('./lib/render.mjs');
+  const page = shell({ title: 't', path: '/cs135/', body: '', builtAt: new Date('2026-12-01'), version: 'v' });
+  assert.ok(page.includes(THEME_BOOT) && page.indexOf(THEME_BOOT) < page.indexOf('rel="stylesheet"'), 'set before any stylesheet loads, so the other colours never flash');
+  assert.match(THEME_BOOT, /localStorage\.getItem\('uwloo\.theme'\)/);
+  assert.match(page, /<span class="give-set">.*<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours"/s);
+  assert.match(page, /<p class="theme-row">Light or dark: <button type="button" data-theme-set="" aria-pressed="true">Same as my device<\/button><button type="button" data-theme-set="light" aria-pressed="false">Light<\/button><button type="button" data-theme-set="dark" aria-pressed="false">Dark<\/button><\/p>\s*<\/footer>/);
+  // Every dark rule comes twice with the same declarations: for the device's setting unless Light was picked, and
+  // for Dark picked here.
+  const decls = (block) => [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => `${m[1]}:${m[2].trim()}`);
+  for (const file of ['../site/style.css', '../site/pathways/app.css', '../site/timetable/planner.css']) {
+    const css = readFileSync(new URL(file, import.meta.url), 'utf8');
+    const device = /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}/.exec(css);
+    const picked = /^:root\[data-theme="dark"\] \{([^}]*)\}/m.exec(css);
+    assert.ok(device && picked, file);
+    assert.deepEqual(decls(picked[1]), decls(device[1]), file);
+    assert.ok(decls(device[1]).length >= 8, file);
+    assert.doesNotMatch(css, /@media \(prefers-color-scheme: dark\) \{\s*(?::root \{|\.)/, `${file}: no dark rule that ignores the choice`);
+  }
+  const style = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
+  assert.match(style, /:root\[data-theme="light"\] \{ color-scheme: light; \}/);
+  assert.match(style, /:root\[data-theme="dark"\] \{\s*color-scheme: dark;/);
+  const app = readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const THEME_KEY = 'uwloo\.theme';/);
 });

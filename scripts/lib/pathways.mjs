@@ -52,7 +52,25 @@ export function kindOf(lead) {
 const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 const NUMBER = 'one|two|three|four|five|six|seven|eight|nine|ten';
 const SUBJ = '[A-Z]{2,8}';
-const SUBJ_LIST = `${SUBJ}(?:\\s*(?:,|or|and|, or|, and)\\s*${SUBJ})*`;
+// (A slash joins two codes that count as one: "BME/SYDE", "ME/MTE", "AMATH/PHYS electives".)
+const SUBJ_LIST = `${SUBJ}(?:\\s*(?:,|/|or|and|, or|, and)\\s*${SUBJ})*`;
+/** A level's worth of course numbers, "600- or 700-level" → [600, 799] each: [[600, 699], [700, 799]]. */
+const levelRanges = (words) => [...String(words).matchAll(/(\d)00/g)].map((x) => [Number(x[1]) * 100, Number(x[1]) * 100 + 99]);
+const NUM_RANGE = new RegExp(`(${SUBJ}) ?(\\d{3})\\s*[-–]\\s*(?:${SUBJ} ?)?(\\d{3})`, 'g');
+const ANY_AT_LEVEL = new RegExp(`\\bany (${SUBJ}) courses? at the ((?:\\d00-?,?\\s*(?:or\\s+|and\\s+)?)*\\d00)[- ]level`, 'g');
+/** The ranges of course numbers a rule names: "CS440-CS498, any CS course at the 600- or 700-level" → CS 440–498,
+ *  600–699 and 700–799. levels: true when its level words were part of that list, so they limit nothing else. */
+function rangesIn(t) {
+  const ranges = [...t.matchAll(NUM_RANGE)].map((x) => [x[1], Number(x[2]), Number(x[3])]);
+  let levels = false;
+  if (ranges.length) {
+    for (const x of t.matchAll(ANY_AT_LEVEL)) {
+      for (const [lo, hi] of levelRanges(x[2])) ranges.push([x[1], lo, hi]);
+      levels = true;
+    }
+  }
+  return { ranges, levels };
+}
 
 /**
  * Words in a rule → what the planner can do with them: a level ("level 3A or higher"), a plan to be enrolled
@@ -78,6 +96,13 @@ export function hints(text) {
     return h;
   }
   const num = (x) => (NUMBER_WORDS[x.toLowerCase()] ?? Number(x));
+  // Computer Science's depth requirement, either way of meeting it: "1.5 units with the same subject, including at
+  // least 0.5 unit at 300-level or higher", "1.5 units with the same subject forming a prerequisite chain of length
+  // three". Both look at courses other rules use too (ov), and only at non-math ones.
+  // (The BMath plan words them in one sentence: "Complete 1.5 units with the same subject, including a minimum of 0.5
+  // unit at 300-level or above; or complete 1.5 units with the same subject forming a prerequisite chain…".)
+  if ((m = /^(?:or )?(?:complete )?(\d+(?:\.\d+)?) units? with the same subject,? including (?:at least|a minimum of) (\d+(?:\.\d+)?) units? at (?:the )?(\d)00-level or (?:higher|above)[.;,]?$/i.exec(t))) return { t, u: Number(m[1]), dp: 'level', du: Number(m[2]), min: Number(m[3]), ov: 1 };
+  if ((m = /^(?:or )?(?:complete )?(\d+(?:\.\d+)?) units? with the same subject,? forming a prerequisite chain of length (?:three|3)[.;,]?$/i.exec(t))) return { t, u: Number(m[1]), dp: 'chain', ov: 1 };
   // "Complete a total of seven courses according to the requirements below": a summary of the rules after it. So are
   // "The following are the requirements to complete in Year One." and "Complete the List 1 requirement below".
   if (/according to the requirements|as described below|as follows\b|^the following are the requirements\b|^complete the list \d+(?: and list \d+)? requirements? below\.?$/i.test(t)) {
@@ -97,8 +122,22 @@ export function hints(text) {
     if (no.length) h.no = no;
     const subj = new Set();
     const lists = [
-      new RegExp(`subject codes?:?\\s*(${SUBJ_LIST})`),
-      new RegExp(`\\bfrom:?\\s*(${SUBJ}(?:\\s*,\\s*(?:or\\s+|and\\s+)?${SUBJ})+)`),
+      // (A clause can sit before the colon: "…subject codes (including any taken to satisfy the above requirements):
+      // ACTSC, AMATH, …", "…subject codes, with at least 1.5 units at the 300-level or higher: BIOL, CHEM, …".)
+      new RegExp(`subject codes?(?:\\s*\\([^)]*\\)|,[^:]*)?:?\\s*(${SUBJ_LIST})`),
+      // "5.25 units of Science courses from the following subjects: BIOL, CHEM, …"
+      new RegExp(`\\bfollowing subjects:?\\s*(${SUBJ_LIST})`),
+      // "Three additional courses with ACTSC, AMATH, CO, PMATH, STAT subject codes"
+      new RegExp(`\\bwith (${SUBJ_LIST}) subject codes?\\b`),
+      // "nine additional courses from COMMST or DAC, three of which must be at the 400-level"
+      new RegExp(`\\bcourses? from (${SUBJ}(?:\\s*(?:,|or|and|, or|, and)\\s*${SUBJ})+)(?=\\s*(?:,|\\.?$))`),
+      // "all from the same subject code, from the following choices: AE, BIOL, BME, …"
+      new RegExp(`\\bfollowing choices:?\\s*(${SUBJ_LIST})`),
+      new RegExp(`\\bfrom:?\\s*(${SUBJ}(?:\\s*(?:,|/)\\s*(?:or\\s+|and\\s+)?${SUBJ})+)`),
+      // "six courses from any of CROAT, REES, RUSS, or courses on the list of …"
+      new RegExp(`\\bfrom any of (${SUBJ_LIST})`),
+      // "two courses (1.0 unit) from EASIA (see Note)": one subject, where the sentence ends there.
+      new RegExp(`\\bfrom (${SUBJ})(?=\\s*(?:\\(|\\.?$))`),
       // "1 course (at least 0.50 unit) of BIOL or KIN at the 200-level or above", "one additional BIOL 0.5 unit"
       new RegExp(`\\) of (${SUBJ_LIST}) at the\\b`),
       new RegExp(`\\badditional (${SUBJ}) \\d+(?:\\.\\d+)? units?\\b`),
@@ -107,29 +146,90 @@ export function hints(text) {
       new RegExp(`\\b(?:units?|courses?) (?:of|in|from) (${SUBJ_LIST}) courses?\\b`),
       new RegExp(`\\b(?:additional |more |senior )?(${SUBJ_LIST}) (?:elective |lecture |seminar )?(?:courses?|seminars?|electives?)\\b`),
     ];
+    let pairs = [];
     for (const re of lists) {
       const hit = re.exec(t);
       if (hit) {
         for (const x of hit[1].split(/[^A-Z]+/)) if (x.length >= 2) subj.add(x);
+        // "BME/SYDE", "ME/MTE": two codes that are one subject, for a rule that wants a single one.
+        pairs = hit[1].split(/\s*,\s*/).filter((x) => x.includes('/')).map((x) => x.split(/[^A-Z]+/).filter((y) => y.length >= 2));
         break;
       }
     }
-    // "chosen from CS340-CS398, CS440-CS489"
-    const ranges = [...t.matchAll(new RegExp(`(${SUBJ}) ?(\\d{3})\\s*[-–]\\s*(?:${SUBJ} ?)?(\\d{3})`, 'g'))].map((x) => [x[1], Number(x[2]), Number(x[3])]);
-    if (ranges.length) h.rg = ranges;
-    else if (subj.size) h.subj = [...subj];
-    // "at the 300- or 400-level", "at the 200-, 300-, or 400-level", "at the 200-level or above"
-    if ((m = /\b((?:\d00-?,?\s*(?:or\s+|and\s+)?)*\d00)[- ]level\b(\s+(?:or|and) (?:above|higher))?/i.exec(t))) {
+    // "chosen from CS340-CS398, CS440-CS489", and "CS440-CS498, any CS course at the 600- or 700-level"
+    const { ranges, levels } = rangesIn(t);
+    if (ranges.length) {
+      h.rg = ranges;
+      // "CO487, CS251 or CS251E, CS340-CS398, CS440-CS498", "CS440-CS489, CS499T": the courses named beside the
+      // ranges count as well (cs).
+      const single = codesIn((out ? t.slice(0, out.index) : t).replace(/^[^:]*?(?:\bfrom\b|:)/i, '').replace(NUM_RANGE, ' '));
+      if (single.length) h.cs = single;
+    } else if (subj.size) h.subj = [...subj];
+    // "all from any one (and only one) of the following subject codes", "all from the same subject code", "1.0 unit of
+    // courses in the same subject": the courses that count share a subject (one), a slashed pair counting as one (sg).
+    if (h.subj && /\b(?:all )?from (?:any )?one \(and only one\)|\ball from the same subject\b|\bin the same subject\b/i.test(t)) {
+      h.one = 1;
+      if (pairs.length) h.sg = pairs;
+    }
+    // "non-math courses": any subject but the Faculty of Mathematics' own (nm).
+    if (!h.subj && !h.rg && /\bnon-math(?:ematics)? (?:courses?|units?)\b/i.test(t)) h.nm = 1;
+    // "at the 300- or 400-level", "at the 200-, 300-, or 400-level", "at the 200-level or above". Not when the level
+    // is part of a list of ranges, or is asked of only some of them ("at least 1.0 unit of which is at the 300-level").
+    // Those become al: "at least 2.0 units of which are at the 300- or 400-level", "At least 2.0 units must be at
+    // the 300- or 400-level", "at least one of which is at the 200-, 300-, or 400-level".
+    // Also "three of which must be at the 400-level", "at least 3 courses must be at the 300- or 400-level", "2
+    // courses must be at the 400-level", "with at least 1.5 units at the 300-level or higher".
+    const LEVELS = '((?:\\d00-?,?\\s*(?:or\\s+|and\\s+)?)*\\d00)[- ]level';
+    const al =
+      new RegExp(`\\b(one|two|three|four|five|six|\\d+(?:\\.\\d+)?)( units?| courses?)? (?:of which )?(?:is|are|must be) at the ${LEVELS}`, 'i').exec(t) ??
+      new RegExp(`(?:\\bwith|\\bincluding|\\bwhere|,) (?:at least|a minimum of) (one|two|three|four|five|six|\\d+(?:\\.\\d+)?)( units?| courses?)? (?:at|from) the ${LEVELS}`, 'i').exec(t);
+    if (al) h.al = { ...(/unit/i.test(al[2] ?? '') || al[1].includes('.') ? { u: Number(al[1]) } : { nc: num(al[1]) }), min: Number(/(\d)00/.exec(al[3])[1]) };
+    // The level asked of all of them is read from the rest of the sentence: "3.0 units of ANTH courses at the
+    // 300-level or above, 0.5 unit of which must be at the 400-level" is 300 and up, with 0.5 unit from 400.
+    const rest = al ? t.replace(al[0], ' ').replace(/^\s*(?:or|and) (?:above|higher)\b/i, ' ') : t;
+    const some = !al && /\bat least (?:one|\d+(?:\.\d+)?(?: units?)?) of which\b/i.test(t);
+    if (!levels && !some && (m = /\b((?:\d00-?,?\s*(?:or\s+|and\s+)?)*\d00)[- ]level\b(\s+(?:or|and) (?:above|higher))?/i.exec(rest))) {
       const levels = [...m[1].matchAll(/(\d)00/g)].map((x) => Number(x[1]));
       h.min = Math.min(...levels);
       // "at the 100-level", "at the 100- or 200-level": those levels and none above. Only "…or above" is open-ended
       // (47 rules in 37 plans name a level below 400 this way: 1.0 unit of ENGL at the 100-level isn't ENGL 309).
       if (!m[2] && Math.max(...levels) < 4) h.max = Math.max(...levels);
     }
-    // "from the Faculty of Arts", "offered by the Faculties of…": the grid can't check a faculty.
-    if (/\bFacult(?:y|ies)\b/.test(t)) h.fa = 1;
-    if (!h.subj && !h.rg && /\b(list|lists|following|below|approved|technical electives?)\b/i.test(t)) h.pl = 1;
-  } else if (!h.lv && !h.en && !/\b(complete|earn|take|must|required?)\b/i.test(t)) h.info = 1;
+    // "from the Faculty of Arts", "the following Faculties: Environment, Health, Science", "offered by the Faculties
+    // of Arts, Environment, Health, Science": fa, and which ones (fac), for where the build knows a subject's faculty.
+    if (/\bFacult(?:y|ies)\b/.test(t)) {
+      h.fa = 1;
+      const fac = new Set();
+      for (const x of t.matchAll(/\bFacult(?:y|ies)(?: of|:)\s*((?:(?:and |or )?(?:Arts|Engineering|Environment|Health|Mathematics|Science)\b,?\s*)+)/g)) {
+        for (const w of x[1].matchAll(/Arts|Engineering|Environment|Health|Mathematics|Science/g)) fac.add(FACULTY_WORDS[w[0].toLowerCase()]);
+      }
+      if (fac.size) h.fac = [...fac];
+    }
+    if (!h.subj && !h.rg && !h.fac && !h.nm && /\b(list|lists|following|below|approved|technical electives?)\b/i.test(t)) h.pl = 1;
+    // "With no more than two in the same subject", "a maximum of two courses from the same subject field", "no more
+    // than 1.0 unit in the same discipline": at most that many units from one subject (ms).
+    const cap =
+      /\b(?:a maximum of|no more than|at most) (one|two|three|four|\d+) (?:courses? )?(?:from|in) (?:the same|any one|a single) (?:subject|discipline)\b/i.exec(t) ??
+      /\b(?:a maximum of|no more than|at most) (\d+\.\d+) units? (?:from|in) (?:the same|any one|a single) (?:subject|discipline)\b/i.exec(t);
+    if (cap) h.ms = cap[1].includes('.') ? Number(cap[1]) : num(cap[1]) * 0.5;
+    // "10 math courses at the 300- or 400-level … (including any taken to satisfy the above requirements)": a total
+    // over courses the other rules count too.
+    if (/\(including (?:any|those|courses) (?:taken|used|counted) (?:to satisfy|towards?)\b/i.test(t)) h.ov = 1;
+    // "From the list of courses below or any PHYS course": the lists (pl) and every course of the subject as well.
+    const anyToo = new RegExp(`\\blists?\\b[^.]*?\\bor any (${SUBJ}) courses?\\b`).exec(t);
+    if (anyToo && !h.rg) {
+      h.subj = [anyToo[1]];
+      h.pl = 1;
+    }
+  } else {
+    // "Choose any course from the following: CS440-CS498, any CS course at the 600- or 700-level": a list given as
+    // ranges (ls), for the rule that draws on it ("1 additional course from the options in List 1").
+    const { ranges } = rangesIn(t);
+    if (ranges.length && /^choose any (?:courses? )?(?:of|from) the following\b/i.test(t)) {
+      h.rg = ranges;
+      h.ls = 1;
+    } else if (!h.lv && !h.en && !/\b(complete|earn|take|must|required?)\b/i.test(t)) h.info = 1;
+  }
   // "Earned a minimum cumulative average of 80%", "… Psychology major average of 75.0%": an average the grid
   // can't see (still a note), named for the planner's "go deep" routes, which show it.
   if ((m = AVERAGE_RULE.exec(t)) && !h.u && !h.nc) {
@@ -156,7 +256,8 @@ export function fittingCodes(h, codes) {
     const m = /^([A-Z]{2,8})(\d{3})/.exec(c);
     if (!m || (h.no ?? []).includes(c) || (h.nos ?? []).includes(m[1])) continue;
     const num = Number(m[2]);
-    if (h.rg ? h.rg.some(([s, lo, hi]) => s === m[1] && num >= lo && num <= hi) : h.subj?.includes(m[1]) && (!h.min || num >= h.min * 100) && (!h.max || num < (h.max + 1) * 100)) out.push(c);
+    // (cs: the courses a rule names beside its ranges, "CS440-CS489, CS499T".)
+    if (h.cs?.includes(c) || (h.rg ? h.rg.some(([s, lo, hi]) => s === m[1] && num >= lo && num <= hi) : h.subj?.includes(m[1]) && (!h.min || num >= h.min * 100) && (!h.max || num < (h.max + 1) * 100))) out.push(c);
   }
   return out.sort(byCode);
 }
@@ -849,7 +950,106 @@ export function substitutions(text) {
   return out;
 }
 
+/**
+ * Computer Science's Breadth and Depth Requirement. The 2024–25 and 2025–26 calendars keep it under Graduation
+ * Requirements, as a table, and the course rules only point there ("Complete a total of 5.0 units of non-math
+ * courses satisfying the Breadth and Depth Requirement listed under Graduation Requirements") → the rules the table
+ * stands for, or null: a line for each breadth requirement with its units and subjects, "1 of" the two ways to meet
+ * depth, and the calendar's own conditions as notes (the grid can't tell which courses have "substantial math or
+ * computer science content").
+ */
+export function breadthDepth(html, list1 = []) {
+  const part = /Breadth and Depth Requirement[\s\S]*$/i.exec(String(html ?? ''))?.[0];
+  if (!part) return null;
+  const rows = [...part.matchAll(/<tr[^>]*>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/gi)]
+    .map((m) => ({ name: norm(plainText(m[1])), u: Number(/(\d+(?:\.\d+)?)/.exec(plainText(m[2]))?.[1]), subj: plainText(m[3]).split(/[^A-Z]+/).filter((x) => x.length >= 2) }))
+    .filter((r) => r.name && r.u && r.subj.length);
+  if (!rows.length) return null;
+  const under = (heading) => new RegExp(`<h\\d[^>]*>\\s*${heading}\\s*</h\\d>([\\s\\S]*?)(?=<h\\d|$)`, 'i').exec(part)?.[1] ?? '';
+  // (The innermost items: "Complete 1 of the following:" wraps the two ways to meet depth.)
+  const items = (h) => [...h.matchAll(/<li[^>]*>((?:(?!<li\b)[\s\S])*?)<\/li>/gi)].map((m) => norm(plainText(m[1]))).filter(Boolean);
+  // The depth requirement's two ways, as list items (BCS) or in one sentence (BMath).
+  const sentence = (t) => t.charAt(0).toUpperCase() + t.slice(1).replace(/[;,]$/, '');
+  const depthHtml = under('Depth Requirement');
+  const depth = [...items(depthHtml), ...norm(plainText(depthHtml)).split(/;\s*(?=or\b)/i).map((t) => t.replace(/^or\s+/i, ''))]
+    .map((t) => hints(sentence(t)))
+    .filter((h) => h.dp)
+    .filter((h, i, all) => all.findIndex((x) => x.dp === h.dp) === i);
+  const notes = items(under('Additional Constraints'));
+  // "Undergraduate Communication Requirement's List 1 courses do not satisfy the Humanities breadth requirement."
+  const noList1 = list1.length && notes.some((t) => /\bList 1 courses do not satisfy the Humanities\b/i.test(t));
+  return [
+    ...rows.map((r) => ({
+      t: `${r.name}: ${r.u.toFixed(1)} unit${r.u === 1 ? '' : 's'} from ${r.subj.join(', ')}`,
+      u: r.u,
+      subj: r.subj,
+      ...(noList1 && /^Humanities$/i.test(r.name) ? { no: list1.filter((c) => r.subj.includes(/^[A-Z]+/.exec(c)?.[0])) } : {}),
+    })),
+    ...(depth.length ? [{ g: 'n', n: 1, i: depth }] : []),
+    ...notes.map((t) => ({ t, info: 1 })),
+  ];
+}
+/** A program's sections with the breadth and depth lines put under the rule that points at them. */
+function withBreadthDepth(sections, lines) {
+  let done = false;
+  const fix = (nodes) =>
+    nodes.map((n) => {
+      if (n.g) return { ...n, i: fix(n.i) };
+      if (done || n.r || !n.t || !/\bBreadth and Depth Requirements?\b/i.test(n.t)) return n;
+      done = true;
+      // The rule itself becomes the total over the lines ("5.0 units of non-math courses"), or just their heading.
+      const { pl: _, ...head } = n;
+      return { g: 'all', i: [n.u ? { ...head, nm: 1, ov: 1 } : { t: n.t, info: 1 }, ...lines] };
+    });
+  return sections.map((s) => ({ ...s, r: fix(s.r ?? []), l: withBreadthDepth(s.l ?? [], lines) }));
+}
+
+/**
+ * A prose field as its lines of plain text: list items, paragraphs and the lines that lead them, in order, once each.
+ * For showing what the calendar says where the grid can't check it.
+ */
+export function proseItems(html, max = 480) {
+  const seen = new Set();
+  return String(html ?? '')
+    .replace(/<(?:li|p|br|h\d|tr|div)\b[^>]*>/gi, '\n')
+    .replace(/<\/(?:li|p|h\d|tr|ul|ol|div|table)>/gi, '\n')
+    .split('\n')
+    .map((t) => norm(plainText(t)))
+    .filter((t) => t.length > 8 && !seen.has(t) && seen.add(t))
+    .map((t) => (t.length > max ? `${t.slice(0, max - 1)}…` : t));
+}
+/**
+ * Rules a plan states only in a sentence of its Graduation Requirements, which the calendar's rule tree doesn't carry.
+ * "Complete a total of 4.0 units, from the list of courses below or any PHYS course. At least 2.0 units must be at the
+ * 300- or 400-level." (Applied Mathematics' Biology, Economics and Physics specializations) → that rule, to put
+ * before the list it draws on.
+ */
+export function proseRules(html) {
+  const text = norm(plainText(html));
+  const m = /\bComplete a total of \d+(?:\.\d+)? units,? from the lists? of courses below or any [A-Z]{2,8} courses?\.(?:\s*At least \d+(?:\.\d+)? units? must be at the [^.]*?level(?: or (?:above|higher))?\.)?/.exec(text);
+  return m ? [hints(m[0])] : [];
+}
+/**
+ * A Mathematics plan's unit minimums, from its Graduation Requirements: "Complete a minimum of 13.0 units of math
+ * courses", "Complete a minimum of 5.0 units of non-math courses" → {mu: 13, nmu: 5}.
+ */
+export function mathUnits(html) {
+  const out = {};
+  for (const m of norm(plainText(html)).matchAll(/\b(?:Complete a|A) minimum of (\d+(?:\.\d+)?) units of (non-)?math courses\b/gi)) out[m[2] ? 'nmu' : 'mu'] ??= Number(m[1]);
+  return out;
+}
+/** The courses of a list under a heading: codesUnder(sections, /Communication Requirement/, /^List 1\b/). */
+function codesUnder(sections, heading, list) {
+  const codes = (nodes) => (nodes ?? []).flatMap((n) => (n.g ? codes(n.i) : n.c ?? []));
+  const all = (s) => [...codes(s.r), ...(s.l ?? []).flatMap(all)];
+  const find = (secs, inside) =>
+    (secs ?? []).flatMap((s) => (inside && list.test(s.h ?? '') ? all(s) : find(s.l, inside || heading.test(s.h ?? ''))));
+  return [...new Set(find(sections, false))];
+}
+
 export function pathwaysPrograms({ programs, combos }) {
+  // The Faculty of Mathematics' Communication Requirement, List 1: Computer Science's breadth rules leave it out.
+  const list1 = [...new Set(programs.list.filter((p) => p.type === 'Degree Requirements').flatMap((p) => codesUnder(compactSections(p.sections), /Undergraduate Communication Requirement/i, /^List 1\b/i)))];
   const list = programs.list.map((p) => {
     const out = {
       s: p.slug,
@@ -860,6 +1060,17 @@ export function pathwaysPrograms({ programs, combos }) {
       c: p.code,
       req: compactSections(p.sections),
     };
+    const bd = breadthDepth(p.text.graduationRequirements, list1);
+    if (bd) out.req = withBreadthDepth(out.req, bd);
+    // A rule its Graduation Requirements give in a sentence goes before the list it draws on.
+    const inWords = proseRules(p.text.graduationRequirements);
+    if (inWords.length && out.req.length) out.req = [{ ...out.req[0], r: [...inWords, ...(out.req[0].r ?? [])] }, ...out.req.slice(1)];
+    // Minimum units of math and of non-math courses (unless a rule above already totals them).
+    const totals = mathUnits(p.text.graduationRequirements);
+    const has = (nodes, test) => (nodes ?? []).some((n) => (n.g ? has(n.i, test) : test(n)));
+    const secHas = (secs, test) => (secs ?? []).some((s) => has(s.r, test) || secHas(s.l, test));
+    if (totals.mu) out.mu = totals.mu;
+    if (totals.nmu && !secHas(out.req, (n) => n.nm && n.ov && n.u === totals.nmu)) out.nmu = totals.nmu;
     const open = p.availableTo.map((r) => programs.byId.get(r.id)?.slug).filter(Boolean);
     if (open.length) out.open = open;
     // An option's degrees ("Bachelor of Applied Science", "Bachelor of Science (Science)"), and who a plan is for.
@@ -906,6 +1117,10 @@ export function pathwaysPrograms({ programs, combos }) {
     // Substitutions its own text allows or rules out ("may substitute: STAT371 for STAT331"), for overrides.
     const sub = substitutions(Object.values(p.text).join(' '));
     if (sub.length) out.sub = sub;
+    // Its Additional Constraints in the calendar's words, a line each: conditions the checks can't apply by
+    // themselves ("a set of four courses from another academic unit may be eligible, subject to approval…").
+    const adds = proseItems(p.text.additionalConstraints).filter((t) => !sub.some((x) => x.t === t));
+    if (adds.length) out.ac = adds;
     return out;
   });
   // Co-op sequences end up on the majors they're for; the degree charts they came from aren't needed after.

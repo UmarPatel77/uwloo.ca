@@ -171,7 +171,8 @@ export async function loadSections(term, offerings, known, now = new Date()) {
   const path = `${CACHE}/sections2-${term}.json`; // 2: with assoc and meeting dates
   const hit = await readCache(path);
   const maxAge = enrolling(term, now) ? 0.8 : 7;
-  if (hit && !hit.partial && ageDays(hit.fetchedAt) < maxAge) {
+  // (Age by the same clock that says whether the term is enrolling, not by the machine's.)
+  if (hit && !hit.partial && ageDays(hit.fetchedAt, now.getTime()) < maxAge) {
     console.log(`Sections ${term}: cached (${Object.keys(hit.data).length} courses)`);
     sectionsAsOf[term] = hit.fetchedAt;
     return hit.data;
