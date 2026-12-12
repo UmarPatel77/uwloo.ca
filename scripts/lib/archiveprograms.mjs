@@ -254,9 +254,45 @@ export function finishRules(nodes) {
     if (end === k + 1 || c.length <= (out[k].nc ?? Math.round(out[k].u / 0.5))) continue;
     out.splice(k, end - k, { ...out[k], pl: 1 }, { r: 'list', c });
   }
+  // "One of the following CS courses:" over its list: the courses listed, not any CS course (Software Engineering's
+  // advanced technical electives, where CS 492 is a linkage elective instead).
+  for (let k = 0; k < out.length; k++) {
+    const x = out[k];
+    if (x.g || x.r || !x.t || x.pl || !(x.subj || x.rg) || !(x.u || x.nc) || !/\b(?:one|two|three|four|five|\d+) of the following\b[^:.]*:?$/i.test(x.t.trim())) continue;
+    if (out[k + 1]?.r !== 'list' && out[k + 1]?.r !== 'any') continue;
+    const { subj: _s, rg: _r, ...rest } = x;
+    out[k] = { ...rest, pl: 1 };
+  }
   return out;
 }
 const finishSections = (secs) => (secs ?? []).map((s) => ({ ...s, r: finishRules(s.r), l: finishSections(s.l) }));
+
+/** The units a rule asks for, counting a usual course as 0.5 unit (0 for a note). */
+function unitsAsked(k) {
+  if (k.info) return 0;
+  if (k.u) return k.u;
+  if (k.nc) return k.nc * 0.5;
+  if (k.r === 'n') return (k.n ?? 1) * 0.5;
+  if (k.r === 'all') return k.c.length * 0.5;
+  if (k.g === 'n') return (k.n ?? 1) * (k.i.length ? unitsAsked(k.i[0]) : 0);
+  if (k.g === 'all') return k.i.reduce((t, x) => t + unitsAsked(x), 0);
+  return 0;
+}
+/** "Two (1.0 unit) of (must be same second language): …" over courses, a group of them a language → the
+ *  sentence, then one of: that many courses of one language. */
+function sameLanguage(lead, items) {
+  const w = wordsRule(lead);
+  const n = w.nc ?? Math.max(1, Math.round((w.u ?? 1) / 0.5));
+  const byLang = new Map();
+  for (const it of items) {
+    const codes = Array.isArray(it) ? it : [...codesOf([it])];
+    const lang = /^[A-Z]+/.exec(codes[0] ?? '')?.[0];
+    if (lang) byLang.set(lang, [...(byLang.get(lang) ?? []), ...codes]);
+  }
+  const each = [...byLang.values()].filter((c) => c.length >= n).map((c) => ({ r: 'n', n, c: [...new Set(c)] }));
+  if (each.length < 2) return null;
+  return [{ t: norm(lead).replace(/:\s*.*$/, ''), info: 1 }, { g: 'n', n: 1, i: each }];
+}
 
 // ---------------- lists ----------------
 
@@ -310,6 +346,23 @@ export function lineNodes(text) {
   // "PHYS 111 and PHYS 111L, or PHYS 121 and PHYS 121L; PHYS 112 …": each part on its own.
   if (t.includes(';')) return t.split(/;\s*/).flatMap(lineNodes);
   if (/^notes?\b|^note that\b/i.test(t)) return [];
+  // An example in a note is not a requirement: "… For example, KIN 100 … and its corresponding KIN 100L … count
+  // as one course" (Knowledge Integration). What comes before it is read as usual.
+  const example = /(?:^|[.;]\s+)(?:For example|e\.g\.),?\s/i.exec(t);
+  if (example) return example.index > 0 ? lineNodes(t.slice(0, example.index + 1)) : [];
+  // "100-level or 200-level ENGL course", "One 100-level or 200-level ENGL course": one course of the subject, at
+  // those levels.
+  const levelCourse = /^(?:(?:one|an?)\s+)?((?:\d00-level(?:,?\s*(?:or|and)\s+)?)+)\s+([A-Z]{2,8})\s+course\.?$/i.exec(t);
+  if (levelCourse) {
+    const lv = [...levelCourse[1].matchAll(/(\d)00/g)].map((m) => Number(m[1]));
+    return [{ t, nc: 1, subj: [levelCourse[2]], min: Math.min(...lv), max: Math.max(...lv) }];
+  }
+  // "Two (1.0 unit) of (must be same second language): ASL 101R, ASL 102R, ARABIC 101R, …": that many courses of
+  // one language, in a line that lists them all.
+  if (/\bsame (?:second )?language\b/i.test(t)) {
+    const lang = sameLanguage(t, codesIn(t).items);
+    if (lang) return lang;
+  }
   // "20 academic course units with a minimum cumulative overall average of 60%": the degree's total (the plan's tu).
   const total = /^(?:a minimum of )?(\d+(?:\.\d+)?) (?:academic )?(?:course )?units\b[^.]*?\bwith a minimum cumulative (?:overall )?average\b/i.exec(t);
   if (total) return [{ tu: Number(total[1]) }];
@@ -454,6 +507,27 @@ export function listNodes(list) {
       out.push(...lineNodes(own));
       continue;
     }
+    // "1.0 unit from (both courses must have same second language subject code, …):" over a line a language.
+    if (/\bsame (?:second )?language\b/i.test(own)) {
+      const lang = sameLanguage(own, kids);
+      if (lang) {
+        out.push(...lang);
+        continue;
+      }
+    }
+    // "0.5 unit of:" over "100-level or 200-level ENGL course": the amount, of what the line names.
+    // Not when the line asks for an amount of its own, or is part of the lead ("six academic course units (12
+    // courses) in Political Science, including:" over "10 PSCI courses at the 200-level or above").
+    if (kids.length === 1 && !kids[0].r && !kids[0].g && kids[0].t && (kids[0].subj || kids[0].rg) && !/\bincluding\b/i.test(own)) {
+      const w = wordsRule(own);
+      const units = (x) => x.u ?? (x.nc ? x.nc * 0.5 : null);
+      const same = units(kids[0]) == null || Math.abs(units(kids[0]) - (units(w) ?? 0)) < 1e-9;
+      if ((w.u || w.nc) && !w.subj && !w.rg && same) {
+        const { t: line, nc: _n, u: _u, ...what } = kids[0];
+        out.push({ ...w, ...what, t: `${own} ${line}` });
+        continue;
+      }
+    }
     const total = IN_SUBJECT.exec(own);
     if (total) out.push({ tsub: { u: num(total[1]), name: total[2] } });
     let kind = leadKind(own) ?? { all: 1 };
@@ -508,7 +582,10 @@ export function listNodes(list) {
       else out.push({ r: 'n', n: kind.n, c });
       continue;
     }
-    if (kind.all) out.push(...lead, ...kids.flatMap((k) => (k.g === 'all' ? k.i : [k])));
+    // "1.5 units Languages from:" over "0.5 unit of: … ENGL course" and "1.0 unit … same second language": a lead
+    // that only adds up the rules under it is their heading, not a rule of its own.
+    const sums = lead.length && lead[0].u && Math.abs(kids.reduce((t, k) => t + unitsAsked(k), 0) - lead[0].u) < 1e-9;
+    if (kind.all) out.push(...(sums ? [{ t: lead[0].t, info: 1 }] : lead), ...kids.flatMap((k) => (k.g === 'all' ? k.i : [k])));
     else out.push({ g: 'n', n: kind.n, i: kids });
   }
   // "0.5 unit … from: pure sciences plus ENVS, ERS": the subjects of the line it names, too.

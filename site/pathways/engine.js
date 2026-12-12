@@ -12,6 +12,10 @@
 //     units in a subject, du of them at level min or above) or 'chain' (three courses, each a prerequisite of the next);
 //     cs: courses named beside ranges ("CS440-CS489, CS499T"); al: {u | nc, min}, "at least 2.0 units of which are
 //     at the 300-level"; pl with subj: the lists or any course of the subject ("the list below or any PHYS course")
+//     nrg: ranges a rule leaves out ("All HIST, except HIST 400-level courses"); cse: the complementary studies
+//     lists it draws on ("ACD"); at: for a rule Pathways put in its own words, the calendar's line it comes from
+//   {g, bd: 1, i}: Computer Science's breadth and depth, which a plan can waive (wv: ['bd'], the Bioinformatics
+//   Specialization's "Elective breadth and depth requirements for the Computer Science major are waived")
 //   A plan can also carry mu and nmu: its minimum units of math and of non-math courses.
 // A program's requirements are sections: {h: heading, u: units, r: [nodes], l: [sections]}.
 // A course is [title, units, prereq, coreq, antireq codes, [Fall, Winter, Spring] terms run lately, cross-listed,
@@ -1090,7 +1094,7 @@ export function readyNow({ courses, planned, before, season, year = 1, level = n
  * need and have count courses (units ÷ 0.5); rows describe every requirement for the checklist; unknown is
  * true while a requirement in words isn't ticked (those aren't in need: they may not be a course).
  */
-export function evaluate(program, planned, { ticked = new Set(), courses = {}, faculty = {} } = {}) {
+export function evaluate(program, planned, { ticked = new Set(), courses = {}, faculty = {}, waive = new Map() } = {}) {
   const used = new Set();
   const rows = [];
   // Trying a group's children one by one mustn't write rows: quiet > 0 while trying.
@@ -1176,6 +1180,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       const [subj, num] = m;
       if (n.rg) return num != null && n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
       if (!n.subj) return false;
+      if (n.nrg?.some(([s, lo, hi]) => s === subj && num != null && num >= lo && num <= hi)) return false;
       // min: "at the 300-level or above"; max: "at the 100-level" names a level and none above it
       return n.subj.includes(subj) && (!n.min || (num != null && num >= n.min * 100)) && (!n.max || (num != null && num < (n.max + 1) * 100));
     };
@@ -1253,13 +1258,18 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       }
       if (sum > best.sum + 1e-9) best = { got, sum };
     }
-    emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum: best.sum, got: best.got, ra: readAs(n) });
+    emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum: best.sum, got: best.got, ra: readAs(n), ...(n.at ? { at: n.at } : {}) });
     return { need: 0, have: 0, unknown: best.sum < n.u - 1e-9 };
   };
   const electives = () => [...planned.keys()].filter((c) => baseCode(c) === 'ELECTIVE');
 
   // One requirement node → {need, have, got, unknown}. Groups take their best children.
   const node = (n, key, depth, pool) => {
+    // Waived by another plan the student has: said, and asking for nothing.
+    if (n.bd && waive.has('bd')) {
+      emit({ key, depth, kind: 'info', text: `Elective breadth and depth: waived, as ${waive.get('bd')} says` });
+      return { need: 0, have: 0, unknown: false };
+    }
     if (n.g) {
       const kids = n.i.map((c, j) => ({ c, j }));
       if (n.g === 'n') {
@@ -1349,7 +1359,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
           // Short of the level it asks some of them to be at, the rule is short by as much.
           const sum = n.al ? Math.max(0, Math.min(taken.sum, n.u - Math.max(0, atLevelWant(n) - got.filter((c) => atLevel(n, c)).reduce((s, c) => s + unitsOf(c), 0)))) : taken.sum;
           if (!n.ov) for (const c of got) used.add(c);
-          emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum, got, ra: readAs(n, { faculties: knowsFaculties }) });
+          emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum, got, ra: readAs(n, { faculties: knowsFaculties }), ...(n.at ? { at: n.at } : {}) });
           // "A total of 5.0 units of non-math courses satisfying the Breadth and Depth Requirement": a total over
           // courses the lines under it count one by one, so it adds none of its own.
           if (n.ov && n.nm) return { need: 0, have: 0, unknown: sum < n.u - 1e-9 };
@@ -1358,7 +1368,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
         let got = take(codes, n.nc, { overlay: n.ov, perSubject: n.ms });
         // (As above: room is left for the courses at the level that are still missing.)
         if (n.al) got = got.slice(0, Math.max(0, n.nc - Math.max(0, atLevelWant(n) - got.filter((c) => atLevel(n, c)).length)));
-        emit({ key, depth, kind: 'count', text: n.t, want: n.nc, got, ra: readAs(n, { faculties: knowsFaculties }) });
+        emit({ key, depth, kind: 'count', text: n.t, want: n.nc, got, ra: readAs(n, { faculties: knowsFaculties }), ...(n.at ? { at: n.at } : {}) });
         // "10 math courses … (including any taken to satisfy the above requirements)": a total over courses the
         // rules above count, so it uses none and adds none.
         if (n.ov) return { need: 0, have: 0, unknown: got.length < n.nc };
@@ -1404,8 +1414,18 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     let sHave = 0;
     // Required courses first, so a course counts where it must before it fills an elective.
     const order = (s.r ?? []).map((n, j) => ({ n, j })).sort((a, b) => rank(a.n) - rank(b.n));
+    // "1.0 unit Mathematics from:" and the list right after it: that rule draws on its own list, not on the other
+    // lists of the section ("0.5 unit Computer Science from:" and its list).
+    // (Its list can be in runs, around a pair of cross-listed courses: "CS 360, CS 365", "CS 371/AMATH 242", "CS 442 …".)
+    const own = (j) => {
+      const n = s.r[j];
+      if (!n || n.g || n.r || !n.t || !n.pl || !(s.r[j + 1]?.r === 'list' || s.r[j + 1]?.r === 'any')) return null;
+      const c = [];
+      for (let k = j + 1; k < s.r.length && s.r[k].r && s.r[k].r !== 'not'; k++) if (s.r[k].r === 'list' || s.r[k].r === 'any') c.push(...s.r[k].c);
+      return c;
+    };
     for (const { n, j } of order) {
-      const r = node(n, `${key}.${j}`, depth + 1, pool);
+      const r = node(n, `${key}.${j}`, depth + 1, own(j) ?? pool);
       sNeed += r.need;
       sHave += r.have;
       unknown ||= r.unknown;
@@ -1506,7 +1526,14 @@ const PRIORITY = { Major: 0, Specialization: 1, Option: 2, Minor: 3, Diploma: 4,
  * so they always count. → {evals (in the plans' order), avail: the Map each plan was counted with,
  * capped: Map course → names of the plans it couldn't count toward}
  */
+/** What a set of plans waives: Map(what → the plan that says so), 'bd' for Computer Science's breadth and depth. */
+export function waiversOf(plans) {
+  const out = new Map();
+  for (const p of plans ?? []) for (const w of p.wv ?? []) if (!out.has(w)) out.set(w, `the ${p.n}`);
+  return out;
+}
 export function evaluateAll(plans, planned, opts = {}) {
+  opts = { waive: waiversOf(plans), ...opts };
   const evals = new Array(plans.length);
   const avail = new Array(plans.length);
   const uses = new Map();
@@ -1582,6 +1609,7 @@ function fitting(n, courses) {
       if (n.cs?.includes(c)) return true;
       const [subj, num] = numbered(c) ?? [];
       if (n.rg) return n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
+      if (n.nrg?.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi)) return false;
       return Boolean(n.subj?.includes(subj)) && (!n.min || num >= n.min * 100) && (!n.max || num < (n.max + 1) * 100);
     })
     .sort((a, b) => numbered(a)[1] - numbered(b)[1] || a.localeCompare(b));
@@ -1627,7 +1655,11 @@ export function readAs(n, { faculties = true } = {}) {
   const level = n.rg ? '' : levelWords(n.min, n.max);
   const from = [];
   if (n.rg) from.push(`${rangeWords(n.rg)}${n.cs?.length ? ` or ${n.cs.map(spaced).join(', ')}` : ''}`);
-  else if (n.subj) from.push(`${subjectWords(n.subj, n.sg)}${level}`);
+  else if (n.subj) {
+    // (Lists that name courses one by one as well as subjects: Engineering's complementary studies lists.)
+    const listed = n.cs?.length ? (n.cs.length > 6 ? `${n.cs.length} courses listed one by one` : n.cs.map(spaced).join(', ')) : '';
+    from.push([n.subj.length ? `${subjectWords(n.subj, n.sg)}${level}` : '', listed].filter(Boolean).join(' or '));
+  }
   if (n.fac && faculties) from.push(`any subject of ${n.fac.map((f) => FACULTY_NAMES[f] ?? f).join(', ')}`);
   let words;
   if (n.any) words = `${amount} of any course${level}`;
@@ -1638,7 +1670,11 @@ export function readAs(n, { faculties = true } = {}) {
   else return null;
   if (n.al) words += `, at least ${n.al.u ? unitWords(n.al.u) : n.al.nc} of ${n.u ? 'it' : 'them'} at the ${n.al.min}00 level or above`;
   if (n.ms) words += `, at most ${unitWords(n.ms)} from one subject`;
-  if (n.no?.length) words += `, not ${n.no.slice(0, 6).map(spaced).join(', ')}${n.no.length > 6 ? ` or ${n.no.length - 6} more` : ''}`;
+  if (n.no?.length || n.nrg?.length) {
+    const left = [...(n.no ?? []).map(spaced), ...(n.nrg ?? []).map(([s, lo, hi]) => `${s} ${lo}–${hi}`)];
+    words += `, not ${left.slice(0, 6).join(', ')}${left.length > 6 ? ` or ${left.length - 6} more` : ''}`;
+  }
+  if (n.cse) words += ` (Engineering’s List${n.cse.length > 1 ? 's' : ''} ${n.cse.split('').join(', ')})`;
   if (n.nos?.length) words += `, none from ${n.nos.join(', ')}`;
   if (n.fa && !(n.fac && faculties)) words += ' (its faculties aren’t checked here)';
   if (n.ov) words += ' (a total: courses other rules count are counted here too)';
@@ -1751,8 +1787,10 @@ export function alignCalendar(lines, rows, { forms = (c) => [c] } = {}) {
       return;
     }
     if (!row.text) return;
-    const k = squash(row.text);
-    const free = L.filter((l) => !sentence.has(l.i) && !l.h);
+    // A rule Pathways worded itself carries the calendar's line it comes from (at), and shares it with the others
+    // read from that line ("One course must be chosen from List A, one from List C, and …").
+    const k = squash(row.at ?? row.text);
+    const free = L.filter((l) => (row.at || !sentence.has(l.i)) && !l.h);
     let hit = nearest(free.filter((l) => l.k === k).map((l) => l.i));
     if (hit === undefined && k.length >= 12) hit = nearest(free.filter((l) => l.k.includes(k) || (l.k.length >= 24 && k.startsWith(l.k))).map((l) => l.i));
     if (hit === undefined) {
@@ -1790,8 +1828,8 @@ const sameSubject = (n, row, codes) => {
  * course that fits ("2 ECON courses at the 300-level") or the lists it names ("from List 1"). Courses the
  * program says can't count are left out. kind: 'required', 'choice' or 'words'.
  */
-export function pools(program, planned, { courses = {}, equiv, avail = planned, faculty = {} } = {}) {
-  const ev = evaluate(program, avail, { courses, faculty });
+export function pools(program, planned, { courses = {}, equiv, avail = planned, faculty = {}, waive = new Map() } = {}) {
+  const ev = evaluate(program, avail, { courses, faculty, waive });
   const row = new Map(ev.rows.map((r) => [r.key, r]));
   const inPlan = (c) => planned.has(c) || (equiv?.get(c) ?? []).some((x) => planned.has(x));
   const never = new Set();
@@ -1818,6 +1856,8 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
     return r.done ? 0 : n.nc ?? Math.round((n.u ?? 0) / UNIT);
   };
   const node = (n, key, where, sec) => {
+    // (Waived by another plan: nothing to suggest.)
+    if (n.bd && waive.has('bd')) return;
     if (n.g === 'all') return n.i.forEach((c, j) => node(c, `${key}.${j}`, where, sec));
     if (n.g === 'n') {
       const r = row.get(key);
@@ -1860,8 +1900,8 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
  *   picks: n of the options, each {codes: [...]} (one course, or a few that go together) or {ph, count, text}.
  *   words: courses described in words, as placeholders (ph) until picked from cands, the courses that fit.
  */
-export function fillItems(program, planned, { courses = {}, equiv, avail = planned, faculty = {} } = {}) {
-  const ev = evaluate(program, avail, { courses, faculty });
+export function fillItems(program, planned, { courses = {}, equiv, avail = planned, faculty = {}, waive = new Map() } = {}) {
+  const ev = evaluate(program, avail, { courses, faculty, waive });
   const row = new Map(ev.rows.map((r) => [r.key, r]));
   const out = { must: [], picks: [], words: [] };
   const inPlan = (c) => planned.has(c) || (equiv?.get(c) ?? []).some((x) => planned.has(x));
@@ -1917,6 +1957,7 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
   // don't already ask for is extra.
   const listed = (s) => (s.l ?? []).reduce((sum, l) => sum + (l.r ?? []).reduce((t, n) => t + (n.r === 'n' ? n.n ?? 1 : n.r === 'all' ? n.c.length : 0), 0) + listed(l), 0);
   const node = (n, key, at, sec) => {
+    if (n.bd && waive.has('bd')) return;
     if (n.g === 'all') return n.i.forEach((c, j) => node(c, `${key}.${j}`, at, sec));
     if (n.g === 'n') {
       const r = row.get(key);

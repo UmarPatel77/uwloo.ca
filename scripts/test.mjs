@@ -6696,3 +6696,159 @@ test('calendar view: a plan in the calendar’s own words, and the audit of what
   const known = JSON.parse(readFileSync(new URL('../data/pathways-audit.json', import.meta.url), 'utf8'));
   assert.ok(Array.isArray(known) && known.every((k) => /^\d{4}\|[a-z0-9-]+\|(course|words)\|/.test(k)));
 });
+
+test('breadth beyond CS: Engineering’s complementary studies lists, and the rules that ask for them', async () => {
+  const B = await import('./lib/breadth.mjs');
+  // What a rule asks for: how many, from which lists. Engineering's lists are List A to D, capital L.
+  assert.deepEqual(B.cseAsk('One course from List A - Impact Courses.'), { n: 1, letters: ['A'] });
+  assert.deepEqual(B.cseAsk('Two courses from List A, C, or D.'), { n: 2, letters: ['A', 'C', 'D'] });
+  assert.deepEqual(B.cseAsk('Two more courses from List A, C, or D'), { n: 2, letters: ['A', 'C', 'D'] });
+  assert.deepEqual(B.cseAsk('Two from List C (Humanities and Social Sciences Courses)'), { n: 2, letters: ['C'] });
+  assert.deepEqual(B.cseAsk('One from any of List A (Impact Courses), List C (Humanities and Social Sciences Courses), or List D (Other Permissible Complementary Studies Courses)'), { n: 1, letters: ['A', 'C', 'D'] });
+  assert.deepEqual(B.cseAsk('The two CSE courses must be chosen from List C-Humanities and Social Sciences Courses'), { n: 2, letters: ['C'] });
+  assert.equal(B.cseAsk('Two courses from list A (anatomy and physiology of the nervous system):'), null, 'a specialization’s own list');
+  assert.equal(B.cseAsk('Two from List A'), null, 'no "courses", and nothing says the lists are Engineering’s');
+  // The lists, from the older calendars' page: subjects with what they leave out, courses, and List C without List D.
+  const lines = [
+    [0, 'List A - Impact Courses', 1],
+    [0, 'BET 420 | Entrepreneurship'],
+    [0, 'STV 202 | Design and Society'],
+    [0, 'List C - Humanities and Social Sciences Courses', 1],
+    [0, 'Economics: All ECON, except ECON 211, ECON 221 (may be acceptable at the discretion of the department)'],
+    [0, 'History: All HIST, except HIST 400-level courses'],
+    [0, 'French: All FR'],
+    [0, 'List D - Other Permissible Complementary Studies Courses', 1],
+    [0, 'FR 151 | Basic French 1'],
+  ];
+  const L = B.cseListsFromLines(lines, ['ENGL191']);
+  assert.deepEqual(L.A, { subj: [], cs: ['BET420', 'STV202'], no: [], nrg: [] });
+  assert.deepEqual([L.C.subj, L.C.no, L.C.nrg], [['ECON', 'HIST', 'FR'], ['ECON211', 'ECON221', 'FR151', 'ENGL191'], [['HIST', 400, 499]]]);
+  // Over several lists, a course one of them leaves out counts when another takes it.
+  assert.ok(B.cseRule('One course from List C.', L).no.includes('FR151'));
+  assert.ok(!B.cseRule('One course from List C or D.', L).no?.includes('FR151'));
+  assert.deepEqual(Object.keys(B.cseRule('One course from List A, C, or D.', L)).sort(), ['cs', 'cse', 'nc', 'no', 'nrg', 'subj', 't']);
+  // The current calendars' lists, from the BASc degree requirements' sections.
+  const basc = [{ h: 'Complementary Studies Electives List', r: [], l: [
+    { h: 'List A - Impact Courses', r: [{ r: 'any', c: ['BET420', 'STV202'] }], l: [] },
+    { h: 'List C - Humanities and Social Sciences Courses', r: [{ t: 'Eligible subject codes for List C: ECON, HIST', info: 1 }, { r: 'any', c: ['AE101'] }], l: [] },
+    { h: 'List D - Other Permissible Complementary Studies Courses', r: [{ r: 'any', c: ['FR151'] }], l: [] },
+    { h: 'Exclusions', r: [{ r: 'not', c: ['ECON211'] }], l: [] },
+  ] }];
+  const K = B.cseListsFromSections(basc, ['ENGL191']);
+  assert.deepEqual([K.A.cs, K.C.subj, K.C.cs, K.C.no], [['BET420', 'STV202'], ['ECON', 'HIST'], ['AE101'], ['ECON211', 'FR151', 'ENGL191']]);
+  // A major's own sentences in the older calendars.
+  const lists = { A: { subj: [], cs: ['BET420'], no: [], nrg: [] }, B: { subj: [], cs: ['MSCI261'], no: [], nrg: [] }, C: { subj: ['ECON'], cs: [], no: [], nrg: [] }, D: { subj: ['FR'], cs: [], no: [], nrg: [] } };
+  const read = (...ls) => B.cseFromProse(ls.map((t) => [0, t]), lists)?.r.slice(1).map((r) => `${r.nc} ${r.cse}`);
+  assert.deepEqual(read('Complementary Studies Electives', 'Beyond the core courses, mechanical engineering students must take four additional complementary studies elective courses. One course must be chosen from List A, one from List C, and each of the remaining two courses from any of Lists A, C, or D.'), ['1 A', '1 C', '2 ACD']);
+  assert.deepEqual(read('Four of the five complementary studies electives (CSEs) are to be chosen to include at least one from List A and at least two from List C in the lists.'), ['1 A', '2 C', '1 ACD']);
+  assert.deepEqual(read('A minimum of three complementary studies elective courses must be chosen. Only courses noted in Lists A, B, C, and D are approved complementary studies elective courses. Students must take at least one course from List C.'), ['1 C', '2 ABCD']);
+  assert.deepEqual(read('Nanotechnology Engineering students are required to take four complementary studies electives (CSEs). Two of the CSEs are NE 109 and MSCI 261, which are taken as core courses. One CSE must be from List C. Students are free to choose the remaining CSE from Lists A, C, or D.'), ['1 C', '1 ACD']);
+  assert.deepEqual(read('Students must complete three complementary studies elective (CSE) courses. The three CSE courses are to be chosen according to the following constraints.', 'Two from List C (Humanities and Social Sciences Courses)', 'One from any of List A (Impact Courses), List C (Humanities and Social Sciences Courses), or List D (Other Permissible Complementary Studies Courses)'), ['2 C', '1 ACD']);
+  assert.deepEqual(read('Students entering the plan will take MSCI 261 (a List B CSE course) plus four Complementary Studies Elective courses in other non-technical subjects.'), ['4 ACD']);
+  assert.equal(read('The Complementary Studies Requirements give students some breadth of studies.'), undefined, 'nothing counted, nothing asked');
+  // Software Engineering: a lead over a line that names a list ("CS 492, Complementary Studies Elective List A").
+  const se = { t: 'Major', req: [{ h: 'Linkage Electives', r: [{ t: 'One course on Societal Issues:', nc: 1 }, { r: 'list', c: ['CS492'] }, { t: 'One additional course on Humanities and Social Sciences:', nc: 1 }], l: [] }] };
+  const seLines = [[0, 'One course on Societal Issues:'], [1, 'CS 492, Complementary Studies Elective List A'], [0, 'One additional course on Humanities and Social Sciences:'], [1, 'Complementary Studies Elective List C']];
+  assert.equal(B.cseItems(se, seLines, lists), 2);
+  assert.deepEqual(se.req[0].r.filter((r) => r.cse).map((r) => [r.t, r.cse, r.cs ?? []]), [['One course on Societal Issues', 'A', ['BET420', 'CS492']], ['One additional course on Humanities and Social Sciences', 'C', []]]);
+  // Rules already in words get their lists, where they're Engineering's.
+  const major = { t: 'Major', req: [{ h: 'Complementary Studies Electives', r: [{ t: 'One course from List A.', nc: 1 }], l: [] }] };
+  assert.equal(B.withCse(major, lists, []), true);
+  assert.equal(major.req[0].r[0].cse, 'A');
+  const spec = { t: 'Specialization', req: [{ h: 'Neural Engineering Specialization', r: [{ t: 'One additional course from either List A or List B', nc: 1 }], l: [] }] };
+  assert.equal(B.withCse(spec, lists, []), false);
+  assert.equal(spec.req[0].r[0].cse, undefined, 'its own lists A and B');
+});
+
+test('breadth beyond CS: plans that share the BCS’s breadth and depth, and the one that waives it', async () => {
+  const B = await import('./lib/breadth.mjs');
+  assert.ok(B.WAIVES_BD.test('Elective breadth and depth requirements are waived, and'));
+  assert.ok(B.WAIVES_BD.test('The breadth and depth requirements for the Computer Science major are waived.'));
+  assert.ok(!B.WAIVES_BD.test('Students must complete the breadth and depth requirements.'));
+  const bcs = { s: 'h-computer-science-bcs', t: 'Major', n: 'Computer Science', req: [{ h: 'Elective Requirements', r: [
+    { t: '1.0 unit of humanities from: CLAS, ENGL', u: 1, subj: ['CLAS', 'ENGL'] },
+    { t: '1.0 unit of social sciences from: ECON, PSYCH', u: 1, subj: ['ECON', 'PSYCH'] },
+    { g: 'n', n: 1, i: [{ t: '1.5 units with the same subject forming a prerequisite chain of length three', u: 1.5, dp: 'chain', ov: 1 }] },
+    { t: 'One additional course', nc: 1 },
+  ], l: [] }] };
+  const joint = { s: 'jh-computer-science-bcs', t: 'Major', n: 'Joint Computer Science', req: [] };
+  const bmath = { s: 'h-computer-science-bmath', t: 'Major', n: 'Computer Science (BMath)', req: [] };
+  const text = new Map([[joint, 'Ten non-math courses satisfying the same restrictions as specified for the Bachelor of Computer Science.'], [bmath, 'Elective Requirements\nThe 5.0 non-math units must satisfy the same restrictions as specified for the Bachelor of Computer Science.']]);
+  B.shareCsBreadth([bcs, joint, bmath], (p) => text.get(p) ?? '');
+  const own = bcs.req[0].r[0];
+  assert.deepEqual([own.g, own.bd, own.i.length, own.i[0].u, own.i[0].nm, bcs.req[0].r.at(-1).t], ['all', 1, 4, 5, 1, 'One additional course']);
+  assert.equal(joint.req[0].r[0].i[1].at, joint.req[0].r[0].i[0].t, 'the BCS’s lines, placed on the plan’s own sentence');
+  assert.deepEqual([joint, bmath].map((p) => [p.req[0].h, p.req[0].r[0].i[0].t, p.req[0].r[0].i.length]), [
+    ['Elective breadth and depth', 'Ten non-math courses satisfying the same restrictions as specified for the Bachelor of Computer Science.', 4],
+    ['Elective breadth and depth', 'The 5.0 non-math units must satisfy the same restrictions as specified for the Bachelor of Computer Science.', 4],
+  ]);
+  // A specialization that waives it: the BCS's group, met as a note, in the engine, with the plan that waives it.
+  const PE = await import('../site/pathways/engine.js');
+  const bio = { s: 'bio', n: 'Bioinformatics Specialization', t: 'Specialization', wv: ['bd'], req: [] };
+  const waive = PE.waiversOf([bcs, bio]);
+  assert.deepEqual([...waive], [['bd', 'the Bioinformatics Specialization']]);
+  const ev = PE.evaluate(bcs, new Map([['CS135', {}]]), { waive });
+  assert.ok(ev.rows.some((r) => r.kind === 'info' && r.text === 'Elective breadth and depth: waived, as the Bioinformatics Specialization says'));
+  assert.ok(!ev.rows.some((r) => /humanities/.test(r.text ?? '')), 'its rules aren’t asked for');
+  assert.ok(PE.evaluate(bcs, new Map([['CS135', {}]])).rows.some((r) => /humanities/.test(r.text ?? '')), 'without it, they are');
+});
+
+test('pathways engine: levels a list leaves out, and a rule over the list right after it', () => {
+  const plan = (r) => ({ s: 'p', n: 'P', t: 'Major', req: [{ h: 'R', r, l: [] }] });
+  const got = (p, codes) => PE.evaluate(p, new Map(codes.map((c) => [c, {}]))).rows.filter((r) => r.kind === 'count').map((r) => r.got);
+  // "All HIST, except HIST 400-level courses"
+  assert.deepEqual(got(plan([{ t: 'One course from List C', nc: 1, subj: ['HIST'], nrg: [['HIST', 400, 499]], cse: 'C' }]), ['HIST401', 'HIST101']), [['HIST101']]);
+  assert.deepEqual(got(plan([{ t: 'One course from List C', nc: 1, subj: ['HIST'], nrg: [['HIST', 400, 499]], cse: 'C' }]), ['HIST401']), [[]]);
+  // "One of the following:" draws on its own list, not on the next rule's.
+  const two = plan([{ t: 'One of the following:', nc: 1, pl: 1 }, { r: 'list', c: ['ECON101'] }, { t: 'Two of the following:', nc: 2, pl: 1 }, { r: 'list', c: ['HIST101', 'HIST102'] }]);
+  assert.deepEqual(got(two, ['ECON101', 'HIST101', 'HIST102']), [['ECON101'], ['HIST101', 'HIST102']]);
+  assert.deepEqual(got(two, ['HIST101', 'HIST102']), [[], ['HIST101', 'HIST102']]);
+  // Its list in runs, around a pair of cross-listed courses.
+  const runs = plan([{ t: 'One of the following CS courses:', nc: 1, pl: 1 }, { r: 'list', c: ['CS360'] }, { r: 'n', n: 1, c: ['CS371', 'AMATH242'] }, { r: 'list', c: ['CS442'] }]);
+  assert.deepEqual(got(runs, ['CS442', 'CS492'])[0], ['CS442']);
+  // A rule Pathways put in its own words sits on the calendar's line it came from, beside the others from that line.
+  const line = 'One course must be chosen from List A, one from List C, and each of the remaining two from any of Lists A, C, or D.';
+  const said = plan([{ t: 'One course from List A', nc: 1, subj: ['STV'], cse: 'A', at: line }, { t: 'One course from List C', nc: 1, subj: ['HIST'], cse: 'C', at: line }]);
+  const al = PE.alignCalendar([[0, 'Complementary Studies Electives', 1], [0, line]], PE.evaluate(said, new Map([['STV202', {}], ['HIST101', {}]])).rows);
+  assert.deepEqual([al.at.get(1)?.length, al.unplaced], [2, []]);
+  assert.equal(PE.readAs({ nc: 1, subj: ['ECON', 'HIST'], nrg: [['HIST', 400, 499]], cse: 'C' }), '1 course from ECON, HIST, not HIST 400–499 (Engineering’s List C)');
+  assert.equal(PE.readAs({ nc: 2, subj: ['ECON'], cs: ['BET420', 'STV202', 'STV205', 'STV208', 'STV210', 'STV302', 'STV400'], cse: 'ACD' }), '2 courses from ECON or 7 courses listed one by one (Engineering’s Lists A, C, D)');
+});
+
+test('archive programs: Knowledge Integration’s breadth lines, and leads that only add up what’s under them', async () => {
+  const { lineNodes, listNodes, finishRules } = await import('./lib/archiveprograms.mjs');
+  const { parseHtml } = await import('./lib/requisites.mjs');
+  const list = (html) => finishRules(listNodes(parseHtml(html)));
+  assert.deepEqual(lineNodes('One 100-level or 200-level ENGL course'), [{ t: 'One 100-level or 200-level ENGL course', nc: 1, subj: ['ENGL'], min: 1, max: 2 }]);
+  assert.deepEqual(lineNodes('One 400-level ACTSC course'), [{ t: 'One 400-level ACTSC course', nc: 1, subj: ['ACTSC'], min: 4, max: 4 }]);
+  // An example isn't a requirement ("For example, KIN 100 and KIN 100L").
+  assert.deepEqual(lineNodes('0.5 unit of Natural/Physical Sciences courses. For example, KIN 100 and KIN 100L are one choice.'), [{ t: '0.5 unit of Natural/Physical Sciences courses.', u: 0.5 }]);
+  // Two courses in one language: a pair of one language, not all of them.
+  const lang = lineNodes('Two courses in the same second language (e.g., FR 151 and FR 152 Basic French, GER 101 and GER 102 Elementary German, etc.)');
+  assert.deepEqual(lang.slice(1), [{ g: 'n', n: 1, i: [{ r: 'n', n: 2, c: ['FR151', 'FR152'] }, { r: 'n', n: 2, c: ['GER101', 'GER102'] }] }]);
+  assert.equal(lang[0].info, 1);
+  // "0.5 unit of:" over the line that names what: one rule. "1.5 units Languages from:" over rules that add up to it: a heading.
+  assert.deepEqual(list('<ul><li>0.5 unit of: <ul><li>One 100-level or 200-level ENGL course</li></ul></li></ul>'), [{ t: '0.5 unit of: One 100-level or 200-level ENGL course', u: 0.5, subj: ['ENGL'], min: 1, max: 2 }]);
+  const ki = list('<ul><li>1.5 units Languages from: <ul><li>0.5 unit of: <ul><li>One 100-level or 200-level ENGL course</li></ul></li><li>1.0 unit from (both courses must have same second language subject code, i.e., FR, GER): <ul><li>FR 151, FR 152</li><li>GER 101, GER 102</li></ul></li></ul></li></ul>');
+  assert.deepEqual(ki.map((n) => n.info ?? n.g ?? n.u), [1, 0.5, 1, 'n']);
+  // "One of the following CS courses:" over its list chooses from the list, not from every CS course.
+  assert.deepEqual(finishRules([{ t: 'One of the following CS courses:', nc: 1, subj: ['CS'] }, { r: 'list', c: ['CS360', 'CS365'] }]), [{ t: 'One of the following CS courses:', nc: 1, pl: 1 }, { r: 'list', c: ['CS360', 'CS365'] }]);
+  // "…, including:" over a line with its own count stays two things.
+  const psci = list('<ul><li>at least six academic course units (12 courses) in Political Science, including: <ul><li>10 PSCI courses at the 200-level or above with at least four courses at the 300-level or above</li></ul></li></ul>');
+  assert.deepEqual(psci.map((n) => n.tsub ?? n.nc), [{ u: 6, name: 'Political Science' }, 10]);
+});
+
+test('pathways: the Arts BA’s breadth notes, in the older calendars’ words', async () => {
+  const { degreeProse } = await import('./lib/pathways.mjs');
+  const html = `<table><tr><th>Requirement</th><th>Units Required</th><th>Subject Codes</th></tr>
+<tr><td>Humanities</td><td>1.0 unit</td><td>CLAS, ENGL, HIST</td></tr>
+<tr><td>Social Sciences</td><td>2.0 units</td><td>ECON, PSYCH, SOC</td></tr></table>
+<p>No more than one academic course unit (two courses) in the same discipline may count towards the Social Sciences requirement.</p>
+<p>The Arts Undergraduate Communication Requirement courses (ARTS 130 and ARTS 140) do not fulfil any of the breadth requirements.</p>
+<p>Because Professional Development (PD) and Work-Term Report (WKRPT) courses are not regular academic courses, they do not fulfil any of the breadth requirements.</p>`;
+  const br = degreeProse(html, 'art').find((s) => s.h === 'Breadth Requirements').r;
+  assert.deepEqual(br.map((r) => [r.u, r.ms ?? null, r.no, r.nos]), [
+    [1, null, ['ARTS130', 'ARTS140'], ['PD', 'WKRPT']],
+    [2, 1, ['ARTS130', 'ARTS140'], ['PD', 'WKRPT']],
+  ]);
+});

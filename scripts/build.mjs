@@ -11,6 +11,7 @@ import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlan
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
 import { archiveParts, auditAll, kualiParts } from './lib/calendarview.mjs';
+import { finishYear } from './lib/breadth.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
@@ -436,6 +437,9 @@ async function main() {
           const combos = programsLib.combosFor(yicc.rows, progs, yicc.rulesHtml).byProgram;
           const file = `pathways/programs-${cat.start}.json`;
           const list = pathwaysPrograms({ programs: progs, combos });
+          // Breadth across plans: CS's waived by a specialization; Engineering's complementary studies lists.
+          const fin = finishYear(list, { linesOf: (x) => kualiParts(progs.bySlug.get(x.s) ?? {}).flatMap((part) => part.l) });
+          console.log(`Pathways ${cat.label}: ${fin.cse} plans' complementary studies rules read, ${fin.waives} waiving CS breadth and depth`);
           later.push({ year: cat.start, list });
           pages.push([file, JSON.stringify({ year: cat.start, label: cat.label, programs: list })]);
           kualiCal(cat, progs, list);
@@ -445,6 +449,10 @@ async function main() {
         }
       }
       const pw = pathwaysData({ programs, combos: byProgram, catalog: progCat, schedules, published, curTerm, retired, years, faculty: offerings?.faculty ?? new Map() });
+      {
+        const fin = finishYear(pw.programs, { linesOf: (x) => kualiParts(programs.bySlug.get(x.s) ?? {}).flatMap((part) => part.l) });
+        console.log(`Pathways ${progCat.label}: ${fin.cse} plans' complementary studies rules read, ${fin.waives} waiving CS breadth and depth`);
+      }
       kualiCal(progCat, programs, pw.programs);
       // What changed in each calendar, as far as a plan can feel it (units, listings, codes), by the year it took
       // effect: for someone whose rules come from an earlier calendar.
@@ -472,6 +480,17 @@ async function main() {
         for (const { year, label, pages: archived } of await loadArchivePrograms()) {
           if (years.some((y) => y.year === year)) continue;
           const list = archivePrograms(archived, { known, subjects });
+          {
+            const linesByUrl = new Map(archived.map((pg) => [pg.url, null]));
+            const linesOfPage = (url) => {
+              if (!linesByUrl.has(url)) return [];
+              if (linesByUrl.get(url) === null) linesByUrl.set(url, archiveParts(archived.find((pg) => pg.url === url)?.html ?? '').flatMap((part) => part.l));
+              return linesByUrl.get(url);
+            };
+            const csePage = archived.find((pg) => /Complementary-Studies/i.test(pg.url));
+            const fin = finishYear(list, { linesOf: (x) => linesOfPage(x.src), cseLines: csePage ? linesOfPage(csePage.url) : [] });
+            console.log(`Pathways ${year}: ${fin.cse} plans' complementary studies rules read, ${fin.shared} sharing the BCS's breadth and depth, ${fin.waives} waiving it`);
+          }
           if (!list.length) continue;
           const old = ugOld.find((k) => k.start === year);
           const courses = {};

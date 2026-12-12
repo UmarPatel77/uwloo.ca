@@ -876,7 +876,7 @@ function averageFor(a, p, k) {
 }
 /** Each plan's open requirements and the courses that could still meet them (engine.js's pools). */
 function poolsNow() {
-  A.pools ??= A.asPicked.map((p, k) => E.pools(p, A.planned, { courses: CE, equiv, avail: A.avail[k], faculty: SF }));
+  A.pools ??= A.asPicked.map((p, k) => E.pools(p, A.planned, { courses: CE, equiv, avail: A.avail[k], faculty: SF, waive: E.waiversOf(A.asPicked) }));
   return A.pools;
 }
 /** Courses that would count toward something still open: code → [{k, key, label, where}]. */
@@ -4074,7 +4074,7 @@ function fillPlan() {
       const k = A.plans.indexOf(plan);
       const p = E.forPlans(plan, everyPlan);
       const { avail } = E.evaluateAll(asPicked, have, { courses: CE, faculty: SF });
-      for (const m of E.fillItems(p, have, { courses: CE, equiv, avail: avail[k], faculty: SF }).must) {
+      for (const m of E.fillItems(p, have, { courses: CE, equiv, avail: avail[k], faculty: SF, waive: E.waiversOf(asPicked) }).must) {
         if (must.has(m.code)) continue;
         must.set(m.code, { ...m, from: p.n });
         take(m.code, m.at);
@@ -4096,7 +4096,7 @@ function fillPlan() {
     const k = A.plans.indexOf(plan);
     const p = E.forPlans(plan, everyPlan);
     const { avail } = E.evaluateAll(asPicked, have, { courses: CE, faculty: SF });
-    const it = E.fillItems(p, have, { courses: CE, equiv, avail: avail[k], faculty: SF });
+    const it = E.fillItems(p, have, { courses: CE, equiv, avail: avail[k], faculty: SF, waive: E.waiversOf(asPicked) });
     for (const m of it.must) {
       if (must.has(m.code)) continue;
       must.set(m.code, { ...m, from: p.n });

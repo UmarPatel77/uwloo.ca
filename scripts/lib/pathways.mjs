@@ -257,6 +257,7 @@ export function fittingCodes(h, codes) {
     if (!m || (h.no ?? []).includes(c) || (h.nos ?? []).includes(m[1])) continue;
     const num = Number(m[2]);
     // (cs: the courses a rule names beside its ranges, "CS440-CS489, CS499T".)
+    if (h.nrg?.some(([s, lo, hi]) => s === m[1] && num >= lo && num <= hi) && !h.cs?.includes(c)) continue;
     if (h.cs?.includes(c) || (h.rg ? h.rg.some(([s, lo, hi]) => s === m[1] && num >= lo && num <= hi) : h.subj?.includes(m[1]) && (!h.min || num >= h.min * 100) && (!h.max || num < (h.max + 1) * 100))) out.push(c);
   }
   return out.sort(byCode);
@@ -845,13 +846,18 @@ export function degreeProse(html, fac) {
       rules.push({ t: `${name}: ${u.toFixed(1)} ${u === 1 ? 'unit' : 'units'} of ${subj.join(', ')}${other ? ', or any course from another faculty' : ''}`, u, subj, ...(other && fac ? { of: fac } : {}), name });
     }
     if (!rules.length) continue;
-    // Notes under the table.
-    for (const m of text.matchAll(/No more than (\d+(?:\.\d+)?) units? in the same discipline may count towards the ([A-Za-z ,]+?) requirement/g)) {
+    // Notes under the table: "No more than 1.0 unit in the same discipline may count towards the Social Sciences
+    // requirement" (2021–24: "No more than one academic course unit (two courses) in the same discipline …").
+    for (const m of text.matchAll(/No more than (\d+(?:\.\d+)?|one|two) (?:academic course )?units?(?: \([^)]*\))? in the same discipline may count towards the ([A-Za-z ,]+?) requirement/gi)) {
       const r = rules.find((x) => x.name.toLowerCase() === m[2].trim().toLowerCase());
-      if (r) r.ms = Number(m[1]);
+      if (r) r.ms = NUMBER_WORDS[m[1].toLowerCase()] ?? Number(m[1]);
     }
-    const no = [...text.matchAll(/\(((?:[A-Z]{2,8}\d{3}[A-Z]?)(?:\s*(?:,|or|and)\s*[A-Z]{2,8}\d{3}[A-Z]?)*)\) do not fulfil any of the breadth/gi)].flatMap((m) => m[1].match(/[A-Z]{2,8}\d{3}[A-Z]?/g));
-    const nos = [...text.matchAll(/\(([A-Z]{2,8})\) courses do not fulfil any of the breadth/gi)].map((m) => m[1]);
+    // What counts toward none of them: "The Arts Undergraduate Communication Requirement courses (ARTS130 and
+    // ARTS140) do not fulfil any of the breadth requirements"; "Because Professional Development (PD) and Work-Term
+    // Report (WKRPT) courses are not regular academic courses, they do not fulfil any of the breadth requirements."
+    const none = text.split(/(?<=\.)\s+/).filter((x) => /\bdo not fulfill? any of the breadth requirements\b/i.test(x));
+    const no = [...new Set(none.flatMap((x) => [...x.matchAll(/\b([A-Z]{2,8})\s?(\d{3}[A-Z]?)\b/g)].map((m) => m[1] + m[2])))];
+    const nos = [...new Set(none.flatMap((x) => [...x.matchAll(/\(([A-Z]{2,8})\)(?=[^.]*\bcourses\b)/g)].map((m) => m[1])))];
     for (const r of rules) {
       delete r.name;
       if (no.length) r.no = no;
@@ -999,7 +1005,7 @@ function withBreadthDepth(sections, lines) {
       done = true;
       // The rule itself becomes the total over the lines ("5.0 units of non-math courses"), or just their heading.
       const { pl: _, ...head } = n;
-      return { g: 'all', i: [n.u ? { ...head, nm: 1, ov: 1 } : { t: n.t, info: 1 }, ...lines] };
+      return { g: 'all', bd: 1, i: [n.u ? { ...head, nm: 1, ov: 1 } : { t: n.t, info: 1 }, ...lines] };
     });
   return sections.map((s) => ({ ...s, r: fix(s.r ?? []), l: withBreadthDepth(s.l ?? [], lines) }));
 }
