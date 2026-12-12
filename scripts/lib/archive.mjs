@@ -2,7 +2,7 @@
 // Text comes from data/archive-text/{YYyy}.json, made by tools/archive/extract_text.py (Tesseract
 // OCR of the course-description pages). Years without that file keep redirecting to the PDF.
 import { readdir, readFile } from 'node:fs/promises';
-import { shell } from './render.mjs';
+import { giveNote, shell } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { parseYearCode, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -183,8 +183,9 @@ ${s.courses.map((c) => entryHtml(c, s, doc, linker, today)).join('\n')}
 export function archiveYearPage({ doc, builtAt, version }) {
   const rows = [...doc.subjects].sort((a, b) => a.code.localeCompare(b.code));
   const body = `<header class="cal-head">
-  <h1>${esc(doc.label)} calendar</h1>
+  <h1>${esc(doc.label)} Calendar</h1>
   <p>Undergraduate courses by subject, read from the scanned calendar. The text comes from OCR, so each course links to its scanned page.</p>
+  ${doc.year === '6364' ? giveNote('W preservation of academic history') : ''}
   ${yearNav(doc, null)}
 </header>
 <ul class="cols">${rows

@@ -455,7 +455,7 @@ export function resourcesSection(code, list, { known, repo, found = [] }) {
 export function linksAboutPage({ meta, repo, builtAt, version }) {
   const n = (x) => num(Number(x ?? 0));
   const body = `<article class="about">
-<header class="cal-head"><h1>uwloo’s link finder</h1>
+<header class="cal-head"><h1>uwloo’s Link Finder</h1>
 <p>${meta ? `${n(meta.links)} link${meta.links === 1 ? '' : 's'} for ${n(meta.courses)} course${meta.courses === 1 ? '' : 's'}, last checked ${esc(new Date(meta.generated).toLocaleDateString('en-CA', { dateStyle: 'medium', timeZone: 'America/Toronto' }))}.` : 'It hasn’t run yet.'}</p></header>
 <p>Course pages on uwloo list resources for each course: notes, slides, course websites, lecture videos and past exams. Besides PDFs shared with uwloo directly, a weekly job looks for them around the web:</p>
 <ul>

@@ -66,7 +66,11 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   const support = supportPage({ ...ctx, repo: 'UmarPatel77/uwloo.ca' });
   assert.match(support, /<h1>Support uwloo<\/h1>/);
   assert.match(support, /<p class="give-row"><span class="give-set"><a class="give give-gh"/);
-  assert.match(support, /<a href="https:\/\/github\.com\/UmarPatel77\/uwloo\.ca\/issues">open an issue on GitHub<\/a>/);
+  assert.match(support, /<p class="issue-row"><a href="https:\/\/github\.com\/UmarPatel77\/uwloo\.ca\/issues\/new">Open an issue on GitHub<\/a> Let me know if anything is iffy, or if you have a feature suggestion\.<\/p>/);
+  // The prompt uwloo began with, word for word (its ampersands escaped), and the note after it.
+  assert.match(support, /<h2 id="first-h">uwloo’s very First prompt<\/h2>\n<pre class="first-prompt">uwloo\.\/\[2627≥YYyy≥5758\]\/\[subj\] uses new course index/);
+  assert.ok(support.includes('salook.pl?level=under&amp;sess=[4#’s]&amp;subject=[subj]</pre>'));
+  assert.match(support, /I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated\.<\/p>/);
   assert.match(support, /<link rel="canonical" href="https:\/\/uwloo\.ca\/support\/"/);
   const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], courseCount: 10 });
   assert.match(home, /<p class="plan-link home-plan home-give"><a href="\/support\/">Keep uwloo free<\/a> <span class="t">No ads and nothing to sign up for\. If it saved you time:<\/span> <span class="give-set"><a class="give give-gh"/);
@@ -78,8 +82,8 @@ test('every page links the changelog from its header and footer', async () => {
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
   assert.match(page('/cs135/'), /<a class="nav-plan" href="\/changes\/">Changes<\/a>/);
   assert.match(page('/changes/2627/'), /<a class="nav-plan" href="\/changes\/" aria-current="page">Changes<\/a>/);
-  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/changes\/">What changed between calendars<\/a>/);
-  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/topics\/">Topics courses this term<\/a>/);
+  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/changes\/">Calendar Changes<\/a> · <a href="\/topics\/">Topics Courses This Term<\/a> · <a href="\/exchange\/">Courses at Other Universities<\/a><\/p>/);
+  assert.match(page('/cs135/'), /<footer>[\s\S]*Rebuilt daily; last [A-Z][a-z]{2}/, 'how often, and when last');
   assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Changes/, 'a page with no path of its own');
 });
 
@@ -4983,7 +4987,7 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(courseChangeNote({ code: 'AVIA416', into: d.items.get('AVIA416'), intoDiff: d, known }), /<b>Changing in 2026–27 \(in effect September 1, 2026\):<\/b>/);
   assert.match(courseChangeNote({ code: 'GEOG416', out: d.items.get('GEOG416'), outDiff: d, known }), /<b>Leaves the calendar in 2026–27 \(in effect September 1, 2026\)\.<\/b>/);
   assert.match(changesIndexPage({ diffs: [d], builtAt: new Date('2026-05-01'), version: 'v' }), /in effect September 1, 2026/);
-  assert.match(changesYearPage({ diff: d, diffs: [d], known, builtAt: new Date('2026-05-01'), version: 'v' }), /<h1>What changes in 2026–27<\/h1>/);
+  assert.match(changesYearPage({ diff: d, diffs: [d], known, builtAt: new Date('2026-05-01'), version: 'v' }), /<h1>What Changes in 2026–27<\/h1>/);
   d.pending = false;
   const subj = subjectChangesSection(d, 'AVIA', known);
   assert.match(subj, /Changed in 2026–27<\/h2> <span class="t">2 courses, against 2025–26/);
@@ -5006,7 +5010,7 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(programChangesSection(d, ['AVIA416', 'GEOG416', 'MSE211'], known, 2), /And 1 more\. /);
   assert.equal(programChangesSection(null, ['AVIA416'], known), '');
   const page = changesYearPage({ diff: d, diffs: [d], names: (s) => ({ AVIA: 'Aviation', GEOG: 'GEOG' })[s], facultyOf: (s) => ({ AVIA: 'env', GEOG: 'env', MSCI: 'eng', MSE: 'eng' })[s] ?? null, known, builtAt: new Date('2026-12-01'), version: 'v' });
-  assert.match(page, /<h1>What changed in 2026–27<\/h1>/);
+  assert.match(page, /<h1>What Changed in 2026–27<\/h1>/);
   assert.match(page, /Check these against your plan/);
   assert.match(page, /<li id="GEOG416" class="moved"/);
   assert.match(page, /<li id="HIST299" class="gone"[^>]*><span class="cc">HIST 299<\/span> <span class="ct">Things Gone<\/span> <span class="cw"><\/span><\/li>/, 'gone is said by its tag');
@@ -6204,7 +6208,8 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.match(both, /Failed it\?/, 'a course on the table that also stands in for another: both said');
   assert.match(both, /accepts MATH 115 in place of a failed/);
   assert.equal(L.clearSection('CS135', m, { known }), '', 'not on the table: nothing');
-  assert.match(hub, /<h2 id="fail-h">Clearing a failed course<\/h2>/);
+  assert.match(hub, /<h2 id="fail-h">First-Year Engineering: clearing a 1A or 1B course<\/h2>/);
+  assert.match(hub, /<li><a href="#fail-h">First-Year Engineering<\/a><\/li>/, 'in the contents');
   assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <span class="t">online<\/span>, <b>MATH 137<\/b> <span class="t">online<\/span><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
   assert.match(hub, /<ul class="el-kinds">\n<li><b class="kd kd-abroad">Abroad<\/b> <span>On exchange at a partner university\.<\/span><\/li>/);
   assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 8, 'every kind, once');
@@ -6252,7 +6257,7 @@ test('elsewhere: a course Laurier teaches says how to get into it', async () => 
   const hub = L.elsewherePage({ model: m, known, laurier: [econ, bus], builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.match(hub, /<h2 id="laurier-h">At Laurier<\/h2>/);
   assert.match(hub, /a Laurier course ends in W: <a class="cc" href="\/bus231w\/">BUS 231W<\/a>, <a class="cc" href="\/econ120w\/">ECON 120W<\/a>\./, 'the calendar’s Laurier courses, in order');
-  assert.match(hub, /<a href="#laurier-h">At Laurier<\/a> <a href="#how-h">/);
+  assert.match(hub, /<li><a href="#laurier-h">At Laurier<\/a><\/li>/, 'in the contents');
   assert.match(hub, /Laurier courses go by cross-registration instead \(<a href="#laurier-h">At Laurier<\/a>\)\./);
   const none = L.elsewherePage({ model: m, known, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.doesNotMatch(none, /id="laurier-h"|href="#laurier-h"/, 'no Laurier courses given: no section, and no link to one');
@@ -6851,4 +6856,38 @@ test('pathways: the Arts BA’s breadth notes, in the older calendars’ words',
     [1, null, ['ARTS130', 'ARTS140'], ['PD', 'WKRPT']],
     [2, 1, ['ARTS130', 'ARTS140'], ['PD', 'WKRPT']],
   ]);
+});
+
+test('a line of thanks at the top of Pathways, Exchange, Calendar Changes and the 1963–64 calendar, with the two buttons', async () => {
+  const { giveNote, giveLinks } = await import('./lib/render.mjs');
+  assert.equal(giveNote('You’re a Genius'), `<p class="give-note"><span class="give-msg">You’re a Genius</span> <span class="give-set">${giveLinks()}</span></p>`);
+  const ctx = { builtAt: new Date('2026-12-01T17:00:00Z'), version: 'v' };
+  // Pathways: in its header, under the line that says what it is, so it scrolls away; nothing to click away.
+  const pw = (await import('./lib/pathways.mjs')).pathwaysPage({ ...ctx, cat: { label: '2026–27' }, curTerm: '1269' });
+  assert.match(pw, /<\/p>\n  <p class="give-note"><span class="give-msg">You’re a Genius<\/span> <span class="give-set"><a class="give give-gh"[\s\S]*?<\/p>\n<\/header>/);
+  assert.doesNotMatch(pw.slice(pw.indexOf('give-note'), pw.indexOf('</header>')), /<button/, 'no button to dismiss it');
+  // Calendar Changes, with the crying face drawn the same on every device (Noto Emoji's, with its licence beside it).
+  const ch = (await import('./lib/changelog.mjs')).changesIndexPage({ ...ctx, diffs: [] });
+  assert.match(ch, /<h1>Calendar Changes<\/h1>[\s\S]*<span class="give-msg">Pivot earlier, you can now email your advisor w\/o making a silly mistake in cross-listings and requisites <img class="emoji" src="\/img\/loudly-crying-face\.svg" alt="😭" width="20" height="20"><\/span>/);
+  const svg = readFileSync(new URL('../site/img/loudly-crying-face.svg', import.meta.url), 'utf8');
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 128 128"/);
+  assert.match(svg, /Noto Emoji[\s\S]*SIL Open Font License 1\.1, in noto-emoji-LICENSE\.txt/);
+  assert.doesNotMatch(svg, /<script|href|\son\w+=/i, 'shapes only');
+  assert.match(readFileSync(new URL('../site/img/noto-emoji-LICENSE.txt', import.meta.url), 'utf8'), /^Copyright 2013 Google LLC\n\nThis Font Software is licensed under the SIL Open Font License, Version 1\.1\./);
+  // The first scanned calendar, and only that one.
+  const { archiveYearPage } = await import('./lib/archive.mjs');
+  const doc = (start) => ({ year: `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`, start, label: `${start}–${String((start + 1) % 100).padStart(2, '0')}`, subjects: [], pdf: 'x.pdf' });
+  const first = archiveYearPage({ ...ctx, doc: doc(1963) });
+  assert.match(first, /<h1>1963–64 Calendar<\/h1>[\s\S]*<span class="give-msg">W preservation of academic history<\/span>/);
+  assert.doesNotMatch(archiveYearPage({ ...ctx, doc: doc(1964) }), /give-note/);
+  // Exchange: the line under its heading, then what's on the page, in the page's order.
+  const L = await import('./lib/elsewhere.mjs');
+  const hub = L.elsewherePage({ ...ctx, model: L.model({}) });
+  assert.match(hub, /<h1>Courses at Other Universities<\/h1>\n  <p>Going on exchange[^\n]*\n  <p class="give-note"><span class="give-msg">Hope your time is wondrous and rewarding!<\/span>/);
+  const toc = hub.slice(hub.indexOf('<nav class="toc"'), hub.indexOf('</nav>', hub.indexOf('<nav class="toc"')));
+  assert.deepEqual([...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]), ['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h']);
+  const at = (id) => hub.indexOf(`id="${id}"`);
+  assert.ok(['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h'].every((id, i, a) => at(id) > 0 && (i === 0 || at(a[i - 1]) < at(id))), 'sections in that order');
+  assert.match(hub, /<h2 id="work-h">On a work term or beside a study term\?<\/h2>\n<p>On a work term, Co-op allows one course besides your PD course/);
+  assert.match(hub, /exchange is the way, and a failed MATH, CS or STAT course is taken again at Waterloo\./);
 });

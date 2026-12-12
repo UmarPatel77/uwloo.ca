@@ -1019,7 +1019,7 @@ ${order
     .map(([id, m]) => `<li><a href="${esc(sourceById.get(id).home)}">${esc(sourceById.get(id).name)}</a>${m.read ? ` <span class="t">read ${esc(m.read)}</span>` : ''}</li>`)
     .join('');
   const body = `<header class="cal-head">
-  <h1>Topics courses</h1>
+  <h1>Topics Courses</h1>
   <p>Courses that are about something different each time they run, like CS 886, ECE 750 or ENGL 486: what each section is about, ${terms.length ? `${esc(termName(terms[0]))}${terms.length > 1 ? ` to ${esc(termName(terms.at(-1)))}` : ''}` : 'when departments post it'}.</p>
 </header>
 ${terms.length > 1 ? `<p class="plinks tp-jump">${terms.map((t) => `<a href="#t${t}">${esc(termName(t))}</a>`).join(' ')}</p>` : ''}
@@ -1030,7 +1030,7 @@ ${sections || '<p class="none">No department has posted topics for this term yet
 <p class="t">Departments that don’t post their topics aren’t here; for those, the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> (<a href="https://classes.uwaterloo.ca/grad.html">graduate</a>) shows each section’s topic. Quest has the final word.</p>
 </section>`;
   return shell({
-    title: 'Topics courses: what each section is about | uwloo',
+    title: 'Topics Courses: what each section is about | uwloo',
     description: 'Waterloo topics courses (CS 886, ECE 750, ENGL 486 and more): what each section is about this term and next, from departments’ own pages.',
     path: '/topics/',
     body,

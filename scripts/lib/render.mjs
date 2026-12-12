@@ -62,8 +62,8 @@ ${head}
 ${body}
 </main>
 <footer>
-  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">What changed between calendars</a>. <a href="/topics/">Topics courses this term</a>. <a href="/exchange/">Courses at other universities</a>.</p>
-  <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
+  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. <a href="/changes/">Calendar Changes</a> · <a href="/topics/">Topics Courses This Term</a> · <a href="/exchange/">Courses at Other Universities</a></p>
+  <p>Course data from Waterloo’s Academic Calendar; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt daily; last ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <span class="give-set">${giveLinks({ long: true })}</span> <a href="/support/">Other ways to help</a></p>
   ${themeChoices()}
 </footer>
@@ -231,20 +231,28 @@ export function giveLinks({ long = false } = {}) {
   return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${HEART}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${CUP}<span>Buy me a coffee</span></a>`;
 }
 
-/** /support/: the two ways to chip in, and the ways to help that cost nothing. repo: "owner/name" on GitHub. */
+/**
+ * A line of thanks at the top of a page, with the two ways to chip in after it ("You’re a Genius" on Pathways). It's
+ * part of the page's header, so it scrolls away with it: nothing to dismiss. html: the line, already escaped.
+ */
+export const giveNote = (html) => `<p class="give-note"><span class="give-msg">${html}</span> <span class="give-set">${giveLinks()}</span></p>`;
+
+/** The prompt uwloo began with, word for word, on /support/. */
+export const FIRST_PROMPT =
+  'uwloo./[2627≥YYyy≥5758]/[subj] uses new course index uwaterloo.ca/academic-calendar/[(under)graduate]-studies/catalog#/courses/ to replicate ucalendar.uwaterloo.ca/[≤2324]/COURSE/course-[SUBJ].html, and uwloo./[subj][ID][suffix] is an updated version of uwflow.com’s outdated requisites and pathways vs acal.fast.uwaterloo.ca/course/[current or 4#’s:Century less 20 + /YY/ + 1stMofTerm]/[subj]/[ID#] and quest.pecs.uW/psc/PB/ACADEMIC/SA/c/NUI_FRAMEWORK.PT_LANDINGPAGE.GBL#:~:text=Class,Search and https://classes.uwaterloo.ca/cgi-bin/cgiwrap/infocour/salook.pl?level=under&sess=[4#’s]&subject=[subj]';
+
+/** /support/: the two ways to chip in, uwloo's very first prompt, and where to say what's iffy. repo: "owner/name" on GitHub. */
 export function supportPage({ builtAt, version, repo }) {
   const body = `<header class="cal-head"><h1>Support uwloo</h1></header>
-<p class="lede">uwloo is free, has no ads and needs no account. If it saved you time, here are two ways to chip in.</p>
 <p class="give-row"><span class="give-set">${giveLinks({ long: true })}</span></p>
-<section aria-labelledby="free-h"><h2 id="free-h">Ways to help that cost nothing</h2>
-<ul class="el-how">
-<li><b>Tell someone.</b> Send a friend the page that helped you: <a href="/pathways/">Pathways</a> for planning a degree, <a href="/timetable/">the timetable</a> for a term, <a href="/exchange/">Exchange</a> for courses somewhere else, <a href="/changes/">Changes</a> for what’s new in the calendar.</li>
-<li><b>Say what’s wrong.</b> A course that reads wrong, a plan the grid misjudges, a page that breaks on your phone: ${repo ? `<a href="https://github.com/${esc(repo)}/issues">open an issue on GitHub</a>` : 'open an issue on GitHub'}.</li>
-</ul>
-</section>`;
+<section aria-labelledby="first-h"><h2 id="first-h">uwloo’s very First prompt</h2>
+<pre class="first-prompt">${esc(FIRST_PROMPT)}</pre>
+<p>I think it means something that to perch and fangle, it’s totally okay to come across or pick up/acquire knowledge/perspectives/pronunciations in a different way (this is true for Math textbooks). Also, I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated.</p>
+</section>
+<p class="issue-row">${repo ? `<a href="https://github.com/${esc(repo)}/issues/new">Open an issue on GitHub</a>` : 'Open an issue on GitHub.'} Let me know if anything is iffy, or if you have a feature suggestion.</p>`;
   return shell({
     title: 'Support uwloo',
-    description: 'uwloo is free, has no ads and needs no account. Two ways to chip in, GitHub Sponsors and Buy Me a Coffee, and ways to help that cost nothing.',
+    description: 'uwloo is free and has no ads. Two ways to chip in, GitHub Sponsors and Buy Me a Coffee; the prompt uwloo began with; and where to say what’s iffy or suggest a feature.',
     path: '/support/',
     body,
     builtAt,
@@ -589,14 +597,14 @@ export const subjectList = (base, subjects) =>
 
 export function yearPage({ cat, catalogs, gradCat, subjects, changes = '', builtAt, version }) {
   const body = `<header class="cal-head">
-  <h1>${esc(cat.label)} calendar</h1>
+  <h1>${esc(cat.label)} Calendar</h1>
   <p>Courses by subject: the ${esc(cat.label)} Undergraduate Calendar${gradCat ? ` and the ${esc(gradCat.label)} Graduate Calendar` : ''}. Each subject is one page, like the old ucalendar.</p>
   ${changes}
   ${yearNav(catalogs, cat)}
 </header>
 ${subjectList(`/${cat.yearCode}/`, subjects)}`;
   return shell({
-    title: `${cat.label} calendar by subject | uwloo`,
+    title: `${cat.label} Calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${cat.label} undergraduate and graduate calendars.`,
     path: `/${cat.yearCode}/`,
     body,
@@ -629,7 +637,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, courseCount,
   <label for="home-q">Type a course code or title</label>
   <div class="url"><span aria-hidden="true">uwloo.ca/</span><input id="home-q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus></div>
 </form>
-<p class="lede">Prerequisites, what a course leads to, and when it actually runs, for ${courseCount.toLocaleString('en-CA')} Waterloo undergraduate and graduate courses.</p>
+<p class="lede">Prerequisites, what a course leads to, and when it actually&nbsp;runs, for ${courseCount.toLocaleString('en-CA')} Waterloo undergraduate and graduate&nbsp;courses.</p>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
 ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${esc(planner)} timetable</a> <span class="t">Add your courses; see every schedule that fits, best first.</span></p>` : ''}
 ${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">${changes.stats?.length ? `${esc(changes.stats.join(', '))}. ` : ''}Check the courses your plan counts on${changes.upcoming ? ` before it takes effect on September 1` : ''}.</span></p>` : ''}

@@ -265,7 +265,7 @@ export function gradProgramsIndexPage({ programs, cat, builtAt, version }) {
       return `<section class="pgroup"><h2>${esc(f)} <span class="t">${n}</span></h2><ul class="plist">${lines}</ul></section>`;
     })
     .join('');
-  const body = `<h1>Graduate programs</h1>
+  const body = `<h1>Graduate Programs</h1>
 <p class="lede">Every master’s, PhD, graduate diploma and accelerated program in the ${esc(cat.label)} Graduate Calendar: ${counts.map(([t, n]) => `${n} ${plural(t, n)}`).join(', ')}, by faculty and field. Each page has its study options (thesis, master’s research paper, coursework), courses, milestones and admission requirements.</p>
 <p><a href="/programs/">Undergraduate programs</a> · <a href="/pathways/#grad">Browse them in Pathways</a></p>
 <div class="pfilter"><label for="pf">Filter</label><input id="pf" type="search" placeholder="computer science, PhD, co-op, online…" autocomplete="off" spellcheck="false"></div>
@@ -282,7 +282,7 @@ box.addEventListener('input', () => {
 });
 </script>`;
   return shell({
-    title: 'Graduate programs: master’s, PhDs and diplomas | uwloo',
+    title: 'Graduate Programs: master’s, PhDs and diplomas | uwloo',
     description: `All ${programs.list.length} graduate programs at the University of Waterloo, with their study options, courses and milestones.`,
     path: '/programs/grad/',
     body,

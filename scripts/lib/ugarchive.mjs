@@ -139,7 +139,7 @@ export function ugOldYearPage({ cat, nav, changes = '', builtAt, version }) {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([subject, list]) => ({ subject, name: cat.names.get(subject) ?? '', ug: list.length, grad: 0 }));
   const body = `<header class="cal-head">
-  <h1>${esc(cat.label)} calendar</h1>
+  <h1>${esc(cat.label)} Calendar</h1>
   <p>${countLine(cat, `${plural(cat.courses.size, 'course')} in ${plural(rows.length, 'subject')}`)} Each subject is one page, like the old ucalendar.</p>
   ${changes}
   ${nav}

@@ -20,7 +20,7 @@
 //     every year in each season they run (ranBits): every other Fall, new, stopped. engine.js's expected().
 //   seasons: [Fall, Winter, Spring] terms with sections in the last 4 academic years, plus any published term
 import { FACULTY } from './opendata.mjs';
-import { shell } from './render.mjs';
+import { giveNote, shell } from './render.mjs';
 import { codesIn, esc, find, findAll, fmtCode, norm, parseHtml, textOf } from './requisites.mjs';
 import { termName } from './terms.mjs';
 
@@ -1147,6 +1147,7 @@ export function pathwaysPage({ cat, builtAt, version, curTerm }) {
 <header class="pw-head">
   <h1>Pathways</h1>
   <p class="lede">Map out your whole degree, term by term: pick your plans and fill in their courses, then make it yours. See what each course counts toward, and what you’d still need for anything else.</p>
+  ${giveNote('You’re a Genius')}
 </header>
 <noscript><p class="pl-msg">Pathways needs JavaScript. Every program’s requirements are on its page under <a href="/programs/">Programs</a>.</p></noscript>
 <div class="pw-app" id="pw-app"><p class="pl-msg">Loading the ${esc(cat.label)} calendar…</p></div>

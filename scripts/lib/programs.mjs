@@ -961,7 +961,7 @@ export function combinationsPage({ icc, cat, known, programs, builtAt, version }
     .map((r) => `<tr><th scope="row">${name(r.plan, r.to)}</th><td>${esc(r.faculty)}</td><td><ul>${(r.others ?? r.cannot.map((text) => ({ text }))).map((o) => `<li>${name(o.text, o.to, o.group)}</li>`).join('')}</ul></td></tr>`)
     .join('');
   const body = `<p class="kicker"><a href="/programs/">Programs</a></p>
-<h1>What can’t be combined</h1>
+<h1>What Can’t Be Combined</h1>
 <p class="lede">The ${esc(cat.label)} Undergraduate Calendar’s rules on which credentials can’t be taken together, with each program linked to its page.</p>
 <div class="notes icc">${rules}</div>
 ${read}

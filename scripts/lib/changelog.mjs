@@ -4,7 +4,7 @@
 //   a subject page's "Changed in 2026–27" list, a course page's note and its list of calendar versions.
 import { kindOf, phrases } from './changes.mjs';
 import { FACULTY_NAMES } from './opendata.mjs';
-import { shell } from './render.mjs';
+import { giveNote, shell } from './render.mjs';
 import { esc, fmtCode, hrefFor, slug } from './requisites.mjs';
 import { num } from './fmt.mjs';
 
@@ -124,7 +124,7 @@ export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf 
   const stats = statWords(d);
   const note = [caveat(d), skippedNote(d)].filter(Boolean).join(' ');
   const body = `<header class="cal-head">
-  <h1>What ${d.pending ? 'changes' : 'changed'} in ${esc(d.to.label)}</h1>
+  <h1>What ${d.pending ? 'Changes' : 'Changed'} in ${esc(d.to.label)}</h1>
   <p>The ${esc(d.to.label)} Undergraduate Calendar against ${esc(d.from.label)}, course by course${stats.length ? `: ${stats.join(', ')}.` : '. Nothing that uwloo compares changed.'}</p>
   ${d.pending ? `<p><b class="chg-next">Published, in effect ${effective(d.to)}</b> <span class="t">Until then ${esc(d.from.label)} is the calendar in force.</span></p>` : ''}
   ${yearsNav(diffs, d)}
@@ -177,8 +177,9 @@ export function changesIndexPage({ diffs, builtAt, version }) {
     })
     .join('');
   const body = `<header class="cal-head">
-  <h1>Calendar changes</h1>
+  <h1>Calendar Changes</h1>
   <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles and requisites.</p>
+  ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
 <ul class="plinks chg-years">${rows}</ul>
 <section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
@@ -200,7 +201,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t. Unofficial, like the page.</p>
 </section>`;
   return shell({
-    title: 'Calendar changes: what changed each year | uwloo',
+    title: 'Calendar Changes: what changed each year | uwloo',
     description: 'What changed in each University of Waterloo Undergraduate Calendar: courses worth different units, cross-listings dropped, codes renumbered, courses new and gone, by subject and faculty.',
     path: '/changes/',
     body,

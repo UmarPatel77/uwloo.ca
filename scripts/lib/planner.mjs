@@ -169,7 +169,7 @@ export function plannerPage({ terms, builtAt, version }) {
   const body = terms.length
     ? `<div class="pl" id="planner" data-v="${esc(version)}" data-default="${esc(def)}" data-terms="${esc(JSON.stringify(terms.map(({ term, name, asOf, from }) => ({ term, name, asOf, from }))))}">
 <header class="pl-head">
-  <h1>Plan a timetable</h1>
+  <h1>Plan a Timetable</h1>
   <p class="lede">Add up to 8 courses. uwloo tries every combination of their sections and shows the timetables that fit, best first.</p>
 </header>
 <div class="pl-terms" role="group" aria-label="Term">${terms.map((t) => `<button type="button" data-term="${esc(t.term)}" aria-pressed="${t.term === def}">${esc(t.name)}</button>`).join('')}</div>
@@ -208,9 +208,9 @@ export function plannerPage({ terms, builtAt, version }) {
 <noscript><p class="pl-msg">The planner needs JavaScript. Each course’s page still lists its sections.</p></noscript>
 </div>
 <script type="module" src="/timetable/planner.js?v=${esc(version)}"></script>`
-    : `<h1>Plan a timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>`;
+    : `<h1>Plan a Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>`;
   return shell({
-    title: 'Plan a timetable | uwloo',
+    title: 'Plan a Timetable | uwloo',
     description: 'Add up to 8 Waterloo courses and see every timetable that fits, ranked by start times, days off and gaps. Copy the class numbers into Quest.',
     path: '/timetable/',
     body,

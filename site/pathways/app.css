@@ -562,7 +562,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 
 /* printing, or saving as a PDF: the grid and the checklists, without the controls */
 @media print {
-  .bar, footer, .pw-head .lede, .pw-tools, .pw-from, .pw-addplan, .pw-acts, .pw-offer, .pw-hint, .pw-rowtools, .pw-dir, .pw-explore, .pw-detail, .pw-sugg, .pw-links, dialog, .pw-plan button, .pw-browse, .pw-more summary { display: none !important; }
+  .bar, footer, .pw-head .lede, .pw-head .give-note, .pw-tools, .pw-from, .pw-addplan, .pw-acts, .pw-offer, .pw-hint, .pw-rowtools, .pw-dir, .pw-explore, .pw-detail, .pw-sugg, .pw-links, dialog, .pw-plan button, .pw-browse, .pw-more summary { display: none !important; }
   .pw-c.ovr, .pw-chip.ovr, .pw-ovrtag, .pw .pw-lo.on { -webkit-print-color-adjust: exact; print-color-adjust: exact; outline: 1px solid #b38f00; }
   .pw-c.lk-pre, .pw-c.lk-post, .pw-c.lk-at { box-shadow: none; }
   .pw-plans > ul { flex-wrap: wrap !important; overflow: visible !important; }
