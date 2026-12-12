@@ -248,6 +248,7 @@ export function supportPage({ builtAt, version, repo }) {
 <section aria-labelledby="first-h"><h2 id="first-h">uwloo’s very First prompt</h2>
 <pre class="first-prompt">${esc(FIRST_PROMPT)}</pre>
 <p>I think it means something that to perch and fangle, it’s totally okay to come across or pick up/acquire knowledge/perspectives/pronunciations in a different way (this is true for Math textbooks). Also, I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated.</p>
+<p>I’ve actually cut out coffee I can’t lie, <a href="${BMC}">buymeacoffee</a> will go (after credit cards) towards opulence i.e. clothes, and bootstrapping more projects for society. Oh and books.</p>
 </section>
 <p class="issue-row">${repo ? `<a href="https://github.com/${esc(repo)}/issues/new">Open an issue on GitHub</a>` : 'Open an issue on GitHub.'} Let me know if anything is iffy, or if you have a feature suggestion.</p>`;
   return shell({

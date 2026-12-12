@@ -70,7 +70,7 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   // The prompt uwloo began with, word for word (its ampersands escaped), and the note after it.
   assert.match(support, /<h2 id="first-h">uwloo’s very First prompt<\/h2>\n<pre class="first-prompt">uwloo\.\/\[2627≥YYyy≥5758\]\/\[subj\] uses new course index/);
   assert.ok(support.includes('salook.pl?level=under&amp;sess=[4#’s]&amp;subject=[subj]</pre>'));
-  assert.match(support, /I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated\.<\/p>/);
+  assert.match(support, /I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated\.<\/p>\n<p>I’ve actually cut out coffee I can’t lie, <a href="https:\/\/buymeacoffee\.com\/umarhq">buymeacoffee<\/a> will go \(after credit cards\) towards opulence i\.e\. clothes, and bootstrapping more projects for society\. Oh and books\.<\/p>\n<\/section>/, 'where Buy Me a Coffee goes, right after');
   assert.match(support, /<link rel="canonical" href="https:\/\/uwloo\.ca\/support\/"/);
   const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], courseCount: 10 });
   assert.match(home, /<p class="plan-link home-plan home-give"><a href="\/support\/">Keep uwloo free<\/a> <span class="t">No ads and nothing to sign up for\. If it saved you time:<\/span> <span class="give-set"><a class="give give-gh"/);
