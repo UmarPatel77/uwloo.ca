@@ -1,21 +1,21 @@
 /* uwloo.ca — one family (Archivo), its width axis does the expressive work.
-   Light is a pastel gray page and dark is soy sauce; every colour of text keeps 4.5:1 or more on the page and on
+   Light is a lavender grey page and dark is soy sauce; every colour of text keeps 4.5:1 or more on the page and on
    --soft, so the faculty colours are a shade deeper in light than they'd be on white. */
 :root {
-  --paper: #cfcfc4;
+  --paper: #c4c3d0;
   --ink: #1d1f22;
-  --muted: #464a51;
-  --rule: #adada1;
-  --soft: #c2c2b6;
+  --muted: #41444b;
+  --rule: #a3a2b3;
+  --soft: #b8b7c5;
   --gold: #fdd54f;
   --gold-ink: #5a4300;
   --ok: #0c5523;
-  --f-mat: #94005a;
+  --f-mat: #8c0055;
   --f-eng: #57058b;
-  --f-art: #872b00;
+  --f-art: #812900;
   --f-sci: #0033be;
-  --f-env: #435200;
-  --f-hea: #00545d;
+  --f-env: #3d4b00;
+  --f-hea: #004f58;
   --fac: var(--ink);
   --pad: clamp(1rem, 4vw, 2.5rem);
   color-scheme: light dark;
