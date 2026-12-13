@@ -1,18 +1,21 @@
-/* uwloo.ca — one family (Archivo), its width axis does the expressive work. */
+/* uwloo.ca — one family (Archivo), its width axis does the expressive work.
+   Light is a pastel gray page and dark is soy sauce; every colour of text keeps 4.5:1 or more on the page and on
+   --soft, so the faculty colours are a shade deeper in light than they'd be on white. */
 :root {
-  --paper: #f2f3f0;
+  --paper: #cfcfc4;
   --ink: #1d1f22;
-  --muted: #595e66;
-  --rule: #d3d6d0;
-  --soft: #e5e7e2;
+  --muted: #464a51;
+  --rule: #adada1;
+  --soft: #c2c2b6;
   --gold: #fdd54f;
-  --gold-ink: #6b5000;
-  --f-mat: #c60078;
+  --gold-ink: #5a4300;
+  --ok: #0c5523;
+  --f-mat: #94005a;
   --f-eng: #57058b;
-  --f-art: #b83700;
+  --f-art: #872b00;
   --f-sci: #0033be;
-  --f-env: #4c5d00;
-  --f-hea: #00707c;
+  --f-env: #435200;
+  --f-hea: #00545d;
   --fac: var(--ink);
   --pad: clamp(1rem, 4vw, 2.5rem);
   color-scheme: light dark;
@@ -21,12 +24,13 @@
    light/dark button and the footer's three choices set data-theme on <html>). The two lists are the same. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #161719;
-    --ink: #e7e8e4;
-    --muted: #a2a7ae;
-    --rule: #33363a;
-    --soft: #222427;
+    --paper: #3a1d11;
+    --ink: #f1e6dc;
+    --muted: #c9b3a3;
+    --rule: #5a3524;
+    --soft: #4a271a;
     --gold-ink: #f3c93f;
+    --ok: #5fd37c;
     --f-mat: #ff5cb0;
     --f-eng: #c49bff;
     --f-art: #ff8c52;
@@ -38,12 +42,13 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #161719;
-  --ink: #e7e8e4;
-  --muted: #a2a7ae;
-  --rule: #33363a;
-  --soft: #222427;
+  --paper: #3a1d11;
+  --ink: #f1e6dc;
+  --muted: #c9b3a3;
+  --rule: #5a3524;
+  --soft: #4a271a;
   --gold-ink: #f3c93f;
+  --ok: #5fd37c;
   --f-mat: #ff5cb0;
   --f-eng: #c49bff;
   --f-art: #ff8c52;

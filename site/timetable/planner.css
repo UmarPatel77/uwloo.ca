@@ -1,7 +1,7 @@
 /* uwloo.ca/timetable: the timetable planner. Builds on style.css (its tokens: --ink, --paper, --rule, --soft, --gold). */
 :root {
-  --c0: #c60078; --c1: #0033be; --c2: #b83700; --c3: #00707c;
-  --c4: #57058b; --c5: #4c5d00; --c6: #a8102f; --c7: #6b5000;
+  --c0: #94005a; --c1: #0033be; --c2: #872b00; --c3: #00545d;
+  --c4: #57058b; --c5: #435200; --c6: #8f0d27; --c7: #5a4300;
   --ppm: 0.9px; /* timetable height per minute */
 }
 /* (As in style.css: the device's dark setting unless Light was picked, and Dark when it was picked.) */

@@ -1,8 +1,8 @@
 /* uwloo.ca/pathways: the degree grid. Builds on style.css (--ink, --paper, --rule, --soft, --gold, --muted). */
 :root {
-  --d0: #c60078; --d1: #0033be; --d2: #b83700; --d3: #00707c;
-  --d4: #57058b; --d5: #4c5d00; --d6: #a8102f; --d7: #6b5000;
-  --bad: #b3261e; --warn: #8a5a00;
+  --d0: #94005a; --d1: #0033be; --d2: #872b00; --d3: #00545d;
+  --d4: #57058b; --d5: #435200; --d6: #8f0d27; --d7: #5a4300;
+  --bad: #8c1c15; --warn: #644200;
   --ovr: color-mix(in srgb, var(--gold) 62%, var(--paper)); /* an override: highlighter yellow */
 }
 /* (As in style.css: the device's dark setting unless Light was picked, and Dark when it was picked.) */
