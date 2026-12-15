@@ -45,6 +45,12 @@ export function standsFor(ph, code) {
   const c = /^([A-Z]{2,8})(\d)\d\d[A-Z]?$/.exec(code);
   return Boolean(c) && ph.slice(0, -3) === c[1] && (ph.at(-3) === 'X' || ph.at(-3) === c[2]);
 }
+/**
+ * Whether an Elective placeholder can stand in for a rule in words: one the grid can't pin to a subject. A faculty's
+ * courses, a list, any course at all, or an area that takes more than three subjects (a breadth requirement). The
+ * checklist counts Electives toward these, and Fill in courses puts an Elective in for them, so the two agree.
+ */
+export const electiveFits = (n) => Boolean(n.fa) || !(n.subj?.length || n.rg?.length) || n.subj?.length > 3;
 /** Adds a placeholder (or a course) to a Map of planned courses under a free key. */
 export function addPlanned(map, code, value = { units: UNIT }) {
   let key = code;
@@ -1112,7 +1118,13 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
   // "LS 327" and counts as an LS course. keyOf: the code it's planned under.
   const aliases = (c) => courses[baseCode(c)]?.[6] ?? [];
   const keyOf = (c) => (planned.has(c) ? c : aliases(c).find((a) => planned.has(a)) ?? null);
-  const take = (codes, limit = Infinity, { overlay = false, perSubject = null } = {}) => {
+  // A course a rule requires by name is kept for that rule (held: its key → the list it's for), so a rule in
+  // words that comes first (an elective list in an earlier section, "6.0 units of BIOL, CHEM… courses" ahead of the
+  // required first-year pairs) doesn't take it. Inside a "one of" choice, a list is held only when what's planned
+  // already meets it ("one of CO 351, CO 353", with CO 351 planned), and let go once the choice is made.
+  const held = new Map();
+  const free = (k, list = null) => !used.has(k) && (!held.has(k) || held.get(k) === list);
+  const take = (codes, limit = Infinity, { overlay = false, perSubject = null, list = null } = {}) => {
     const got = [];
     const keys = new Set();
     const bySubj = new Map();
@@ -1120,9 +1132,10 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       if (got.length >= limit) break;
       const k = keyOf(c);
       // "No more than two in the same subject": a course past that is left for another rule.
+      // (An Elective placeholder has no subject to be capped by.)
       const subj = numbered(c)?.[0];
-      if (perSubject && k && (bySubj.get(subj) ?? 0) + unitsOf(k) > perSubject + 1e-9) continue;
-      if (k && (overlay || !used.has(k)) && !keys.has(k)) {
+      if (perSubject && k && subj && (bySubj.get(subj) ?? 0) + unitsOf(k) > perSubject + 1e-9) continue;
+      if (k && (overlay || free(k, list)) && !keys.has(k)) {
         bySubj.set(subj, (bySubj.get(subj) ?? 0) + unitsOf(k));
         got.push(c);
         keys.add(k);
@@ -1142,9 +1155,9 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     const bySubj = new Map();
     for (const c of codes) {
       if (sum >= units - 1e-9) break;
-      if (!planned.has(c) || (!overlay && used.has(c))) continue;
+      if (!planned.has(c) || (!overlay && !free(c))) continue;
       const subj = numbered(c)?.[0];
-      if (perSubject && (bySubj.get(subj) ?? 0) + unitsOf(c) > perSubject + 1e-9) continue;
+      if (perSubject && subj && (bySubj.get(subj) ?? 0) + unitsOf(c) > perSubject + 1e-9) continue;
       bySubj.set(subj, (bySubj.get(subj) ?? 0) + unitsOf(c));
       got.push(c);
       sum += unitsOf(c);
@@ -1164,7 +1177,10 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
   });
   // A math course, or one cross-listed with one (which the calendar counts as math too).
   const isMath = (c) => [c, ...aliases(c)].some((x) => MATH_SUBJECTS.has(numbered(x)?.[0]));
-  const nonMath = () => [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && !isPlaceholder(c) && !isMath(c));
+  // A placeholder with a subject is a course of that subject (ENGL 1XX, a transfer credit, is a non-math course and
+  // CS 4XX a math one); an Elective has none, so it's in neither.
+  const nonMath = () => [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && !isMath(c));
+  const math = () => [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && isMath(c));
   // "chosen from the Faculty of Arts", "from the following Faculties: Environment, Health, Science": the courses
   // whose subject is one of theirs, where the build knows each subject's faculty (it does when it has Open Data).
   const knowsFaculties = Object.keys(faculty).length > 0;
@@ -1184,14 +1200,19 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       // min: "at the 300-level or above"; max: "at the 100-level" names a level and none above it
       return n.subj.includes(subj) && (!n.min || (num != null && num >= n.min * 100)) && (!n.max || (num != null && num < (n.max + 1) * 100));
     };
-    const all = [...planned.keys()].filter((c) => [c, ...aliases(c)].some(fits)).sort((a, b) => (numbered(a)?.[1] ?? 999) - (numbered(b)?.[1] ?? 999));
+    // (A placeholder of no level, ECON XXX, fits only a rule that takes any level: first of all.)
+    const level = (c) => {
+      const m = numbered(c);
+      return m ? m[1] ?? -1 : 999;
+    };
+    const all = [...planned.keys()].filter((c) => [c, ...aliases(c)].some(fits)).sort((a, b) => level(a) - level(b));
     if (!n.one) return all;
     // "All from any one (and only one) of the following subject codes": the one subject with the most still free
     // to count, a slashed pair (BME/SYDE) being one subject.
     const groupOf = (s) => (n.sg ?? []).find((g) => g.includes(s))?.[0] ?? s;
     const by = new Map();
     for (const c of all) {
-      if (used.has(keyOf(c) ?? c)) continue;
+      if (!free(keyOf(c) ?? c)) continue;
       const g = groupOf(numbered([c, ...aliases(c)].find(fits))[0]);
       by.set(g, [...(by.get(g) ?? []), c]);
     }
@@ -1204,7 +1225,8 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
   };
   // "At least 2.0 units of which are at the 300- or 400-level", "at least one of which is at the 200-level": what
   // a rule wants from that level up, in its own measure, and whether a course is there.
-  const atLevel = (n, c) => (numbered(c)?.[1] ?? 0) >= n.al.min * 100;
+  // (An Elective placeholder stands for a course that fits the rule, its level included.)
+  const atLevel = (n, c) => baseCode(c) === 'ELECTIVE' || (numbered(c)?.[1] ?? 0) >= n.al.min * 100;
   const atLevelWant = (n) => (n.u ? n.al.u ?? n.al.nc * UNIT : n.al.nc ?? Math.round(n.al.u / UNIT));
   /** A rule's courses with enough of that level first, so the rest of the rule is filled around them. */
   const levelFirst = (n, codes) => {
@@ -1213,7 +1235,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     for (const c of codes) {
       if (sum >= atLevelWant(n) - 1e-9) break;
       const k = keyOf(c);
-      if (!k || (!n.ov && used.has(k)) || !atLevel(n, c) || lead.includes(c)) continue;
+      if (!k || (!n.ov && !free(k)) || !atLevel(n, c) || lead.includes(c)) continue;
       lead.push(c);
       sum += n.u ? unitsOf(c) : 1;
     }
@@ -1262,6 +1284,11 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     return { need: 0, have: 0, unknown: best.sum < n.u - 1e-9 };
   };
   const electives = () => [...planned.keys()].filter((c) => baseCode(c) === 'ELECTIVE');
+  // For a plan's stated total ("Complete a total of 4.0 units"): how far the courses its rules require by name are
+  // from half a unit each (a 1.0-unit course is two, a 0.25-unit lab half of one), and how many courses its rules to
+  // tick by hand ask for. Counted while rows are being written, not while a group's choices are being tried.
+  let offHalf = 0;
+  let byHand = 0;
 
   // One requirement node → {need, have, got, unknown}. Groups take their best children.
   const node = (n, key, depth, pool) => {
@@ -1294,6 +1321,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
           have += r.have;
           unknown ||= r.unknown;
         }
+        if (!quiet) for (const [k, v] of held) if (n.i.includes(v)) held.delete(k);
         set(at, need, have);
         return { need, have, unknown };
       }
@@ -1301,21 +1329,30 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       let need = 0;
       let have = 0;
       let unknown = false;
-      for (const { c, j } of kids) {
+      // A choice among courses named by code ("2 of: CHEM 120 with its lab and CHEM 123 with its; PHYS 111 …") is
+      // settled before the rules in words beside it, so "6.0 units of BIOL, CHEM, PHYS courses" on the line above
+      // doesn't take its courses first. The rows stay in the calendar's order.
+      const parts = new Map();
+      for (const { c, j } of [...kids].sort((a, b) => Number(!namesCourses(a.c)) - Number(!namesCourses(b.c)))) {
+        const from = rows.length;
         const r = node(c, `${key}.${j}`, depth + 1, pool);
+        if (!quiet) parts.set(j, rows.splice(from));
         need += r.need;
         have += r.have;
         unknown ||= r.unknown;
       }
+      if (!quiet) for (const { j } of kids) rows.push(...(parts.get(j) ?? []));
       set(at, need, have);
       return { need, have, unknown };
     }
     if (n.r) {
       if (n.r === 'all' || n.r === 'n') {
         const want = n.r === 'all' ? n.c.length : Math.max(1, Math.round(n.n ?? 1));
-        const got = take(n.c, want);
+        const got = take(n.c, want, { list: n });
         markUsed(got);
+        if (!quiet) for (const [k, v] of held) if (v === n) held.delete(k);
         emit({ key, depth, kind: n.r, want, got, codes: n.c, n: n.n });
+        if (!quiet && n.r === 'all') for (const c of n.c) offHalf += (courses[c]?.[1] ?? UNIT) / UNIT - 1;
         return { need: want, have: got.length, unknown: false };
       }
       if (n.r === 'not') {
@@ -1339,17 +1376,31 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     }
     if (n.dp) return depthNode(n, key, depth);
     if (n.u || n.nc) {
-      let codes = n.any ? anyPool(n) : n.subj || n.rg ? subjectPool(n) : n.pl ? pool : n.nm ? nonMath() : null;
+      let codes = n.any ? anyPool(n) : n.subj || n.rg ? subjectPool(n) : n.pl ? pool(n) : n.nm ? nonMath() : null;
       // "From the list of courses below or any PHYS course": the lists, and the subject.
-      if (n.pl && (n.subj || n.rg)) codes = [...new Set([...pool, ...codes])];
+      if (n.pl && (n.subj || n.rg)) codes = [...new Set([...pool(n), ...codes])];
+      // "2 additional approved courses at the 300-level or above": the listed courses at that level.
+      else if (n.pl && codes && (n.min || n.max)) {
+        codes = codes.filter((c) => {
+          const num = numbered(c)?.[1];
+          return num != null && (!n.min || num >= n.min * 100) && (!n.max || num < (n.max + 1) * 100);
+        });
+      }
       if (n.fac && knowsFaculties) codes = [...new Set([...(codes ?? []), ...facultyPool(n.fac)])];
       if (n.of) codes = [...new Set([...(codes ?? []), ...otherFaculty(n.of)])];
       if (codes && (n.no || n.nos)) codes = codes.filter((c) => !(n.no ?? []).includes(baseCode(c)) && !(n.nos ?? []).includes(numbered(c)?.[0]));
       // Elective placeholders stand in for what the grid can't check by subject: "from the Faculty of Arts",
-      // "approved electives", "from List 1". They go last, after real courses.
-      if (n.fa || !(n.subj || n.rg)) {
+      // "approved electives", "from List 1", a breadth area of many subjects. They go last, after real courses.
+      if (electiveFits(n)) {
         const w = electives();
         if (w.length) codes = [...(codes ?? []), ...w];
+      }
+      // A rule that points at a list with its own count: the courses that list has, and no ask of its own.
+      if (n.pl && codes?.length && pool.ref?.(n)) {
+        const want = n.nc ?? Math.round(n.u / UNIT);
+        const got = take(codes, want, { overlay: true });
+        emit({ key, depth, kind: 'count', text: n.t, want, got, ref: true, ra: readAs(n, { faculties: knowsFaculties }) });
+        return { need: 0, have: 0, unknown: false };
       }
       if (codes?.length || n.subj || n.rg || n.any || n.nm || (n.fac && knowsFaculties)) {
         if (n.al) codes = levelFirst(n, codes ?? []);
@@ -1362,7 +1413,8 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
           emit({ key, depth, kind: 'units', text: n.t, units: n.u, sum, got, ra: readAs(n, { faculties: knowsFaculties }), ...(n.at ? { at: n.at } : {}) });
           // "A total of 5.0 units of non-math courses satisfying the Breadth and Depth Requirement": a total over
           // courses the lines under it count one by one, so it adds none of its own.
-          if (n.ov && n.nm) return { need: 0, have: 0, unknown: sum < n.u - 1e-9 };
+          // (Any total over other rules' courses: "a minimum of 8.0 units at the 200-level or above".)
+          if (n.ov) return { need: 0, have: 0, unknown: sum < n.u - 1e-9 };
           return { need: Math.round(n.u / UNIT), have: Math.min(Math.round(n.u / UNIT), Math.round(sum / UNIT)), unknown: false };
         }
         let got = take(codes, n.nc, { overlay: n.ov, perSubject: n.ms });
@@ -1379,37 +1431,62 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     // Words the grid can't check: ticked by hand, and not counted as courses.
     const done = ticked.has(`${program.s}:${key}`);
     emit({ key, depth, kind: 'text', text: n.t, done, tick: `${program.s}:${key}` });
+    if (!quiet && !n.ov && (n.u || n.nc)) byHand += n.nc ?? Math.round(n.u / UNIT);
     return { need: 0, have: 0, unknown: !done };
   };
 
+  {
+    const lists = [];
+    const isList = (n) => n.r === 'all' || n.r === 'n';
+    const walk = (ns) => {
+      for (const n of ns ?? []) {
+        if (n.g === 'all') walk(n.i);
+        else if (n.g === 'n') for (const c of n.i) isList(c) && lists.push({ n: c, group: n });
+        else if (isList(n)) lists.push({ n, group: null });
+      }
+    };
+    const within = (x) => {
+      if (x.skip) return;
+      walk(x.r);
+      (x.l ?? []).forEach(within);
+    };
+    (program.req ?? []).forEach(within);
+    // Courses a list requires outright first, then the narrowest choices ("1 of these 2" before "4 of these 12"),
+    // so what's still short is the choice with the most left to pick from.
+    const want = (n) => (n.r === 'all' ? n.c.length : Math.max(1, Math.round(n.n ?? 1)));
+    const slack = (n) => (n.r === 'all' ? -1 : n.c.length - want(n));
+    const chosen = new Map();
+    for (const { n, group } of lists.map((x, i) => ({ ...x, i, k: slack(x.n) })).sort((a, b) => a.k - b.k || a.i - b.i)) {
+      const mine = [];
+      for (const c of n.c) {
+        if (mine.length >= want(n)) break;
+        const key = keyOf(c);
+        if (key && !held.has(key) && !mine.includes(key)) mine.push(key);
+      }
+      if (group) {
+        // One of a choice's lists: only if it's met as things stand, and only as many lists as the choice takes.
+        if (mine.length < want(n) || (chosen.get(group) ?? 0) >= (group.n ?? 1)) continue;
+        chosen.set(group, (chosen.get(group) ?? 0) + 1);
+      }
+      for (const key of mine) held.set(key, n);
+    }
+  }
   let need = 0;
   let have = 0;
   let unknown = false;
   const section = (s, key, depth) => {
     if (s.skip) return { need: 0, have: 0, unknown: false };
     const at = emit({ key, depth, kind: 'heading', text: s.h, units: s.u });
-    // A section's lists ("Choose any of the following", List 1, List 2…) are what its words draw from.
-    const pool = [];
-    const ranges = [];
-    const gather = (sec) => {
-      const walk = (ns) => {
-        for (const x of ns ?? []) {
-          if (x.r === 'any' || x.r === 'list') pool.push(...x.c);
-          // "Choose any course from the following: CS440-CS498, any CS course at the 600- or 700-level"
-          if (x.ls && x.rg) ranges.push(...x.rg);
-          if (x.g) walk(x.i);
-        }
-      };
-      walk(sec.r);
-      for (const l of sec.l ?? []) gather(l);
-    };
-    gather(s);
-    if (ranges.length) {
-      pool.push(...[...planned.keys()].filter((c) => {
+    // What a rule in words draws from: the lists its words name, or its section's ("Choose any of the following",
+    // List 1, List 2…); with a list given as a range ("CS440-CS498"), the planned courses in it.
+    const lists = (n) => {
+      const { codes, ranges } = listFrom(program, s, n.t);
+      if (!ranges.length) return codes;
+      return [...codes, ...[...planned.keys()].filter((c) => {
         const [subj, num] = numbered(c) ?? [];
         return num != null && ranges.some(([sj, lo, hi]) => sj === subj && num >= lo && num <= hi);
-      }));
-    }
+      })];
+    };
     let sNeed = 0;
     let sHave = 0;
     // Required courses first, so a course counts where it must before it fills an elective.
@@ -1424,16 +1501,38 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       for (let k = j + 1; k < s.r.length && s.r[k].r && s.r[k].r !== 'not'; k++) if (s.r[k].r === 'list' || s.r[k].r === 'any') c.push(...s.r[k].c);
       return c;
     };
+    lists.ref = (n) => listFrom(program, s, n.t).ref;
+    // "Complete a total of 6 Technical Electives." over List 1 ("Complete 4 of the following") and List 2: a total
+    // over the section's lists. What the lists ask for is part of it; only the rest is more to take, from any of them.
+    const sums = (n) => !n.g && !n.r && n.pl && !n.subj && !n.rg && !n.ov && !n.info && (n.nc || n.u) && (s.l ?? []).some((l) => !listOnly(l));
+    const totals = [];
     for (const { n, j } of order) {
-      const r = node(n, `${key}.${j}`, depth + 1, own(j) ?? pool);
+      if (sums(n)) {
+        totals.push({ n, at: emit({ key: `${key}.${j}`, depth: depth + 1, kind: 'count', text: n.t, want: n.nc ?? Math.round(n.u / UNIT), got: [], sum: true, more: 0, ra: readAs(n, { faculties: knowsFaculties }) }) });
+        continue;
+      }
+      const mine = own(j);
+      const r = node(n, `${key}.${j}`, depth + 1, mine ? Object.assign(() => mine, { ref: () => false }) : lists);
       sNeed += r.need;
       sHave += r.have;
       unknown ||= r.unknown;
     }
+    const before = new Set(used);
+    let inLists = 0;
     for (const [j, l] of (s.l ?? []).entries()) {
       const r = section(l, `${key}.l${j}`, depth + 1);
       sNeed += r.need;
       sHave += r.have;
+      inLists += r.need;
+    }
+    for (const { n, at: row } of totals) {
+      const want = n.nc ?? Math.round(n.u / UNIT);
+      const extra = Math.max(0, want - inLists);
+      const got = take([...lists(n), ...electives()], extra);
+      markUsed(got);
+      sNeed += extra;
+      sHave += got.length;
+      if (row >= 0) Object.assign(rows[row], { got: [...[...used].filter((c) => !before.has(c) && !got.includes(c)), ...got].slice(0, want), more: extra - got.length });
     }
     set(at, sNeed, sHave);
     return { need: sNeed, have: sHave };
@@ -1446,7 +1545,7 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
   // A Mathematics plan's minimums, from its graduation requirements: "a minimum of 13.0 units of math courses",
   // "a minimum of 5.0 units of non-math courses". Totals over courses the rules above count, so they add none.
   for (const [key, min, list, what] of [
-    ['math', program.mu, [...planned.keys()].filter((c) => numbered(c) && !WORK_COURSE.test(c) && !isPlaceholder(c) && isMath(c)), 'math courses'],
+    ['math', program.mu, math(), 'math courses'],
     ['nonmath', program.nmu, nonMath(), 'non-math courses'],
   ]) {
     if (!min) continue;
@@ -1454,27 +1553,64 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     emit({ key, depth: 0, kind: 'units', text: `A minimum of ${unitsText(min)} units of ${what}`, units: min, sum, got });
     if (sum < min - 1e-9) unknown = true;
   }
-  // The program's total: "4.0 units of GSJ courses" can be counted; "4.0 units" alone only sets the size.
-  if (program.tsub) {
-    const subj = program.tsub.subj;
-    const got = [...planned.keys()].filter((c) => subj.includes(numbered(c)?.[0]));
-    const sum = got.reduce((s, c) => s + unitsOf(c), 0);
-    emit({ key: 'total', depth: 0, kind: 'units', text: `A total of ${unitsText(program.tsub.u)} units of ${subj.join(', ')} courses`, units: program.tsub.u, sum, got });
-    const tn = Math.round(program.tsub.u / UNIT);
+  // The program's total. "4.0 units of GSJ courses" is counted by subject: {u, subj}, with pl for "…and approved
+  // courses" (any course the plan lists), fac for "in the Faculty of Arts", cap for "no more than 2.0 units of ENVS
+  // courses". A cross-listed course counts under any of its codes.
+  const named = () => new Set((program.req ?? []).flatMap(sectionCodes));
+  const forms = (c) => [baseCode(c), ...aliases(c)];
+  if (program.tsub && (program.tsub.subj?.length || (program.tsub.fac && knowsFaculties))) {
+    const { u, subj = [], pl, fac, cap } = program.tsub;
+    const listed = pl ? named() : null;
+    // (An Elective stands in for a course of a faculty, as it does for a rule that names one.)
+    const fits = (c) => !WORK_COURSE.test(c) && ((fac && baseCode(c) === 'ELECTIVE') || forms(c).some((x) => subj.includes(numbered(x)?.[0]) || listed?.has(x) || (fac && knowsFaculties && fac.includes(faculty[numbered(x)?.[0]]))));
+    const capped = new Map();
+    const got = [...planned.keys()].filter(fits).filter((c) => {
+      const lim = cap?.[numbered(c)?.[0]];
+      if (lim == null) return true;
+      const so = capped.get(numbered(c)[0]) ?? 0;
+      if (so + unitsOf(c) > lim + 1e-9) return false;
+      capped.set(numbered(c)[0], so + unitsOf(c));
+      return true;
+    });
+    const sum = got.reduce((t, c) => t + unitsOf(c), 0);
+    const what = [subj.length ? `${subj.join(', ')} courses` : '', fac ? `courses in the ${fac.map((f) => `Faculty of ${FACULTY_NAMES[f]}`).join(' or ')}` : '', pl ? 'the courses it lists' : ''].filter(Boolean).join(' and ');
+    emit({ key: 'total', depth: 0, kind: 'units', text: `A total of ${unitsText(u)} units of ${what}`, units: u, sum, got, total: 1 });
+    const tn = Math.round(u / UNIT);
     if (tn > need) {
       have = Math.max(have, Math.min(tn, Math.round(sum / UNIT)));
       need = tn;
     }
-  } else if (program.tu && Math.round(program.tu / UNIT) > need) {
+  } else if (program.tu >= DEGREE_UNITS) {
     const tn = Math.round(program.tu / UNIT);
     // A total of 15.0 units or more is the whole degree's ("Complete a total of 20.0 units"): any other planned
     // course counts toward what the named requirements leave, as an elective. It isn't a use of the course.
-    if (program.tu >= DEGREE_UNITS) {
+    if (tn > need) {
       const got = [...planned.keys()].filter((c) => !used.has(c)).slice(0, tn - need);
       emit({ key: 'total', depth: 0, kind: 'count', text: `Electives and other courses, for ${program.tu.toFixed(1)} units in all`, want: tn - need, got, free: true });
       have += got.length;
+      need = tn;
     }
-    need = tn;
+  } else if (program.tu ?? program.tsub?.u) {
+    // "Complete a total of 4.0 units", and rules that ask for less: the rest is more of the plan's own courses, the
+    // ones it lists or in the subjects its rules name. (Measured in half units, so a 1.0-unit required course isn't
+    // a course short; less what a rule to tick by hand already asks for.)
+    const tu = program.tu ?? program.tsub.u;
+    const gap = Math.round(tu / UNIT - need - offHalf - byHand);
+    if (gap > 0) {
+      const listed = named();
+      const home = homeSubjects(program);
+      if (listed.size || home.size) {
+        const fits = (c) => !WORK_COURSE.test(c) && !used.has(c) && (baseCode(c) === 'ELECTIVE' || forms(c).some((x) => listed.has(x) || home.has(numbered(x)?.[0])));
+        const got = [...planned.keys()].filter(fits).slice(0, gap);
+        emit({ key: 'total', depth: 0, kind: 'count', text: `${gap} more of its courses, for ${unitsText(tu)} units in all`, want: gap, got, rest: true });
+        have += got.length;
+        need += gap;
+      } else {
+        const done = ticked.has(`${program.s}:total`);
+        emit({ key: 'total', depth: 0, kind: 'text', text: `${gap} more courses, for ${unitsText(tu)} units in all`, done, tick: `${program.s}:total` });
+        if (!done) unknown = true;
+      }
+    }
   }
   return { need, have, rows, used, unknown };
 }
@@ -1515,6 +1651,8 @@ export const degreeType = (name) => (/Three-Year General/i.test(name) ? 'Three-Y
 
 const DEGREE_UNITS = 15; // a three-year degree; a program total this big is the degree's
 const rank = (n) => (n.r === 'all' ? 0 : n.g ? 1 : n.r === 'n' ? 2 : n.r === 'not' || n.r === 'max' ? 4 : n.t ? 3 : 5);
+/** A rule that only names courses by code: a list, or a group of them (notes and lines to tick aside). */
+const namesCourses = (n) => (n.g ? n.i.some((x) => x.r === 'all' || x.r === 'n' || x.g) && n.i.every(namesCourses) : n.r ? n.r === 'all' || n.r === 'n' : !(n.u || n.nc));
 
 const PRIORITY = { Major: 0, Specialization: 1, Option: 2, Minor: 3, Diploma: 4, Certificate: 5 };
 
@@ -1575,31 +1713,109 @@ const sectionRanges = (s) => {
 };
 // A section's own lists ("Choose any of the following", "At most 2 of"), not the courses it requires.
 const listy = (n) => (n.r === 'any' || n.r === 'list' || n.r === 'max' ? n.c : n.g ? n.i.flatMap(listy) : []);
-/**
- * The courses a requirement in words draws from: "from List 1" (or "Lists 1 and 2") is those lists, wherever
- * they are in the program; "from the lists below" or "Technical Electives" is its own section's lists.
- */
-function listPool(program, sec, text, courses = null) {
-  // (With the catalog, a list given as ranges is every course in them.)
-  const ranged = (s) => {
-    const rg = courses ? sectionRanges(s) : [];
-    return rg.length ? fitting({ rg }, courses) : [];
+const everySection = (program) => {
+  const out = [];
+  const walk = (secs) => {
+    for (const x of secs ?? []) {
+      out.push(x);
+      walk(x.l);
+    }
   };
-  const names = [...String(text ?? '').matchAll(/\bLists?\s+([A-Z0-9]{1,3}(?:(?:,\s*|\s+(?:and|or)\s+)[A-Z0-9]{1,3}\b)*)/g)].flatMap((m) => m[1].split(/,\s*|\s+(?:and|or)\s+/)).map((x) => `list ${x.toLowerCase()}`);
-  if (names.length) {
-    const found = [];
-    const walk = (secs) => {
-      for (const x of secs ?? []) {
-        const h = String(x.h ?? '').toLowerCase().trim();
-        if (names.some((nm) => h === nm || h.startsWith(`${nm}:`) || h.startsWith(`${nm} `))) found.push(...sectionCodes(x), ...ranged(x));
-        else walk(x.l);
-      }
-    };
-    walk(program.req);
-    if (found.length) return found;
+  walk(program.req);
+  return out;
+};
+// Words made comparable: "Approved Courses List" and "the list of approved courses" say the same thing.
+const plainWords = (x) => String(x ?? '').toLowerCase().replace(/\b(elective|course|list|option)s\b/g, '$1').replace(/\s+/g, ' ').trim();
+const LIST_SEP = /,\s*(?:(?:and|or)\s+)?(?:Lists?\s+)?|\s+(?:and|or)\s+(?:Lists?\s+)?/;
+const LIST_NAMES = new RegExp(`\\bLists?\\s+([A-Z0-9]{1,3}(?:(?:${LIST_SEP.source})[A-Z0-9]{1,3}\\b)*)`, 'g');
+const fromCache = new WeakMap();
+/**
+ * Where a requirement in words gets its courses, as sections and codes:
+ *   - "from List 1", "Lists 1 and 2", "List 1, 2, 3, or 4": those lists, wherever they are in the plan (not a list
+ *     the words only cap: "…, including no more than 2 from List 3");
+ *   - "from the Approved Courses list", "2 additional approved courses", "from the Natural Science list": the
+ *     section of that name (Approved Courses List, Natural Science List), and with "the list of courses above or…"
+ *     the lists of its own section too;
+ *   - otherwise its own section's lists ("Choose any of the following", List 1, List 2…); with none of those,
+ *     "from any of the above course lists" is the section's counted lists, and "from the course lists below" the
+ *     plan's sections that are only lists.
+ * → {codes, ranges}: ranges are lists given as ranges ("CS440-CS498").
+ */
+function listFrom(program, sec, text) {
+  let memo = fromCache.get(sec);
+  if (!memo) fromCache.set(sec, (memo = new Map()));
+  const key = String(text ?? '');
+  if (memo.has(key)) return memo.get(key);
+  // A list the words only cap or set a floor for isn't where the courses come from: "…, including no more than 2
+  // from List 3", "with a minimum of 4 taken from List 1".
+  const t = key.replace(/,?\s*(?:and\s+|with\s+|including\s+)?(?:no more than|at most|(?:to )?a maximum of|up to|a minimum of|at least)\s+[^,;.]*?\bLists?\s+[A-Z0-9]{1,3}\b/gi, '');
+  const names = [...t.matchAll(LIST_NAMES)].flatMap((m) => m[1].split(LIST_SEP)).map((x) => `list ${x.toLowerCase()}`);
+  const every = everySection(program);
+  const heading = (x) => String(x.h ?? '').toLowerCase().trim();
+  let src = names.length ? every.filter((x) => names.some((nm) => heading(x) === nm || heading(x).startsWith(`${nm}:`) || heading(x).startsWith(`${nm} `))) : [];
+  // A list named inside a list of the same name is one list.
+  src = src.filter((x) => !src.some((y) => y !== x && everySection({ req: y.l ?? [] }).includes(x)));
+  if (!src.length) {
+    const words = plainWords(t);
+    src = every.filter((x) => {
+      const base = plainWords(/^(.*?)\s+lists?$/i.exec(String(x.h ?? '').trim())?.[1] ?? '');
+      if (!base || base === 'list') return false;
+      return words.includes(`${base} list`) || words.includes(`list of ${base}`) || (base === 'approved course' && /\bapproved course\b/.test(words));
+    });
   }
-  // "Complete 1 approved elective" in a term's section isn't one of that term's required courses.
-  return [...(sec.r ?? []).flatMap(listy), ...(sec.l ?? []).flatMap(sectionCodes), ...(sec.l ?? []).flatMap(ranged)];
+  // A list under a heading the words name: "At least one introductory programming course" and a list headed
+  // "Introductory Programming" (the older calendars' engineering options). Headings of two words or more.
+  if (!src.length) {
+    const words = plainWords(t).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ');
+    src = every.filter((x) => {
+      const h = plainWords(x.h).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return x !== sec && h.split(' ').length >= 2 && listOnly(x) && words.includes(`${h} course`);
+    });
+  }
+  const above = /\b(?:courses?|lists?) above\b|\babove (?:courses? )?lists?\b|\bfrom the above\b/i.test(key);
+  // The lists ahead of a rule: its own section's, and for a list inside a section (List 5 after Lists 1 to 4) the
+  // lists before it there.
+  const ownAll = () => {
+    const parent = every.find((x) => (x.l ?? []).includes(sec));
+    return [...(sec.r ?? []).flatMap(nodeCodes), ...(parent ? parent.l.slice(0, parent.l.indexOf(sec)).flatMap(sectionCodes) : [])];
+  };
+  const ownLists = () => [...(sec.r ?? []).flatMap(listy), ...(sec.l ?? []).flatMap(sectionCodes)];
+  let codes;
+  let ranges;
+  if (src.length) {
+    // ("One course from this list or an additional course from List 1": its own list too.)
+    codes = [...src.flatMap(sectionCodes), ...(above ? ownAll() : []), ...(/\bthis list\b/i.test(key) ? ownLists() : [])];
+    ranges = src.flatMap(sectionRanges);
+  } else {
+    // "Complete 1 approved elective" in a term's section isn't one of that term's required courses.
+    codes = ownLists();
+    ranges = sectionRanges(sec);
+    if (!codes.length && !ranges.length && above) codes = ownAll();
+    if (!codes.length && !ranges.length && /\blists?\b/i.test(key) && !above) {
+      const only = (program.req ?? []).filter((x) => x !== sec && listOnly(x));
+      codes = only.flatMap(sectionCodes);
+      ranges = only.flatMap(sectionRanges);
+    }
+  }
+  // ref: the words point at a list that asks for its own courses, from outside it and without "additional" ("3B
+  // Term: Complete 2 Technical Electives from List 1", where List 1 says "Complete 2 of the following"): the same
+  // courses, so the rule shows them and asks for none of its own.
+  const asks = (x) => (x.r ?? []).some(function ask(n) { return n.g ? n.i.some(ask) : n.r ? n.r === 'all' || n.r === 'n' : Boolean((n.u || n.nc) && !n.info && !n.ov); }) || (x.l ?? []).some(asks);
+  const within = (x) => x === sec || everySection({ req: x.l ?? [] }).includes(sec);
+  const ref = src.length > 0 && !src.some(within) && !src.some((x) => everySection({ req: sec.l ?? [] }).includes(x)) && src.some(asks) && !/\b(?:additional|another|more|remaining)\b/i.test(key);
+  const out = { codes: [...new Set(codes)], ranges, ref };
+  memo.set(key, out);
+  return out;
+}
+// A section that is only lists to choose from: nothing in it asks for a number of courses.
+const listOnly = (x) => {
+  const plain = (n) => (n.g ? n.g === 'all' && n.i.every(plain) : n.r ? n.r === 'any' || n.r === 'list' : Boolean(n.info || n.ls));
+  return (x.r ?? []).length + (x.l ?? []).length > 0 && (x.r ?? []).every(plain) && (x.l ?? []).every(listOnly);
+};
+/** The courses a requirement in words draws from (listFrom), with the catalog's courses in any ranges. */
+function listPool(program, sec, text, courses = null) {
+  const { codes, ranges } = listFrom(program, sec, text);
+  return ranges.length && courses ? [...new Set([...codes, ...fitting({ rg: ranges }, courses)])] : codes;
 }
 /** Catalog courses a requirement in words fits: subjects ("ECON courses at the 300-level"), or ranges. */
 function fitting(n, courses) {
@@ -1921,8 +2137,8 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
   for (const s of program.req ?? []) countSec(s);
   const phFor = (n) => {
     // Many subjects to choose from (a breadth requirement): an elective, not the first subject's placeholder.
-    if (n.fa || !(n.subj || n.rg) || (n.subj?.length > 3 && !n.subj.some((x) => named.get(x)))) return 'ELECTIVE';
-    if (n.rg) return `${n.rg[0][0]}${Math.floor(Math.min(...n.rg.map((r) => r[1])) / 100)}XX`;
+    if (n.fa || !(n.subj?.length || n.rg?.length) || (n.subj?.length > 3 && !n.subj.some((x) => named.get(x)))) return 'ELECTIVE';
+    if (n.rg?.length) return `${n.rg[0][0]}${Math.floor(Math.min(...n.rg.map((r) => r[1])) / 100)}XX`;
     const subj = [...n.subj].sort((a, b) => (named.get(b) ?? 0) - (named.get(a) ?? 0) || n.subj.indexOf(a) - n.subj.indexOf(b))[0];
     return `${subj}${n.min ? `${n.min}XX` : 'XXX'}`;
   };
@@ -1945,7 +2161,8 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
     if (n.r === 'list' || n.r === 'any') return n.c.map((c) => ({ codes: [c] }));
     if (n.g === 'n' && (n.n ?? 1) === 1) return n.i.flatMap(optionsOf);
     if (n.g === 'all' && n.i.every((x) => x.r === 'all')) return [{ codes: n.i.flatMap((x) => x.c) }];
-    if (!n.r && !n.g && (n.u || n.nc) && !n.info) return [{ ph: phFor(n), count: n.nc ?? Math.round(n.u / UNIT), text: n.t }];
+    // (Not a total over other rules' courses, like Computer Science's depth: that adds no course of its own.)
+    if (!n.r && !n.g && (n.u || n.nc) && !n.info && !n.ov) return [{ ph: phFor(n), count: n.nc ?? Math.round(n.u / UNIT), text: n.t }];
     return [];
   };
   const must = (c, at) => {
@@ -1953,9 +2170,6 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
     seen.add(c);
     out.must.push({ code: c, at });
   };
-  // A section's words like "Complete a total of 6 Technical Electives" sum up its lists; only what the lists
-  // don't already ask for is extra.
-  const listed = (s) => (s.l ?? []).reduce((sum, l) => sum + (l.r ?? []).reduce((t, n) => t + (n.r === 'n' ? n.n ?? 1 : n.r === 'all' ? n.c.length : 0), 0) + listed(l), 0);
   const node = (n, key, at, sec) => {
     if (n.bd && waive.has('bd')) return;
     if (n.g === 'all') return n.i.forEach((c, j) => node(c, `${key}.${j}`, at, sec));
@@ -1963,6 +2177,10 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
       const r = row.get(key);
       if (r && r.need && r.have >= r.need) return;
       const options = optionsOf({ ...n, n: 1 });
+      // "Three of: one of these, one of those, …" or "one of: (this and 2.0 units from the list) or (…)": the choices
+      // are rules themselves, so the ones the checklist took (the furthest along) are each asked in turn.
+      const whole = (n.n ?? 1) === 1 ? options.length > 0 : n.i.every((x) => optionsOf(x).length === 1);
+      if (!whole) return n.i.forEach((c, j) => row.has(`${key}.${j}`) && node(c, `${key}.${j}`, at, sec));
       if (!options.length) return;
       const done = options.filter((o) => o.codes?.every(inPlan)).length;
       if (done >= (n.n ?? 1)) return;
@@ -1978,16 +2196,36 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
       const got = r ? r.got.length : n.c.filter(inPlan).length;
       if (got >= want) return;
       if (want >= n.c.length) return n.c.forEach((c) => must(c, at));
-      out.picks.push({ key, n: want - got, options: n.c.filter((c) => !inPlan(c)).map((c) => ({ codes: [c] })), at });
+      // (Every course of it in the grid already, counted elsewhere: nothing here to pick; the rule that took them
+      // has more to choose from.)
+      const options = n.c.filter((c) => !inPlan(c)).map((c) => ({ codes: [c] }));
+      if (options.length) out.picks.push({ key, n: Math.min(want - got, options.length), options, at });
       return;
     }
     // A total over other courses ("8.0 units at the 200-level or above") isn't more courses to add.
     if (n.r || n.info || n.ov || !(n.u || n.nc)) return;
-    let k = left(row.get(key), n);
-    if (n.pl && !(n.subj || n.rg) && !at) k -= listed(sec);
+    const mine = row.get(key);
+    // A rule that points at a list with its own count adds none ("3B Term: 2 Technical Electives from List 1"); in
+    // a term-by-term plan it's that term's slots, for what the list asks for.
+    if (mine?.ref) {
+      if (at && mine.want > mine.got.length) out.words.push({ key, count: mine.want - mine.got.length, ph: 'ELECTIVE', text: n.t, at, cands: [] });
+      return;
+    }
+    // (A section's total over its lists: what the lists themselves don't ask for.)
+    let k = mine?.sum ? mine.more : left(mine, n);
     // "No more than 1.0 unit in the same discipline": placeholders take turns among its subjects.
-    const phs = n.ms && n.subj?.length > 1 && n.subj.length <= 6 ? Array.from({ length: k }, (_, i) => `${n.subj[Math.floor((i * UNIT) / n.ms) % n.subj.length]}${n.min ? `${n.min}XX` : 'XXX'}`) : null;
-    if (k > 0) out.words.push({ key, count: k, ph: phFor(n), ...(phs ? { phs } : {}), text: n.t, at, cands: sameSubject(n, row.get(key), cands(n, sec)).filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])) });
+    let phs = n.ms && n.subj?.length > 1 && n.subj.length <= 6 ? Array.from({ length: k }, (_, i) => `${n.subj[Math.floor((i * UNIT) / n.ms) % n.subj.length]}${n.min ? `${n.min}XX` : 'XXX'}`) : null;
+    // "Five ECON courses at the 200-level or above, two of which must be at the 400-level": the ones still missing at
+    // that level are placeholders at it (ECON 4XX), ahead of the rest (ECON 2XX).
+    const ph = phFor(n);
+    if (!phs && n.al && k > 0 && ph !== 'ELECTIVE' && /\dXX$|XXX$/.test(ph)) {
+      const r = row.get(key);
+      const lvl = (c) => (numbered(c)?.[1] ?? 0) >= n.al.min * 100;
+      const want = n.u ? Math.round((n.al.u ?? n.al.nc * UNIT) / UNIT) : n.al.nc ?? Math.round(n.al.u / UNIT);
+      const high = Math.min(k, Math.max(0, want - (r?.got ?? []).filter(lvl).length));
+      if (high > 0) phs = Array.from({ length: k }, (_, i) => (i < high ? `${ph.slice(0, -3)}${n.al.min}XX` : ph));
+    }
+    if (k > 0) out.words.push({ key, count: k, ph, ...(phs ? { phs } : {}), text: n.t, at, cands: sameSubject(n, row.get(key), cands(n, sec)).filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])) });
   };
   const section = (s, key, at) => {
     if (s.skip) return;
@@ -1998,6 +2236,26 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
   (program.req ?? []).forEach((s, j) => section(s, `s${j}`, null));
   const total = row.get('total');
   if (total?.free && total.want > total.got.length) out.words.push({ key: 'total', count: total.want - total.got.length, ph: 'ELECTIVE', text: total.text, at: null, cands: [] });
+  // "A total of 8.0 units of ENGL courses", past what the rules above ask for: more of that subject (ENGL XXX), less
+  // what this fill already adds of it. And the rest of a plain total ("4.0 units"): more of the plan's own courses.
+  const mine = [...new Set([...(program.tsub?.subj ?? []), ...(total?.rest ? homeSubjects(program) : [])])];
+  const ofMine = (c) => [c, ...(courses[c]?.[6] ?? [])].some((x) => mine.includes(numbered(x)?.[0]));
+  if (total?.total && program.tsub?.subj?.length && total.sum < total.units - 1e-9) {
+    const adding = out.must.filter((m) => ofMine(m.code)).length + out.picks.reduce((t, pk) => t + (pk.options[0]?.codes?.every(ofMine) || (pk.options[0]?.ph && ofMine(pk.options[0].ph)) ? pk.n : 0), 0) + out.words.reduce((t, w) => t + (ofMine(w.ph) ? w.count : 0), 0);
+    const count = Math.ceil((total.units - total.sum) / UNIT - 1e-9) - adding;
+    if (count > 0) out.words.push({ key: 'total', count, ph: `${program.tsub.subj[0]}XXX`, text: total.text, at: null, cands: fitting({ subj: program.tsub.subj }, courses).filter((c) => recent(courses[c]) && !inPlan(c)) });
+  }
+  // "A total of 12.5 units in the Faculty of Arts": Electives stand in for the rest.
+  if (total?.total && !program.tsub?.subj?.length && program.tsub?.fac && total.sum < total.units - 1e-9) {
+    const adding = out.must.length + out.picks.reduce((t, pk) => t + pk.n, 0) + out.words.reduce((t, w) => t + w.count, 0);
+    const count = Math.ceil((total.units - total.sum) / UNIT - 1e-9) - adding;
+    if (count > 0) out.words.push({ key: 'total', count, ph: 'ELECTIVE', text: total.text, at: null, cands: [] });
+  }
+  if (total?.rest && total.want > total.got.length) {
+    const listed = [...new Set((program.req ?? []).flatMap(sectionCodes))].filter((c) => recent(courses[c]) && !inPlan(c));
+    const subj = [...homeSubjects(program)].sort((a, b) => (named.get(b) ?? 0) - (named.get(a) ?? 0))[0];
+    out.words.push({ key: 'total', count: total.want - total.got.length, ph: listed.length || !subj ? 'ELECTIVE' : `${subj}XXX`, text: total.text, at: null, cands: listed });
+  }
   return out;
 }
 

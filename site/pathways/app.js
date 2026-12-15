@@ -4134,7 +4134,8 @@ function fillPlan() {
       words.push(item);
       const chosen = [...(fill.choice.get(item.key) ?? [])].filter((c) => !have.has(c)).slice(0, n);
       for (const c of chosen) take(c, slot ? w.at : slotFor(w.at));
-      if (fill.ph && !fill.skip.has(item.key)) for (let x = chosen.length; x < n; x++) take(w.ph, slot ? w.at : slotFor(w.at));
+      // (phs: the placeholder for each one, where they differ: two ECON 4XX then three ECON 2XX.)
+      if (fill.ph && !fill.skip.has(item.key)) for (let x = chosen.length; x < n; x++) take(w.phs?.[x] ?? w.ph, slot ? w.at : slotFor(w.at));
     };
     for (const w of it.words) if (w.key !== 'total' && !isSlot(w)) addWords(w);
     // Each term's slots, less what the lists filled.

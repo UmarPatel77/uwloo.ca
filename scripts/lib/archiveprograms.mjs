@@ -301,9 +301,19 @@ export function leadKind(lead) {
   const l = norm(lead)
     .toLowerCase()
     .replace(/\s*\(see note[^)]*\)/g, '')
-    .replace(/^(?:successful )?completion of (?=\d|one|two|three|four|five|six|seven|eight|nine|ten|at least|a minimum)|^complete (?=\d|one|two|three|four|five|six|seven|eight|nine|ten|at least|a minimum)/, '');
+    .replace(/^(?:successful )?completion of (?=\d|one|two|three|four|five|six|seven|eight|nine|ten|at least|a minimum)|^(?:complete|select) (?=\d|one|two|three|four|five|six|seven|eight|nine|ten|at least|a minimum)/, '')
+    // "List 1: one course from:" (the Biomechanics Option): the list's name, then what it asks.
+    .replace(/^list [a-z0-9]{1,3}:\s*(?=\S)/, '');
   let m;
+  // "3.0 units, including at least one capstone course, from:" (Environment's specializations)
+  // (2021–22: "At least 3.0 units, including at least one capstone course:", and "At least 1.0 from:".)
+  if ((m = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?) units?, including [^:]*?(?:,? from)?:?$/.exec(l))) return { n: Math.max(1, Math.round(Number(m[1]) / 0.5)) };
+  if ((m = /^(?:at least |a minimum of )?(\d+\.\d+) from:?$/.exec(l))) return { n: Math.max(1, Math.round(Number(m[1]) / 0.5)) };
+
   if (/^all of\b|^required courses\b|^complete all\b|completion of the following|^the following\b/.test(l)) return { all: 1 };
+  // "3.0 units from the following requirements:" over "Required courses (0.5 unit):" and "Restricted elective
+  // courses (2.5 units):" adds them up.
+  if (/\bfrom the (?:following requirements|requirements listed):?$/.test(l)) return { all: 1 };
   // "list of Medieval Studies approved courses:": courses other lines choose from.
   if (!new RegExp(`\\d|\\b${NUMBER}\\b`).test(l) && /^(?:the )?list of\b|\bapproved courses:?$|\bcourse list:?$/.test(l)) return { list: 1 };
   if ((m = new RegExp(`^one (?:course )?(?:in|from) each of (?:the following )?${NUMBER}?`).exec(l))) return { each: 1, n: m[1] ? num(m[1]) : null };
@@ -313,7 +323,7 @@ export function leadKind(lead) {
   if ((m = new RegExp(`^(?:plus |and )?(?:at least |a minimum of )?(an?|${NUMBER}) (?:[a-z0-9-]+ ){0,5}?from\\b`).exec(l)) && !/following conditions/.test(l)) return { n: /^an?$/.test(m[1]) ? 1 : num(m[1]) };
   // "Restricted elective courses (4.0 units):": that many of the courses under it (when they're a sum of the rules
   // under it instead, listNodes takes them all).
-  if ((m = /\((?:minimum of )?(\d+(?:\.\d+)?) units?\):?$/.exec(l)) && /elective|restricted|courses/.test(l)) return { n: Math.max(1, Math.round(Number(m[1]) / 0.5)), sum: 1 };
+  if ((m = /\((?:minimum of )?(\d+(?:\.\d+)?) units?\):?$/.exec(l)) && /elective|restricted|courses?/.test(l)) return { n: Math.max(1, Math.round(Number(m[1]) / 0.5)), sum: 1 };
   // "four approved language courses (all in one language …):" over lists of courses.
   if ((m = new RegExp(`^${NUMBER} (?:[a-z-]+ ){0,3}courses?\\b(?: \\([^)]*\\))?:?$`).exec(l))) return { n: num(m[1]) };
   if (/^option (one|two|three|\d)\b/.test(l)) return { all: 1 };
@@ -331,7 +341,9 @@ const alts = (x) => x.r === 'n' && (x.n ?? 1) === 1 && !x.t;
 export function lineNodes(text) {
   const t = norm(text)
     .replace(/,?\s*\bor[.:]?$/i, '')
-    .replace(/^(?:successful )?completion of (?=\d|at least|a minimum)/i, '');
+    .replace(/^(?:successful )?completion of (?=\d|at least|a minimum)/i, '')
+    // "Select 1.0 unit from: KIN 301, …" (the Medical Physiology Minor)
+    .replace(/^Select (?=\d)/i, '');
   if (!t) return [];
   // "Any PHYS course (see Note 3)", the last line of a list a rule draws on ("4.0 units … from the following
   // list:"): every course of the subject is on it. Marked, for finishRules to give to that rule.
@@ -343,8 +355,41 @@ export function lineNodes(text) {
     const c = [...new Set(codesIn(t).items.flat())];
     if (c.length) return [{ r: 'n', n: Math.min(c.length, Math.max(1, Math.round(Number(share[1]) / 0.5))), c }];
   }
+  // "Research methods course (0.5 unit): HLTH 205, HLTH 333, BIOL 361, LS 221/SOC 221, …": that many units of the
+  // courses after it, where there are more of them than that ("Neuroscience and biology courses (1.0 unit): HLTH
+  // 290, HLTH 358" is both). A cross-listed course is one.
+  const sized = /^[A-Z][A-Za-z ,'’&/-]{0,80}?\((?:minimum of )?(\d+(?:\.\d+)?) units?\):\s*(?=\S)/.exec(t);
+  // Not "Required Kinesiology courses (8.0 units): KIN 100, KIN 100L (0.25), …, KIN 204 (1.0), …": those are all
+  // required, and add up to it with their labs and full-unit courses (sizes in brackets, 0.5 otherwise).
+  // (A label over a rule of its own, "Methods/application cluster (1.0 unit): Two of: …", is that rule.)
+  const ruleAfter = sized && new RegExp(`^(?:${NUMBER} of\\b|at least\\b|select\\b|choose\\b)`, 'i').test(t.slice(sized[0].length));
+  if (ruleAfter) return lineNodes(t.slice(sized[0].length));
+  const sizedOf = sized && !/^required\b/i.test(t) ? codesIn(t.slice(sized[0].length)) : null;
+  if (sizedOf?.items.length && !sizedOf.ranges.length) {
+    const n = Math.max(1, Math.round(Number(sized[1]) / 0.5));
+    const noted = [...t.slice(sized[0].length).matchAll(/\((\d\.\d+)\)/g)].map((x) => Number(x[1]));
+    const sum = noted.reduce((a2, b2) => a2 + b2, 0) + (sizedOf.items.length - noted.length) * 0.5;
+    if (sizedOf.items.length > n && Math.abs(sum - Number(sized[1])) > 1e-9) return [{ r: 'n', n, c: [...new Set(sizedOf.items.flat())] }];
+    return lineNodes(t.slice(sized[0].length));
+  }
+  // "One of: ENGL 109, ENGL 140R, … One of: ANTH, ECON, PSCI, … One of: CLAS, ENGL, HIST, …" (lines a page runs
+  // together): each "One of:" on its own; one over subjects alone is a course of any of them.
+  const ones = t.split(/\s+(?=One of:\s)/);
+  if (ones.length > 1) return ones.flatMap(lineNodes);
+  const oneSubject = /^One of:\s*((?:[A-Z]{2,8}(?:,\s*|$)){2,})$/.exec(t);
+  if (oneSubject) return [{ t, nc: 1, subj: oneSubject[1].split(/,\s*/).filter(Boolean) }];
   // "PHYS 111 and PHYS 111L, or PHYS 121 and PHYS 121L; PHYS 112 …": each part on its own.
-  if (t.includes(';')) return t.split(/;\s*/).flatMap(lineNodes);
+  // "three additional SOC courses at the 400-level; or SOC 499A, SOC 499B, and one additional SOC course at the
+  // 400-level": a part that starts with "or" is another way of meeting the part before it.
+  if (t.includes(';')) {
+    const parts = [];
+    for (const part of t.split(/;\s*/)) {
+      const nodes = lineNodes(part.replace(/^or\s+/i, ''));
+      if (/^or\s+/i.test(part) && nodes.length && parts.at(-1)?.nodes.length) parts.at(-1).alts.push(asOne(nodes));
+      else parts.push({ nodes, alts: [] });
+    }
+    return parts.flatMap((x) => (x.alts.length ? [{ g: 'n', n: 1, i: [asOne(x.nodes), ...x.alts] }] : x.nodes));
+  }
   if (/^notes?\b|^note that\b/i.test(t)) return [];
   // An example in a note is not a requirement: "… For example, KIN 100 … and its corresponding KIN 100L … count
   // as one course" (Knowledge Integration). What comes before it is read as usual.
@@ -368,6 +413,13 @@ export function lineNodes(text) {
   if (total) return [{ tu: Number(total[1]) }];
   // "A fine or performing arts course: FINE, MUSIC, THPERF"
   if (/^(?:[Aa]n?|[Oo]ne) [^:]*?\bcourse\b[^:]*:\s*(?:[A-Z]{2,8}(?:,\s*|\s+|$))+$/.test(t)) return [wordsRule(t)];
+  // "four electives to be chosen, with a maximum of two courses from the same subject code, from: CDNST 244/RS 244,
+  // ENGL 313, …" (the Canadian Studies Minor): that many of them.
+  const chosen = new RegExp(`^${NUMBER} (?:additional |other )?(?:electives?|courses?) to be chosen\\b[^:]*\\bfrom:\\s*(?=\\S)`, 'i').exec(t);
+  if (chosen) {
+    const c = [...new Set(codesIn(t.slice(chosen[0].length)).items.flat())];
+    if (c.length > num(chosen[1])) return [{ r: 'n', n: num(chosen[1]), c }];
+  }
   // "Criticism: ENGL 251", "Literatures Romantic to Modern: two of ENGL 313, …": a label, then the rule.
   const label = /^([A-Z][A-Za-z ,'’&()-]{0,80}?):\s*(?=\S)/.exec(t);
   if (label && !/\d/.test(label[1]) && !/\b(?:from|of|units?|courses?)$/i.test(label[1])) return lineNodes(t.slice(label[0].length));
@@ -415,7 +467,8 @@ export function lineNodes(text) {
   if ((m = new RegExp(`^(an?|${NUMBER}) (?:additional |other )?(?:[A-Za-z-]+ ){0,3}?courses?(?: \\([^)]*\\))?(?: (?:in|at|on|of) [^:]+?)? (?:chosen )?from\\b`, 'i').exec(t))) return [{ r: 'n', n: /^an?$/i.test(m[1]) ? 1 : num(m[1]), c: codes }];
   // "2.0 program elective units from: CS 200, HLTH 101…", "1.5 units at the 400-level from HIST 421, …": that many
   // units of them (0.5 a course). ("5.75 BIOL units: BIOL 130, …" without "from" lists what's required.)
-  if ((m = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?) (?:[A-Za-z-]+ ){0,3}?units?(?: (?:at|in|of) [^:]+?)? (?:chosen )?from\b/i.exec(t))) return [{ r: 'n', n: Math.min(codes.length, Math.max(1, Math.round(Number(m[1]) / 0.5))), c: codes }];
+  // (Also "0.5 BIOL or EARTH elective unit from: …" and "1.5 BIOL units, 0.5 must be at 400-level, from: …".)
+  if ((m = /^(?:at least |a minimum of )?(\d+(?:\.\d+)?) (?:[A-Za-z-]+ ){0,5}?units?(?: (?:at|in|of) [^:]+?|,[^:]+?,)? (?:chosen )?from\b/i.exec(t))) return [{ r: 'n', n: Math.min(codes.length, Math.max(1, Math.round(Number(m[1]) / 0.5))), c: codes }];
   // "X and Y, or Z and W": one of these pairs.
   if (/\bor\b/.test(t) && /\band\b/.test(t) && items.length >= 4) {
     const sets = t.split(/,?\s+or\s+/).map((part) => codesIn(part).items.flat()).filter((s) => s.length);
@@ -425,7 +478,11 @@ export function lineNodes(text) {
   if (/\bor\b/.test(t) && !/\band\b/.test(t.replace(/\b[A-Z][a-z]+ and [A-Z][a-z]+\b/g, ''))) return [{ r: 'n', n: 1, c: codes }];
   // Each course, cross-listed ones as alternatives: "GERON 201/HLTH 201" is one course. Words after them ("…, and
   // one other course taught in French at the 200-level or above") are a rule of their own.
-  const each = items.map((alt) => (alt.length > 1 ? { r: 'n', n: 1, c: alt } : { r: 'all', c: alt }));
+  // (Named twice on a line, "GERON 201/HLTH 201 (… begin their studies with GERON 201/HLTH 201)", it's one course.)
+  const seenItems = new Set();
+  const each = items
+    .filter((alt) => !seenItems.has([...alt].sort().join(' ')) && seenItems.add([...alt].sort().join(' ')))
+    .map((alt) => (alt.length > 1 ? { r: 'n', n: 1, c: alt } : { r: 'all', c: alt }));
   const tail = new RegExp(`(?:,|;)?\\s*(?:and|plus)\\s+(${NUMBER}\\s+(?:additional|other|more)\\b[^;]*)$`, 'i').exec(t);
   const w = tail && !codesIn(tail[1]).items.length ? wordsRule(tail[1]) : null;
   return w && !w.info ? [...each, w] : each;
@@ -528,12 +585,40 @@ export function listNodes(list) {
         continue;
       }
     }
+    // "remaining courses from the courses above or the following courses:" (Social Development Studies'
+    // specializations: "six courses: at least four of: … remaining courses from …"): what's left of the count the
+    // page gives, from those above and these. Marked; pageSections knows the count.
+    if (/^(?:the )?remaining courses? from the courses above or the following(?: courses)?:?$/i.test(own)) {
+      out.push({ rest: 1, t: own.replace(/:$/, ''), c: [...codesOf(kids)] });
+      continue;
+    }
     const total = IN_SUBJECT.exec(own);
     if (total) out.push({ tsub: { u: num(total[1]), name: total[2] } });
     let kind = leadKind(own) ?? { all: 1 };
     // A lead's units in brackets that add up the rules under it ("Recreation courses (minimum of 10.5 units):"
     // over required courses and electives): all of them.
-    if (kind.sum && !kids.every((k) => single(k) || alts(k) || LISTY.has(k))) kind = { all: 1 };
+    // "Elective courses (1.0 unit):" over lines of courses by topic ("Policy courses: HLTH 410, SDS 312R/SWREN
+    // 312R"), "Restricted elective courses (4.0 units):" over lines of them: that many units of all the courses on
+    // the lines, where the lines hold more than it asks for.
+    if (kind.sum) {
+      const deep = (k) => (k.r === 'all' || (k.r === 'n' && !k.t) ? k.c : k.g === 'all' && k.i.every((x) => deep(x)) ? k.i.flatMap(deep) : null);
+      const plain = kids.every((k) => single(k) || alts(k) || LISTY.has(k));
+      const asked = kids.reduce((t, k) => t + unitsAsked(k), 0);
+      const pool = kids.every((k) => deep(k)) ? [...new Set(kids.flatMap(deep))] : null;
+      if (Math.abs(asked - kind.n * 0.5) < 1e-9 || /^required\b/i.test(own)) kind = { all: 1 };
+      else if (pool && pool.length <= kind.n) {
+        // Fewer courses than it asks for ("Recreation courses (minimum of 10.5 units):" over 13 required ones):
+        // they're all required, and the rest is more of their subject, when they share one.
+        const subj = [...new Set(pool.map((c) => /^[A-Z]+/.exec(c)[0]))];
+        const left = kind.n * 0.5 - asked;
+        out.push(...kids.flatMap((k) => (k.g === 'all' ? k.i : [k])));
+        if (left > 0 && subj.length === 1 && !under.some((k) => k.anySubj)) out.push({ t: `${own.replace(/:$/, '')}: ${left.toFixed(1)} more ${left === 1 ? 'unit' : 'units'} of ${subj[0]} courses`, u: left, subj });
+        continue;
+      } else if (!plain && pool && pool.length > kind.n) {
+        out.push({ r: 'n', n: kind.n, c: pool });
+        continue;
+      } else if (!plain) kind = { all: 1 };
+    }
     if (kind.list) {
       const c = [...codesOf(kids)];
       if (c.length) out.push({ r: 'list', c });
@@ -562,6 +647,12 @@ export function listNodes(list) {
     const choices = (k) => (single(k) || alts(k) || LISTY.has(k) ? k.c : k.g === 'all' && k.i.every((x) => single(x) || alts(x) || LISTY.has(x) || (!x.r && !x.g)) ? k.i.flatMap((x) => x.c ?? []) : null);
     if (kind.n && kids.length < kind.n && kids.every(choices)) {
       out.push({ r: 'n', n: kind.n, c: [...new Set(kids.flatMap(choices))] });
+      continue;
+    }
+    // (More asked for than there are lines: a line of two courses is two choices as well.)
+    const loose = (k) => choices(k) ?? (k.r === 'all' ? k.c : null);
+    if (kind.n && kids.length < kind.n && kids.every(loose)) {
+      out.push({ r: 'n', n: kind.n, c: [...new Set(kids.flatMap(loose))] });
       continue;
     }
     // A list or a subject: "three courses (1.5 units) from the following:" over lines of courses and "any EASIA
@@ -701,6 +792,16 @@ export function pageSections(content, title) {
     const own = [];
     const terms = [];
     for (const n of withoutWork(x.nodes)) (n.term ? terms : own).push(n);
+    // "…requires successful completion of six courses:" / "at least four of: …" / "remaining courses from the
+    // courses above or the following courses: …": the rest of the six, from both lists.
+    const restAt = own.findIndex((n) => n.rest);
+    if (restAt >= 0) {
+      const said = x.text.map((t) => new RegExp(`\\bcompletion of ${NUMBER} courses\\b`, 'i').exec(t)?.[1]).find(Boolean);
+      const before = own.slice(0, restAt);
+      const left = said ? num(said) - termLoad(before) : 0;
+      const { t, c } = own[restAt];
+      own.splice(restAt, 1, ...(left > 0 ? [{ t, nc: left, pl: 1 }, { r: 'list', c: [...new Set([...codesOf(before), ...c])] }] : [{ r: 'list', c }]));
+    }
     const r = merge(choose ? own.map((n) => (n.r === 'all' ? { ...n, r: 'list' } : n)) : own);
     // Lists under a heading of lists ("Technical Electives" › "Fluid Mechanics") are that section's lists, with the
     // count its prose gives ("Seven technical electives (TEs) are required…"), as in the later calendars.
@@ -948,12 +1049,48 @@ export function archivePrograms(pages, { known = [], subjects = new Map() } = {}
         if (!marks.length) continue;
         x.r = x.r.filter((n) => !n.tsub);
         const { u, name } = marks[0].tsub;
-        const named = name.split(/,\s*(?:or\s+|and\s+)?|\s+or\s+|\s+and\s+/).map((y) => subjects.get(y.trim().toLowerCase())).filter(Boolean);
+        // The subjects it names: a code in the name ("MEDVL and Medieval Studies approved courses"), the whole
+        // name ("Peace and Conflict Studies" is one subject, not two), or each part of it ("History or Classical
+        // Studies"). "…and approved courses": the courses the plan lists count too (pl).
+        const known = new Set(subjects.values());
+        const codes = [...name.matchAll(/\b[A-Z]{2,8}\b/g)].map((y) => y[0]).filter((c) => known.has(c));
+        const words = name
+          .replace(/\b[A-Z]{2,8}\b/g, ' ')
+          .replace(/\b(?:approved|courses?)\b/gi, ' ')
+          .replace(/[()]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .replace(/^(?:and|or)\s+|\s+(?:and|or)$/gi, '')
+          .trim();
+        const whole = subjects.get(words.toLowerCase());
+        const parts = words ? words.split(/,\s*(?:or\s+|and\s+)?|\s+or\s+|\s+and\s+/).map((y) => subjects.get(y.trim().toLowerCase())) : [];
+        const named = [...new Set([...codes, ...(whole ? [whole] : parts.length && parts.every(Boolean) ? parts : [])])];
+        // (Classical Studies counts Greek and Latin with it, as the later calendars spell out.)
+        if (named.includes('CLAS') && /\bclassic/i.test(name)) for (const c of ['GRK', 'LAT']) if (!named.includes(c)) named.push(c);
+        // A name that isn't a subject's: the subject most of its courses are in, when most of them are.
         const counts = new Map();
         for (const c of codesOf(req.flatMap((y) => y.r))) counts.set(/^[A-Z]+/.exec(c)[0], (counts.get(/^[A-Z]+/.exec(c)[0]) ?? 0) + 1);
-        const most = [...counts].sort((a2, b2) => b2[1] - a2[1])[0]?.[0];
-        const subj = named.length ? named : most ? [most] : [];
-        if (subj.length) tsub = { u, subj };
+        const [most, mostN] = [...counts].sort((a2, b2) => b2[1] - a2[1])[0] ?? [];
+        const size = [...counts.values()].reduce((x, y) => x + y, 0);
+        const subj = named.length ? named : most && mostN >= 0.6 * size ? [most] : [];
+        if (subj.length) tsub = { u, subj, ...(/\bapproved\b/i.test(name) ? { pl: 1 } : {}) };
+        else stated ??= u;
+      }
+      // "Two additional courses selected from any list below", then lists under headings of their own
+      // ("Introductory Programming", "Logic", …: the engineering options): those are what to choose from, not
+      // courses to take one and all. A line of the lead that names one of them ("At least one introductory
+      // programming course") draws on it; "Three of the courses must be considered elective…" is a condition.
+      const drawsBelow = (n) => !n.g && !n.r && (n.nc || n.u) && n.pl && /\blists? below\b|\bfrom (?:the|any)(?: of the)? following lists\b/i.test(n.t ?? '');
+      const bare = (x) => !x.l.length && x.r.length > 0 && x.r.every((n) => n.r === 'all' || n.r === 'list' || (n.r === 'n' && (n.n ?? 1) === 1 && !n.t));
+      if (req.length > 2 && req[0].r.some(drawsBelow) && req.slice(1).every(bare)) {
+        const flat = (t) => String(t ?? '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const heads = req.slice(1).map((x) => flat(x.h)).filter((h) => h.split(' ').length >= 2);
+        const lead = req[0].r.map((n) => {
+          if (n.g || n.r || !(n.nc || n.u)) return n;
+          if (/\bof the courses must be\b/i.test(n.t ?? '')) return { t: n.t, info: 1 };
+          return !n.pl && !n.subj && !n.rg && heads.some((h) => flat(n.t).includes(`${h} course`)) ? { ...n, pl: 1 } : n;
+        });
+        req = [{ ...req[0], r: lead }, ...req.slice(1).map((x) => ({ ...x, r: [{ r: 'list', c: [...codesOf(x.r)] }] }))];
       }
       // A course two "all of" rules ask for counts once: the later rule doesn't ask again.
       const required = new Set();

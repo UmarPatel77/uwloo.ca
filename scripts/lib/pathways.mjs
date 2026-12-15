@@ -112,9 +112,11 @@ export function hints(text) {
   // "Complete 1.5 units…", and "Complete a 0.5 unit math course from…"
   // Also the calendar's two odd ones: "Complete 0.5 additional BIOL courses at the 200-level" (half a unit, not half
   // a course) and "Complete one additional BIOL 0.5 unit, any level".
-  if ((m = /\bcomplete (?:a (?:total|minimum) of |at least )?(\d+(?:\.\d+)?) (?:additional )?units?\b/i.exec(t) ?? /\bcomplete an? (\d+(?:\.\d+)?)[- ]unit\b/i.exec(t) ?? /\b[Cc]omplete (\d+\.\d+) (?:additional )?(?=[A-Z]{2,8} courses?\b)/.exec(t) ?? new RegExp(`\\b[Cc]omplete (?:one|an?) additional ${SUBJ} (\\d+(?:\\.\\d+)?) units?\\b`).exec(t))) h.u = Number(m[1]);
+  if ((m = /\bcomplete (?:a (?:total|minimum) of |at least |an additional )?(\d+(?:\.\d+)?) (?:additional )?units?\b/i.exec(t) ?? /\bcomplete an? (\d+(?:\.\d+)?)[- ]unit\b/i.exec(t) ?? /\b[Cc]omplete (\d+\.\d+) (?:additional )?(?=[A-Z]{2,8} courses?\b)/.exec(t) ?? new RegExp(`\\b[Cc]omplete (?:one|an?) additional ${SUBJ} (\\d+(?:\\.\\d+)?) units?\\b`).exec(t))) h.u = Number(m[1]);
   // "3 additional 0.5-unit math courses": words between the number and "courses" may carry a size.
   else if ((m = /\bcomplete (?:a (?:total|minimum) of |at least )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:(?:[A-Za-z/-]+|\d+(?:\.\d+)?-units?) ){0,6}?(?:courses?|electives?|seminars?)\b/i.exec(t))) h.nc = num(m[1]);
+  // "Complete 2 from this list or any additional AFM course at the 300-level or above": a count with no "courses".
+  else if ((m = /^complete (\d+|one|two|three|four|five|six|seven|eight|nine|ten) from (?:this|the following|the) lists?\b/i.exec(t))) h.nc = num(m[1]);
   if (h.u || h.nc) {
     // "(excluding CS100 and MATH103)", "(exclusive of BIOL225 and BIOL280)": courses the rule leaves out.
     const out = /\b(?:excluding|exclusive of|except(?: for)?|other than)\b:?\s*(.+)$/i.exec(t);
@@ -130,7 +132,7 @@ export function hints(text) {
       // "Three additional courses with ACTSC, AMATH, CO, PMATH, STAT subject codes"
       new RegExp(`\\bwith (${SUBJ_LIST}) subject codes?\\b`),
       // "nine additional courses from COMMST or DAC, three of which must be at the 400-level"
-      new RegExp(`\\bcourses? from (${SUBJ}(?:\\s*(?:,|or|and|, or|, and)\\s*${SUBJ})+)(?=\\s*(?:,|\\.?$))`),
+      new RegExp(`\\bcourses? from (${SUBJ}(?:\\s*(?:,|or|and|, or|, and)\\s*${SUBJ})+)(?=\\s*(?:,|\\.?$|at the\\b))`),
       // "all from the same subject code, from the following choices: AE, BIOL, BME, …"
       new RegExp(`\\bfollowing choices:?\\s*(${SUBJ_LIST})`),
       new RegExp(`\\bfrom:?\\s*(${SUBJ}(?:\\s*(?:,|/)\\s*(?:or\\s+|and\\s+)?${SUBJ})+)`),
@@ -143,7 +145,9 @@ export function hints(text) {
       new RegExp(`\\badditional (${SUBJ}) \\d+(?:\\.\\d+)? units?\\b`),
       // "Complete at least 1 course from: SOC", "at least 2 courses from MUSIC"
       new RegExp(`\\bcourses? from:?\\s*(${SUBJ})\\s*[.,]?\\s*(?:\\(.*\\))?$`),
-      new RegExp(`\\b(?:units?|courses?) (?:of|in|from) (${SUBJ_LIST}) courses?\\b`),
+      new RegExp(`\\b(?:units?|courses?) (?:of|in|from) (?:additional )?(${SUBJ_LIST}) (?:courses?|electives?)\\b`),
+      // "1.0 unit of additional BIOL or CHEM or approved courses", "8.0 units of HIST and approved courses"
+      new RegExp(`\\b(?:of|in|from) (?:additional )?(${SUBJ_LIST}),? (?:or|and) (?:additional |other )?approved (?:elective )?courses\\b`),
       new RegExp(`\\b(?:additional |more |senior )?(${SUBJ_LIST}) (?:elective |lecture |seminar )?(?:courses?|seminars?|electives?)\\b`),
     ];
     let pairs = [];
@@ -205,7 +209,16 @@ export function hints(text) {
       }
       if (fac.size) h.fac = [...fac];
     }
+    // "1.0 unit of additional Science lecture or labs, any level", "2.0 units of Science electives": the Faculty of
+    // Science's courses (not "Science courses from the following subject codes", which names them).
+    if (!h.subj && !h.rg && !h.fac && /\bunits? of (?:additional )?Science (?:lectures?|courses?|electives?|or approved courses)\b/.test(t)) {
+      h.fa = 1;
+      h.fac = ['sci'];
+    }
     if (!h.subj && !h.rg && !h.fac && !h.nm && /\b(list|lists|following|below|approved|technical electives?)\b/i.test(t)) h.pl = 1;
+    // A subject, or a list as well: "4.0 units of additional PACS courses or from the following list of courses",
+    // "1.0 unit from additional BIOL courses or additional approved courses", "of HIST and approved courses".
+    if ((h.subj || h.rg || h.fac) && /\bor (?:from |any (?:courses? )?(?:from|on) |courses? (?:from|on) )?the (?:following )?lists?\b|\b(?:or|and) (?:additional |other )?approved (?:elective )?courses\b|\bor (?:from )?the (?:following )?courses(?: listed)? below\b/i.test(t)) h.pl = 1;
     // "With no more than two in the same subject", "a maximum of two courses from the same subject field", "no more
     // than 1.0 unit in the same discipline": at most that many units from one subject (ms).
     const cap =
@@ -216,7 +229,7 @@ export function hints(text) {
     // over courses the other rules count too.
     if (/\(including (?:any|those|courses) (?:taken|used|counted) (?:to satisfy|towards?)\b/i.test(t)) h.ov = 1;
     // "From the list of courses below or any PHYS course": the lists (pl) and every course of the subject as well.
-    const anyToo = new RegExp(`\\blists?\\b[^.]*?\\bor any (${SUBJ}) courses?\\b`).exec(t);
+    const anyToo = new RegExp(`\\blists?\\b[^.]*?\\bor any (?:additional )?(${SUBJ}) courses?\\b`).exec(t);
     if (anyToo && !h.rg) {
       h.subj = [anyToo[1]];
       h.pl = 1;
@@ -476,17 +489,53 @@ export const compactSections = (sections) =>
     .filter((s) => s.r.length || s.l.length);
 
 /**
+ * A plan's total, from its Graduation Requirements.
  * "Complete a total of 4.0 units." → {u: 4}; "…a total of 8.0 units of ECON courses." → {u: 8, subj: ['ECON']};
- * every total in the text with all: true (a degree's "15.0 units" and "20.0 units").
+ * "…of CLAS, GRK, or LAT courses" → three subjects; "…in PACS and approved courses", "…of GSJ courses and approved
+ * courses" → pl: 1 (the courses the plan lists count too); "…of Classical Studies courses" → the subjects of that name;
+ * "…in the Faculty of Arts" → fac: ['art']; "Students may use no more than 2.0 units of ENVS courses." right after
+ * it → cap: {ENVS: 2}.
+ * "Complete an additional 2.5 units, as described below, for a total of 10.5 units in Economics courses" (a
+ * specialization on top of its major) → {u: 2.5}: the plan's own size is what it adds.
+ * Every total in the text with all: true (a degree's "15.0 units" and "20.0 units").
  */
+const TOTAL_NAMES = { 'classical studies': ['CLAS', 'GRK', 'LAT'] };
 export function totalUnits(html, { all = false } = {}) {
   const text = norm(String(html ?? '').replace(/<[^>]*>/g, ' '));
-  // A degree's total can also be "Complete a minimum of 20.0 units" (BMath, BCS).
-  const lead = all ? /(?:total of|[Cc]omplete a minimum of)/ : /total of/;
-  const re = new RegExp(`${lead.source}\\s*(\\d+(?:\\.\\d+)?)\\s*units(?: of ((?:[A-Z]{2,8})(?:\\s*(?:,|or|and)\\s*[A-Z]{2,8})*) courses)?`, 'g');
-  const found = [...text.matchAll(re)].map((m) => ({ u: Number(m[1]), ...(m[2] ? { subj: m[2].split(/[^A-Z]+/).filter(Boolean) } : {}) }));
-  if (all) return [...new Set(found.filter((x) => !x.subj).map((x) => x.u))].sort((a, b) => a - b);
-  return found[0] ?? null;
+  if (all) {
+    // A degree's total can also be "Complete a minimum of 20.0 units" (BMath, BCS).
+    const re = /(?:total of|[Cc]omplete a minimum of)\s*(\d+(?:\.\d+)?)\s*units(?: of ((?:[A-Z]{2,8})(?:\s*(?:,|or|and)\s*[A-Z]{2,8})*) courses)?/g;
+    return [...new Set([...text.matchAll(re)].filter((m) => !m[2]).map((m) => Number(m[1])))].sort((a, b) => a - b);
+  }
+  const more = /\b[Cc]omplete an additional (\d+(?:\.\d+)?) units?\b[^.]*?\bfor a total of \d/.exec(text);
+  if (more) {
+    // "Complete an additional 2.0 units of ENGL courses at the 300-level or above, for a total of 10.0 units in
+    // English courses": what it adds is a rule as well.
+    const sentence = `${text.slice(more.index).split(/\.(?:\s|$)/)[0]}.`;
+    const h = hints(sentence.replace(/,? for a total of .*$/, ''));
+    return { u: Number(more[1]), ...(h.u && h.subj ? { rule: { ...h, t: sentence } } : {}) };
+  }
+  const m = /total of\s*(\d+(?:\.\d+)?)\s*units\b/.exec(text);
+  if (!m) return null;
+  const out = { u: Number(m[1]) };
+  // The rest of its sentence, and the one after it.
+  const tail = text.slice(m.index + m[0].length);
+  const end = /[.:](?:\s|$)/.exec(tail)?.index ?? tail.length;
+  const rest = tail.slice(0, end);
+  const LIST = `${SUBJ}(?:\\s*(?:,\\s*(?:and\\s+|or\\s+)?|and\\s+|or\\s+)${SUBJ})*`;
+  let hit;
+  if ((hit = new RegExp(`^\\s+(?:of|in)\\s+(${LIST})(?:\\s+courses)?(\\s+(?:and|or)\\s+approved\\s+courses)?(?=\\s*(?:,|$))`).exec(rest)) && (/\bcourses\b/.test(hit[0]))) {
+    out.subj = hit[1].split(/[^A-Z]+/).filter((x) => x.length >= 2);
+    if (hit[2]) out.pl = 1;
+  } else if ((hit = /^\s+(?:of|in)\s+([A-Z][a-z]+(?: [A-Z][a-z]+)*)\s+courses\s*$/.exec(rest)) && TOTAL_NAMES[hit[1].toLowerCase()]) out.subj = TOTAL_NAMES[hit[1].toLowerCase()];
+  else if ((hit = /^\s+in the Faculty of (Arts|Engineering|Environment|Health|Mathematics|Science)\s*$/.exec(rest))) out.fac = [FACULTY_WORDS[hit[1].toLowerCase()]];
+  if (out.subj) {
+    const next = tail.slice(end + 1);
+    const cap = {};
+    for (const c of next.split(/\.(?:\s|$)/)[0].matchAll(new RegExp(`\\bno more than (\\d+(?:\\.\\d+)?) units? of (${SUBJ}) courses`, 'g'))) if (out.subj.includes(c[2])) cap[c[2]] = Number(c[1]);
+    if (Object.keys(cap).length) out.cap = cap;
+  }
+  return out;
 }
 
 /** Study/work sequence charts in a program's co-op section → [{label, start: 'F', terms: ['1A', '1B', 'off', 'WT', …]}]. */
@@ -1044,6 +1093,160 @@ export function mathUnits(html) {
   for (const m of norm(plainText(html)).matchAll(/\b(?:Complete a|A) minimum of (\d+(?:\.\d+)?) units of (non-)?math courses\b/gi)) out[m[2] ? 'nmu' : 'mu'] ??= Number(m[1]);
   return out;
 }
+/** A prose field's lines with how deep in its lists each one sits: [[depth, text]]. */
+function nestedLines(html) {
+  const out = [];
+  const walk = (node, d) => {
+    let buf = '';
+    const flush = () => {
+      const t = norm(buf);
+      if (t) out.push([d, t]);
+      buf = '';
+    };
+    for (const c of node.children ?? []) {
+      if (c.text !== undefined) buf += c.text;
+      else if (c.tag === 'ul' || c.tag === 'ol') {
+        flush();
+        walk(c, d + 1);
+      } else if (c.tag === 'li' || c.tag === 'p' || c.tag === 'div' || /^h\d$/.test(c.tag ?? '')) {
+        flush();
+        walk(c, d);
+      } else if (c.tag === 'br') flush();
+      else buf += textOf(c);
+    }
+    flush();
+  };
+  walk(parseHtml(String(html ?? '')), 0);
+  return out;
+}
+/**
+ * What a plan asks for only in the breakdown of its total, which the calendar's rule tree doesn't carry:
+ *   Complete a total of 21.0 units:
+ *     11.5 units of required courses.
+ *     3.5 units of additional KIN courses.
+ *     6.0 units of elective courses.
+ * → {total, required, elective, asks}. An ask is {kind: 'subject', u, rules} ("3.5 units of additional KIN courses";
+ * levels under it, or in the Additional Constraints it points at, each become a rule: "2.0 units must be at the
+ * 400-level"), {kind: 'approved', u, rule} ("2.5 units of approved courses") or {kind: 'science', u, rules} ("A total
+ * of 12.0 units of Science courses from the following subject codes: …, including:", less the part its own lines
+ * say is listed below). A rule made from a line under another carries that line as at (where the calendar view
+ * puts it). null when a line gives units some other way: nothing is guessed.
+ */
+export function gradBreakdown(html, constraints = '') {
+  const lines = nestedLines(html);
+  const at = lines.findIndex(([, t]) => /^Complete (?:a|at) (?:minimum )?total of \d+(?:\.\d+)? units\s*(?:\([^)]*\))?:$/.test(t));
+  if (at < 0) return null;
+  const base = lines[at][0];
+  let kids = [];
+  for (const [d, t] of lines.slice(at + 1)) {
+    if (d <= base) break;
+    if (d === base + 1) kids.push({ t, sub: [] });
+    else if (d === base + 2 && kids.length) kids.at(-1).sub.push(t);
+  }
+  const U = '(\\d+(?:\\.\\d+)?) units?';
+  const LEVEL = '((?:\\d00-?,?\\s*(?:or\\s+|and\\s+)?)*\\d00)[- ]level( or above)?';
+  const bare = (t) => t.replace(/^Complete /, '');
+  // "8.0 units of electives:" and "2.0 units from other requirements:" are their own lines' sum.
+  kids = kids.flatMap((k) => (k.sub.length && new RegExp(`^${U} (?:of electives|from other requirements)\\b`).test(bare(k.t)) ? k.sub.map((t) => ({ t, sub: [] })) : [k]));
+  const out = { total: Number(/(\d+(?:\.\d+)?) units/.exec(lines[at][1])[1]), required: 0, elective: 0, asks: [] };
+  const order = (rules) => rules.sort((a, b) => (b.min ?? 0) - (a.min ?? 0) || (a.max ?? 9) - (b.max ?? 9));
+  // A rule in plain words ("2.0 units of BIOL courses at the 400-level"), read the way the tree's own are.
+  const rule = (words, over = {}) => ({ ...hints(`Complete ${words}`), t: words, ...over });
+  const amount = (u) => `${u} ${Number(u) <= 1 ? 'unit' : 'units'}`;
+  const extra = nestedLines(constraints).map(([, t]) => t);
+  for (const k of kids) {
+    const t = bare(k.t);
+    let m;
+    if (!/^\d/.test(t) && !/^A total of \d/.test(t)) continue;
+    if ((m = new RegExp(`^${U} of required\\b`).exec(t))) out.required += Number(m[1]);
+    else if ((m = new RegExp(`^${U} of elective(?:s| (?:lecture )?courses?)\\b`).exec(t))) out.elective += Number(m[1]);
+    else if ((m = new RegExp(`^${U} (?:of|from) (?:the list of )?approved (?:elective )?courses\\b`).exec(t))) out.asks.push({ kind: 'approved', u: Number(m[1]), rule: { ...hints(`Complete ${t}`), t: k.t } });
+    else if ((m = new RegExp(`^(?:A total of )?${U} of Science courses,? from the following subject codes: (${SUBJ_LIST}),? including:$`).exec(t))) {
+      // Its lines: what's listed below (in the tree already), and so much at each level.
+      const subj = m[2].split(/[^A-Z]+/).filter((x) => x.length >= 2);
+      const names = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list.at(-1)}` : list[0]);
+      const rules = [];
+      let listed = 0;
+      let split = 0;
+      const odd = [];
+      for (const line of k.sub) {
+        let x;
+        if ((x = new RegExp(`^${U} of (?:required\\b.*|lecture and lab courses listed below)`).exec(line))) listed += Number(x[1]);
+        else if ((x = new RegExp(`^${U}(?: of courses)?,? any level\\b`).exec(line)) || (x = new RegExp(`^${U} (?:must be |of courses )?at (?:the )?${LEVEL}( \\(excluding SCI courses\\))?\\.?$`).exec(line))) {
+          const mine = x[4] ? subj.filter((c) => c !== 'SCI') : subj;
+          const u = Number(x[1]);
+          rules.push(rule(`${amount(x[1])} of ${names(mine)} courses${x[2] ? ` at the ${x[2]}-level${x[3] ?? ''}` : ''}`, { at: line }));
+          split += u;
+        } else odd.push(line);
+      }
+      const u = Number(m[1]) - listed;
+      if (!odd.length && Math.abs(split - u) < 1e-9) out.asks.push({ kind: 'science', u, rules: order(rules) });
+      else {
+        // Not so much at each level, but limits within the whole ("6.5 units must be lecture courses"): one rule.
+        const lvl = odd.map((line) => new RegExp(`^${U} must be (?:lecture courses )?at the ${LEVEL}`).exec(line)).find(Boolean);
+        out.asks.push({ kind: 'science', u, rules: [rule(`${amount(u.toFixed(1))} of ${names(subj)} courses${lvl ? `, with at least ${amount(lvl[1])} at the ${lvl[2]}-level${lvl[3] ?? ''}` : ''}`, { at: k.t })] });
+      }
+      out.required += listed;
+    } else {
+      // "7.0 additional BIOL units (see Additional Constraints)", "2.0 units additional PHYS courses"
+      const said = t.replace(new RegExp(`^(\\d+(?:\\.\\d+)?) additional (${SUBJ}) units\\b`), '$1 units of additional $2 courses').replace(/^(\d+(?:\.\d+)?) (units?) additional\b/, '$1 $2 of additional');
+      const h = hints(`Complete ${said}`);
+      if (!h.u || !(h.subj || h.fac) || h.rg) return null;
+      h.t = k.t;
+      const words = h.subj ? (h.subj.length > 1 ? `${h.subj.slice(0, -1).join(', ')} or ${h.subj.at(-1)}` : h.subj[0]) : null;
+      // So much of it at each level: the lines under it, or the Additional Constraints it points at.
+      const parts = [];
+      if (words) {
+        for (const line of k.sub) {
+          const x = new RegExp(`^${U} (?:must be )?at the ${LEVEL}\\.?$`).exec(line);
+          if (x) parts.push(rule(`${amount(x[1])} of ${words} courses at the ${x[2]}-level${x[3] ?? ''}`, { at: line }));
+        }
+        if (!k.sub.length && h.subj.length === 1) {
+          for (const line of extra) {
+            const x = new RegExp(`^${U} must be additional ${h.subj[0]} courses (at the .+)$`).exec(line);
+            if (x) parts.push({ ...hints(`Complete ${x[1]} units of ${h.subj[0]} courses ${x[2]}`), t: line });
+          }
+        }
+      }
+      const sum = parts.reduce((a, r) => a + r.u, 0);
+      if (parts.length && (k.sub.length ? parts.length === k.sub.length : true) && sum <= h.u + 1e-9) {
+        const left = h.u - sum;
+        out.asks.push({ kind: 'subject', u: h.u, rules: [...order(parts), ...(left > 1e-9 ? [{ ...h, u: left, t: `${amount(left.toFixed(1))} more of ${words} courses`, at: k.t }] : [])] });
+      } else out.asks.push({ kind: 'subject', u: h.u, rules: [h] });
+    }
+  }
+  return out;
+}
+/** The units a plan's rule tree (as the calendar gives it) asks for, as near as a tree says: for checking it against the plan's own sums. */
+export function treeUnits(sections) {
+  const of = (n) => {
+    if (n.type === 'group') {
+      const [k, num] = kindOf(n.lead);
+      const each = (n.items ?? []).map(of);
+      return k === 'n' ? each.sort((a, b) => a - b).slice(0, num ?? 1).reduce((a, b) => a + b, 0) : each.reduce((a, b) => a + b, 0);
+    }
+    if (n.type === 'rule') {
+      const [k, num] = kindOf(n.lead);
+      const us = (n.courses ?? []).filter((c) => c.code).map((c) => (Number(c.units) > 0 ? Number(c.units) : 0.5));
+      if (!us.length) return wordsUnits(n.lead);
+      if (k === 'all') return us.reduce((a, b) => a + b, 0);
+      if (k === 'n') {
+        // "Complete 1.5 units from the following" over a list is so many units; "Complete 2 of" is two of its courses.
+        const h = hints(n.lead ?? '');
+        return h.u ?? us.sort((a, b) => a - b).slice(0, num ?? 1).reduce((a, b) => a + b, 0);
+      }
+      return 0;
+    }
+    return wordsUnits(n.text);
+  };
+  const wordsUnits = (t) => {
+    const h = hints(norm(t ?? ''));
+    if (h.info || h.ov || /\belective courses\b/i.test(h.t)) return 0;
+    return h.u ?? (h.nc ?? 0) * 0.5;
+  };
+  const sec = (s) => (s.tree ?? []).map(of).reduce((a, b) => a + b, 0) + (s.lists ?? []).map(sec).reduce((a, b) => a + b, 0);
+  return (sections ?? []).map(sec).reduce((a, b) => a + b, 0);
+}
 /** The courses of a list under a heading: codesUnder(sections, /Communication Requirement/, /^List 1\b/). */
 function codesUnder(sections, heading, list) {
   const codes = (nodes) => (nodes ?? []).flatMap((n) => (n.g ? codes(n.i) : n.c ?? []));
@@ -1053,6 +1256,22 @@ function codesUnder(sections, heading, list) {
   return [...new Set(find(sections, false))];
 }
 
+/**
+ * Sections with each "complete all of" list of three courses or more asked for once: a later copy becomes a plain
+ * list. Not inside a choice ("complete 1 of the following" groups can share courses and still be alternatives).
+ */
+export function onceEach(sections) {
+  const seen = new Set();
+  const node = (n) => {
+    if (n.g) return n.g === 'all' ? { ...n, i: n.i.map(node) } : n;
+    if (n.r !== 'all' || n.c.length < 3) return n;
+    const k = [...n.c].sort().join(' ');
+    if (!seen.has(k)) return void seen.add(k) ?? n;
+    return { r: 'list', c: n.c };
+  };
+  const sec = (x) => (x.only ? x : { ...x, r: (x.r ?? []).map(node), l: (x.l ?? []).map(sec) });
+  return (sections ?? []).map(sec);
+}
 export function pathwaysPrograms({ programs, combos }) {
   // The Faculty of Mathematics' Communication Requirement, List 1: Computer Science's breadth rules leave it out.
   const list1 = [...new Set(programs.list.filter((p) => p.type === 'Degree Requirements').flatMap((p) => codesUnder(compactSections(p.sections), /Undergraduate Communication Requirement/i, /^List 1\b/i)))];
@@ -1066,6 +1285,14 @@ export function pathwaysPrograms({ programs, combos }) {
       c: p.code,
       req: compactSections(p.sections),
     };
+    // The same courses required a second time (Pharmacy's fourth year lists its six courses under Winter and again
+    // under Spring: a class takes them in one or the other) are asked for once; the repeat stays as a list.
+    out.req = onceEach(out.req);
+    // "Complete the required courses for one theme described below" over a tree that says all of its themes (the
+    // Physical Sciences Option): one of them, as the sentence says and the Life Sciences Option's tree does.
+    if (/\brequired courses for one theme\b/i.test(plainText(p.text.graduationRequirements))) {
+      out.req = out.req.map((sec) => (sec.r.length === 1 && sec.r[0].g === 'all' && sec.r[0].i.length > 1 && sec.r[0].i.every((x) => x.g === 'all') ? { ...sec, r: [{ ...sec.r[0], g: 'n', n: 1 }] } : sec));
+    }
     const bd = breadthDepth(p.text.graduationRequirements, list1);
     if (bd) out.req = withBreadthDepth(out.req, bd);
     // A rule its Graduation Requirements give in a sentence goes before the list it draws on.
@@ -1083,8 +1310,35 @@ export function pathwaysPrograms({ programs, combos }) {
     if (p.degrees?.length) out.deg = p.degrees;
     Object.assign(out, eligibility(p));
     const tu = totalUnits(p.text.graduationRequirements);
-    if (tu?.subj) out.tsub = tu;
+    if (tu?.subj?.length || tu?.fac) out.tsub = tu;
     else if (tu) out.tu = tu.u;
+    // What its Graduation Requirements ask for only in the breakdown of the total ("3.5 units of additional KIN
+    // courses"), where the tree holds the required courses and no more: checked by adding the tree up.
+    const inSums = [];
+    if (tu?.rule && !out.req.length) inSums.push(tu.rule);
+    const sums = gradBreakdown(p.text.graduationRequirements, p.text.additionalConstraints);
+    if (sums?.asks.length) {
+      const counted = (nodes) => (nodes ?? []).some((n) => (n.g ? n.g === 'n' || counted(n.i) : n.r ? n.r === 'all' || n.r === 'n' : Boolean(n.u || n.nc) && !n.info));
+      const asksItself = (sec) => counted(sec.r) || (sec.l ?? []).some(asksItself);
+      const approved = out.req.find((x) => /\bapproved\b/i.test(x.h ?? ''));
+      const inTree = treeUnits(p.sections);
+      let base = sums.required;
+      const missing = [];
+      for (const a of sums.asks) {
+        // "2.5 units of approved courses" is in the tree when its Approved Courses List counts for itself; with no
+        // such list, when the tree adds up better with it than without.
+        const there = a.kind === 'approved' && (approved ? asksItself(approved) : Math.abs(inTree - base - a.u) < Math.abs(inTree - base));
+        if (there) base += a.u;
+        else missing.push(a);
+      }
+      if (Math.abs(inTree - base) <= 0.75) {
+        for (const a of missing) {
+          if (a.kind === 'approved' && approved) approved.r = [a.rule, ...approved.r];
+          else inSums.push(...(a.rules ?? [a.rule]));
+        }
+      }
+    }
+    if (inSums.length) out.req = [...out.req, { h: 'Graduation Requirements', r: inSums, l: [] }];
     if (p.type === 'Degree Requirements') {
       const tt = totalUnits(p.text.degreeRequirements, { all: true });
       if (tt.length) out.tt = tt;
@@ -1125,7 +1379,7 @@ export function pathwaysPrograms({ programs, combos }) {
     if (sub.length) out.sub = sub;
     // Its Additional Constraints in the calendar's words, a line each: conditions the checks can't apply by
     // themselves ("a set of four courses from another academic unit may be eligible, subject to approval…").
-    const adds = proseItems(p.text.additionalConstraints).filter((t) => !sub.some((x) => x.t === t));
+    const adds = proseItems(p.text.additionalConstraints).filter((t) => !sub.some((x) => x.t === t) && !inSums.some((x) => x.t === t));
     if (adds.length) out.ac = adds;
     return out;
   });

@@ -4062,8 +4062,9 @@ test('pathways: what each open requirement could still take', () => {
   const got = PE.pools(prog, planned, { courses });
   assert.deepEqual(got.map((x) => [x.where, x.label, x.left, x.codes, x.kind]), [
     ['Required Courses', 'All of these', 1, ['ECON102'], 'required'],
-    ['Required Courses', 'Complete 2 ECON courses at the 300-level or above', 1, ['ECON301', 'ECON302', 'ECON450'], 'words'],
-    ['List 1', '2 of these', 2, ['ECON301', 'ECON302'], 'choice'],
+    // ECON 303 is kept for the list that names it (List 1), not taken first by the rule in words above it.
+    ['Required Courses', 'Complete 2 ECON courses at the 300-level or above', 2, ['ECON301', 'ECON302', 'ECON450'], 'words'],
+    ['List 1', '2 of these', 1, ['ECON301', 'ECON302'], 'choice'],
     ['Electives', 'Complete 1 additional course from List 1.', 1, ['ECON301', 'ECON302'], 'words'],
   ], 'ECON303 counts once, toward the first section’s words; ECON371 can’t count; a gone course is left out; "from List 1" is List 1 wherever it is');
   const f = PE.fillItems(prog, planned, { courses });
@@ -4181,7 +4182,8 @@ test('pathways: filling in a plan, and where its courses go', () => {
   const afm = { s: 'afm', n: 'AFM', t: 'Major', tu: 3, req: [{ h: '', r: [{ r: 'all', c: ['AFM101', 'AFM102'] }], l: [] }] };
   const deg = { ...afm, tu: 20 };
   const some = new Map(['AFM101', 'ECON101', 'ELECTIVE'].map((c) => [c, { units: 0.5 }]));
-  assert.deepEqual([PE.evaluate(afm, some).need, PE.evaluate(afm, some).have], [6, 1], 'a major’s own total (3.0 units) counts only its courses');
+  assert.deepEqual([PE.evaluate(afm, some).need, PE.evaluate(afm, some).have], [6, 2], 'a major’s own total (3.0 units) counts only its courses, and an Elective standing in for one');
+  assert.deepEqual([PE.evaluate(afm, new Map([['AFM101', {}], ['ECON101', {}], ['AFM273', {}]])).have, PE.evaluate(afm, new Map([['AFM101', {}], ['ECON101', {}]])).have], [2, 1], 'another AFM course is one of its own; ECON 101 isn’t');
   const whole = PE.evaluate(deg, some);
   assert.deepEqual([whole.need, whole.have, whole.used.has('ECON101')], [40, 3, false], 'a whole degree’s total (20.0 units) counts every other course, without using it');
   assert.deepEqual(PE.fillItems(deg, some).words.map((w) => [w.key, w.count, w.ph]), [['total', 36, 'ELECTIVE']], 'AFM102 is named; 36 more make 40');
@@ -6890,4 +6892,213 @@ test('a line of thanks at the top of Pathways, Exchange, Calendar Changes and th
   assert.ok(['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h'].every((id, i, a) => at(id) > 0 && (i === 0 || at(a[i - 1]) < at(id))), 'sections in that order');
   assert.match(hub, /<h2 id="work-h">On a work term or beside a study term\?<\/h2>\n<p>On a work term, Co-op allows one course besides your PD course/);
   assert.match(hub, /exchange is the way, and a failed MATH, CS or STAT course is taken again at Waterloo\./);
+});
+
+test('pathways: XX credits count as courses of their subject (non-math, math, depth)', () => {
+  // ENGL 1XX (a transfer or high-school credit) is a non-math course; CS 4XX a math one; an Elective is neither.
+  const bcs = { s: 'bcs', n: 'CS', t: 'Major', mu: 1, nmu: 1.5, req: [{ h: 'Depth', r: [{ t: '1.5 units with the same subject, including at least 0.5 unit at 300-level or higher', u: 1.5, dp: 'level', du: 0.5, min: 3, ov: 1 }], l: [] }] };
+  const planned = new Map();
+  for (const c of ['ENGL1XX', 'ENGL1XX', 'ENGL3XX', 'CS4XX', 'MATH135', 'ELECTIVE']) PE.addPlanned(planned, c);
+  const rows = Object.fromEntries(PE.evaluate(bcs, planned, { courses: { MATH135: ['Algebra', 0.5] } }).rows.map((r) => [r.key, r]));
+  assert.deepEqual([rows.nonmath.sum, rows.nonmath.got], [1.5, ['ENGL1XX', 'ENGL1XX#2', 'ENGL3XX']], 'both ENGL 1XX credits and ENGL 3XX: 1.5 units of non-math courses');
+  assert.deepEqual([rows.math.sum, rows.math.got], [1, ['CS4XX', 'MATH135']], 'the Elective is in neither total');
+  assert.equal(rows['s0.0'].sum, 1.5, 'depth: three ENGL credits, one of them at the 300 level');
+});
+
+test('pathways: Electives stand in where no subject is named, in the checklist and in Fill alike', () => {
+  assert.deepEqual([PE.electiveFits({ fa: 1 }), PE.electiveFits({ pl: 1 }), PE.electiveFits({ subj: ['A', 'B', 'C', 'D'] }), PE.electiveFits({ subj: ['ECON'] })], [true, true, true, false]);
+  const prog = {
+    s: 'e',
+    n: 'E',
+    t: 'Minor',
+    req: [{ h: 'R', r: [{ t: 'Complete 2 courses from the Faculty of Arts', nc: 2, fa: 1, fac: ['art'] }, { t: 'Complete 1 ECON course', nc: 1, subj: ['ECON'] }, { t: 'Four electives, no more than two in the same subject, from the list', nc: 4, pl: 1, ms: 1 }, { r: 'list', c: ['A100', 'A101', 'B100', 'B101'] }], l: [] }],
+  };
+  const planned = new Map();
+  for (let i = 0; i < 7; i++) PE.addPlanned(planned, 'ELECTIVE');
+  const got = PE.evaluate(prog, planned).rows.filter((r) => r.kind === 'count').map((r) => r.got.length);
+  assert.deepEqual(got, [2, 0, 4], 'Electives fill the faculty rule and the list rule (a cap per subject doesn’t apply to them), not the ECON one');
+  // A rule with some of its courses at a level: the placeholders Fill adds say which level.
+  const lv = { s: 'l', n: 'L', t: 'Minor', req: [{ h: 'R', r: [{ t: 'Complete 2.5 units of ECON courses, at least 1.0 unit at the 400-level', u: 2.5, subj: ['ECON'], al: { u: 1, min: 4 } }], l: [] }] };
+  assert.deepEqual(PE.fillItems(lv, new Map()).words[0].phs, ['ECON4XX', 'ECON4XX', 'ECONXXX', 'ECONXXX', 'ECONXXX']);
+});
+
+test('pathways: lists a rule points at, a section’s total, and courses kept for the list that names them', () => {
+  // "3B Term: Complete 2 Technical Electives from List 1" shows List 1's courses and asks for none of its own; "a
+  // total of 5" over lists that ask for 2 and 2 adds one more.
+  const te = {
+    s: 't',
+    n: 'T',
+    t: 'Major',
+    req: [
+      { h: '3B Term', r: [{ t: 'Complete 2 Technical Electives from List 1', nc: 2, pl: 1 }], l: [] },
+      { h: 'Technical Electives', r: [{ t: 'Complete a total of 5 Technical Electives', nc: 5, pl: 1 }], l: [{ h: 'List 1', r: [{ r: 'n', n: 2, c: ['TE101', 'TE102', 'TE103'] }], l: [] }, { h: 'List 2', r: [{ r: 'n', n: 2, c: ['TE201', 'TE202', 'TE203'] }], l: [] }] },
+    ],
+  };
+  const ev = PE.evaluate(te, new Map([['TE101', { units: 0.5 }]]));
+  assert.deepEqual([ev.need, ev.have], [5, 1], 'five technical electives in all, not 2 + 5 + 2 + 2');
+  const counts = ev.rows.filter((r) => r.kind === 'count');
+  assert.deepEqual([counts[0].ref, counts[0].got, counts[1].more], [true, ['TE101'], 1]);
+  // A list under a heading the words name, and "any list below".
+  const opt = {
+    s: 'o',
+    n: 'O',
+    t: 'Option',
+    req: [
+      { h: 'Option', r: [{ t: 'At least one introductory programming course', nc: 1, pl: 1 }, { t: 'Two additional courses selected from any list below', nc: 2, pl: 1 }], l: [] },
+      { h: 'Introductory Programming', r: [{ r: 'list', c: ['CS115', 'ECE150'] }], l: [] },
+      { h: 'Logic', r: [{ r: 'list', c: ['CS245', 'SE212'] }], l: [] },
+    ],
+  };
+  const eo = PE.evaluate(opt, new Map(['ECE150', 'SE212', 'CS245', 'CS115'].map((c) => [c, { units: 0.5 }])));
+  assert.deepEqual([eo.need, eo.have, eo.rows.filter((r) => r.kind === 'count').map((r) => r.got)], [3, 3, [['CS115'], ['ECE150', 'CS245']]]);
+  // ECON 301 is required by name: a rule in words before it doesn't take it.
+  const hold = { s: 'h', n: 'H', t: 'Minor', req: [{ h: 'R', r: [{ g: 'all', i: [{ t: 'Complete 1 ECON course at the 300-level or above', nc: 1, subj: ['ECON'], min: 3 }, { r: 'all', c: ['ECON301'] }] }], l: [] }] };
+  const eh = PE.evaluate(hold, new Map([['ECON301', { units: 0.5 }]]));
+  assert.deepEqual([eh.need, eh.have, eh.rows.find((r) => r.kind === 'all').got], [2, 1, ['ECON301']]);
+});
+
+test('pathways: a plan’s total by subject, with approved courses, a faculty or a cap, and the rest of a plain total', () => {
+  const plan = (extra) => ({ s: 'x', n: 'X', t: 'Minor', req: [{ h: 'Required', r: [{ r: 'all', c: ['PACS201'] }], l: [] }, { h: 'Approved Courses List', r: [{ r: 'list', c: ['HIST200', 'ENVS201', 'ENVS202', 'ENVS203'] }], l: [] }], ...extra });
+  const planned = new Map(['PACS201', 'PACS301', 'HIST200', 'ENVS201', 'ENVS202', 'ENVS203', 'MATH135'].map((c) => [c, { units: 0.5 }]));
+  const faculty = { PACS: 'art', HIST: 'art', ENVS: 'env', MATH: 'mat' };
+  const total = (extra) => {
+    const ev = PE.evaluate(plan(extra), planned, { faculty });
+    const t = ev.rows.find((r) => r.key === 'total');
+    return [ev.need, t.text, t.got];
+  };
+  assert.deepEqual(total({ tsub: { u: 4, subj: ['PACS'] } }), [8, 'A total of 4.0 units of PACS courses', ['PACS201', 'PACS301']]);
+  assert.deepEqual(total({ tsub: { u: 4, subj: ['PACS'], pl: 1 } }), [8, 'A total of 4.0 units of PACS courses and the courses it lists', ['PACS201', 'PACS301', 'HIST200', 'ENVS201', 'ENVS202', 'ENVS203']]);
+  assert.deepEqual(total({ tsub: { u: 4, subj: ['PACS', 'ENVS'], cap: { ENVS: 1 } } })[2], ['PACS201', 'PACS301', 'ENVS201', 'ENVS202'], 'no more than 1.0 unit of ENVS');
+  assert.deepEqual(total({ tsub: { u: 4, fac: ['art'] } }), [8, 'A total of 4.0 units of courses in the Faculty of Arts', ['PACS201', 'PACS301', 'HIST200']]);
+  assert.deepEqual(PE.fillItems(plan({ tsub: { u: 4, fac: ['art'] } }), new Map(), { faculty }).words.map((w) => [w.key, w.count, w.ph]), [['total', 7, 'ELECTIVE']], 'Electives stand in for the rest of a faculty total');
+  // "Complete a total of 2.0 units" over one required course: three more of the plan's own.
+  assert.deepEqual(total({ tu: 2 }), [4, '3 more of its courses, for 2.0 units in all', ['PACS301', 'HIST200', 'ENVS201']]);
+});
+
+test('pathways data: totals, sentences and the breakdown of a total, read from the calendar’s words', () => {
+  const { hints, totalUnits, gradBreakdown, treeUnits, onceEach } = PW;
+  const pick = (t, keys) => Object.fromEntries(Object.entries(hints(t)).filter(([k]) => keys.includes(k)));
+  const K = ['u', 'nc', 'subj', 'pl', 'min', 'max', 'fac', 'al'];
+  assert.deepEqual(pick('Complete an additional 2.0 units of ENGL courses at the 300-level or above', K), { u: 2, subj: ['ENGL'], min: 3 });
+  assert.deepEqual(pick('Complete 2 from this list or any additional AFM course at the 300-level or above.', K), { nc: 2, subj: ['AFM'], min: 3, pl: 1 });
+  assert.deepEqual(pick('Complete 4.0 units of additional PACS courses or from the following list of courses (see Additional Constraints)', K), { u: 4, subj: ['PACS'], pl: 1 });
+  assert.deepEqual(pick('Complete 1.0 unit of additional BIOL or CHEM or approved courses (see below).', K), { u: 1, subj: ['BIOL', 'CHEM'], pl: 1 });
+  assert.deepEqual(pick('Complete 1.0 unit of additional Science lecture or labs, any level', K), { u: 1, fac: ['sci'] });
+  assert.deepEqual(pick('Complete 5.25 units of Science courses from the following subjects: BIOL, CHEM', K), { u: 5.25, subj: ['BIOL', 'CHEM'] }, 'subjects named: not the whole faculty');
+  assert.deepEqual(pick('Complete 1.5 units of courses from AFM, ENBUS, ENVS, INDENT, SFM at the 300-level or above.', K), { u: 1.5, subj: ['AFM', 'ENBUS', 'ENVS', 'INDENT', 'SFM'], min: 3 });
+  // Totals.
+  assert.deepEqual(totalUnits('Complete a total of 4.0 units of CLAS, GRK, or LAT courses.'), { u: 4, subj: ['CLAS', 'GRK', 'LAT'] });
+  assert.deepEqual(totalUnits('Complete a total of 8.0 units of Classical Studies courses.'), { u: 8, subj: ['CLAS', 'GRK', 'LAT'] });
+  assert.deepEqual(totalUnits('Complete a total of 8.0 units in PACS and approved courses.'), { u: 8, subj: ['PACS'], pl: 1 });
+  assert.deepEqual(totalUnits('Complete a total of 8.0 units of GSJ courses and approved courses.'), { u: 8, subj: ['GSJ'], pl: 1 });
+  assert.deepEqual(totalUnits('Complete a total of 12.5 units in the Faculty of Arts. A minimum of 2.0 units must be at the 300-level.'), { u: 12.5, fac: ['art'] });
+  assert.deepEqual(totalUnits('Complete a total of 5.0 units in AVIA, ENVS, GDS, and GEOG courses. Students may use no more than 2.0 units of ENVS courses.'), { u: 5, subj: ['AVIA', 'ENVS', 'GDS', 'GEOG'], cap: { ENVS: 2 } });
+  assert.deepEqual(totalUnits('Complete a total of 7.0 units of Arts and Business courses.'), { u: 7 }, 'not a subject: a plain total');
+  assert.deepEqual(totalUnits('Complete an additional 2.5 units, as described below, for a total of 10.5 units in Economics courses.'), { u: 2.5 }, 'a specialization is the size of what it adds');
+  assert.deepEqual(totalUnits('Complete an additional 2.0 units of ENGL courses at the 300-level or above, for a total of 10.0 units in English courses.').rule.subj, ['ENGL']);
+  assert.deepEqual(totalUnits('<p>Complete a total of 15.0 units, or a minimum of 20.0 units for honours: Complete a minimum of 20.0 units.</p>', { all: true }), [15, 20], 'a degree’s totals, each once');
+  // The breakdown under a total: what's asked beyond the required courses.
+  const geog = gradBreakdown('<ul><li>Complete a total of 20.0 units:<ul><li>Complete 13.5 units of required courses.</li><li>Complete 4.0 units of additional AVIA, GEOG, or PLAN courses:<ul><li>0.5 unit must be at the 200-level or above.</li><li>1.5 units must be at the 300-level or above.</li><li>2.0 units must be at the 400-level.</li></ul></li><li>Complete 2.5 units of approved courses.</li><li>Complete 2.5 units of elective courses.</li></ul></li></ul>');
+  assert.deepEqual([geog.total, geog.required, geog.elective, geog.asks.map((a) => [a.kind, a.u])], [20, 13.5, 2.5, [['subject', 4], ['approved', 2.5]]]);
+  assert.deepEqual(geog.asks[0].rules.map((r) => [r.t, r.u, r.min, r.at]), [
+    ['2.0 units of AVIA, GEOG or PLAN courses at the 400-level', 2, 4, '2.0 units must be at the 400-level.'],
+    ['1.5 units of AVIA, GEOG or PLAN courses at the 300-level or above', 1.5, 3, '1.5 units must be at the 300-level or above.'],
+    ['0.5 unit of AVIA, GEOG or PLAN courses at the 200-level or above', 0.5, 2, '0.5 unit must be at the 200-level or above.'],
+  ], 'the highest level first, each with the calendar’s line it comes from');
+  // Levels given in the Additional Constraints it points at.
+  const biol = gradBreakdown('<ul><li>Complete a total of 21.5 units:<ul><li>9.0 units of required courses, listed below.</li><li>7.0 additional BIOL units (see Additional Constraints).</li><li>5.5 units of elective courses.</li></ul></li></ul>', '<ul><li>1.5 units must be additional BIOL courses at the 200-level (excluding BIOL201, BIOL225).</li><li>5.5 units must be additional BIOL courses at the 300-level or above; 2.5 units of which must be at the 400-level.</li></ul>');
+  assert.deepEqual(biol.asks[0].rules.map((r) => [r.u, r.min, r.max ?? null, r.al ?? null, r.no ?? null]), [[5.5, 3, null, { u: 2.5, min: 4 }, null], [1.5, 2, 2, null, ['BIOL201', 'BIOL225']]]);
+  // "A total of 12.0 units of Science courses …, including:" less what its own lines say is listed below.
+  const sci = gradBreakdown('<ul><li>Complete a total of 21.0 units:<ul><li>1.5 units of required courses (see below).</li><li>A total of 12.0 units of Science courses from the following subject codes: BIOL, CHEM, SCI, including:<ul><li>2.0 units of required Year One lecture courses (see below).</li><li>6.0 units must be at the 200-level or above.</li><li>4.0 units must be at the 300-level or above (excluding SCI courses).</li></ul></li><li>7.5 units of elective courses.</li></ul></li></ul>');
+  assert.deepEqual([sci.required, sci.asks[0].u, sci.asks[0].rules.map((r) => [r.u, r.subj, r.min])], [3.5, 10, [[4, ['BIOL', 'CHEM'], 3], [6, ['BIOL', 'CHEM', 'SCI'], 2]]]);
+  assert.equal(gradBreakdown('<ul><li>Complete a total of 24.0 units:<ul><li>12.25 units in math courses taken at Waterloo.</li></ul></li></ul>'), null, 'units given some other way: nothing is guessed');
+  // The tree's own sum, for telling whether it already holds what the breakdown asks.
+  const tree = [{ heading: 'Required Courses', tree: [{ type: 'group', lead: 'Complete all of the following', items: [{ type: 'rule', lead: 'Complete all the following:', courses: [{ code: 'KIN100', units: '0.50' }, { code: 'KIN100L', units: '0.25' }] }, { type: 'rule', lead: 'Complete 1 of the following:', courses: [{ code: 'PSYCH101', units: '0.50' }, { code: 'PSYCH101R', units: '0.50' }] }, { type: 'text', text: 'Complete 1.0 unit of elective courses' }] }], lists: [] }];
+  assert.equal(treeUnits(tree), 1.25);
+  // The same six courses required twice are asked for once; inside a choice they're left alone.
+  const twice = onceEach([{ h: 'Winter', r: [{ r: 'all', c: ['P1', 'P2', 'P3'] }], l: [] }, { h: 'Spring', r: [{ r: 'all', c: ['P3', 'P2', 'P1'] }, { g: 'n', n: 1, i: [{ r: 'all', c: ['P1', 'P2', 'P3'] }, { r: 'all', c: ['Q1'] }] }], l: [] }]);
+  assert.deepEqual([twice[1].r[0].r, twice[1].r[1].i[0].r], ['list', 'all']);
+});
+
+test('pathways data: what a breakdown asks is added only when the tree holds the required courses and no more', () => {
+  const course = (code, units = '0.50') => ({ code, units });
+  const base = (over) => ({ slug: 'p', name: 'P', type: 'Major', faculty: 'Faculty of Health', field: 'P', code: 'P', availableTo: [], text: {}, sections: [], ...over });
+  const required = { heading: 'Required Courses', tree: [{ type: 'rule', lead: 'Complete all the following:', courses: ['KIN100', 'KIN101', 'KIN102', 'KIN103'].map((c) => course(c)) }], lists: [] };
+  const approved = (lead) => ({ heading: 'Approved Courses List', tree: [{ type: 'rule', lead, courses: ['HLTH201', 'HLTH202', 'HLTH203'].map((c) => course(c)) }], lists: [] });
+  const grad = '<ul><li>Complete a total of 20.0 units:<ul><li>2.0 units of required courses.</li><li>3.5 units of additional KIN courses.</li><li>1.0 unit of approved courses.</li><li>13.5 units of elective courses.</li></ul></li></ul>';
+  const build = (sections) => PW.pathwaysPrograms({ programs: { list: [base({ sections, text: { graduationRequirements: grad } })], byId: new Map() } })[0];
+  // The approved list only lists: both asks are missing from the tree, and go in.
+  const a = build([required, approved('Choose any of the following:')]);
+  assert.deepEqual(a.req.map((x) => [x.h, x.r.map((n) => n.t ?? n.r)]), [['Required Courses', ['all']], ['Approved Courses List', ['1.0 unit of approved courses.', 'any']], ['Graduation Requirements', ['3.5 units of additional KIN courses.']]]);
+  assert.deepEqual([a.req[1].r[0].u, a.req[1].r[0].pl, a.req[2].r[0].subj], [1, 1, ['KIN']]);
+  // The approved list asks for its own two courses: that one is there already, the KIN one isn't.
+  const b = build([required, approved('Complete 2 of the following:')]);
+  assert.deepEqual(b.req.map((x) => x.r.length), [1, 1, 1]);
+  // A tree that already asks for more than the required courses: nothing is added.
+  const c = build([{ ...required, tree: [...required.tree, { type: 'text', text: 'Complete 3.5 units of additional KIN courses' }] }, approved('Complete 2 of the following:')]);
+  assert.deepEqual(c.req.map((x) => x.h), ['Required Courses', 'Approved Courses List']);
+  // "Complete the required courses for one theme described below" over a tree that says all of them.
+  const theme = (codes) => ({ type: 'group', lead: 'Complete all of the following', items: [{ type: 'rule', lead: 'Complete all the following:', courses: codes.map((x) => course(x)) }] });
+  const opt = PW.pathwaysPrograms({ programs: { list: [base({ type: 'Option', text: { graduationRequirements: '<ul><li>Complete the required courses for one theme described below.</li></ul>' }, sections: [{ heading: 'Required Courses', tree: [{ type: 'group', lead: 'Complete all of the following', items: [theme(['A100', 'A101']), theme(['B100', 'B101'])] }], lists: [] }] })], byId: new Map() } })[0];
+  assert.deepEqual([opt.req[0].r[0].g, opt.req[0].r[0].n, PE.evaluate(opt, new Map()).need], ['n', 1, 2]);
+});
+
+test('archive programs: leads the older calendars put on the line itself', async () => {
+  const { lineNodes, listNodes, archivePrograms } = await import('./lib/archiveprograms.mjs');
+  const { parseHtml } = await import('./lib/requisites.mjs');
+  const list = (html) => listNodes(parseHtml(html).children[0]);
+  // A label with its size: that many units of the courses after it, unless they're all required.
+  assert.deepEqual(lineNodes('Research methods course (0.5 unit): HLTH 205, HLTH 333, LS 221/SOC 221'), [{ r: 'n', n: 1, c: ['HLTH205', 'HLTH333', 'LS221', 'SOC221'] }]);
+  assert.deepEqual(lineNodes('Neuroscience and biology courses (1.0 unit): HLTH 290, HLTH 358').map((n) => n.r), ['all', 'all']);
+  assert.deepEqual(lineNodes('Required Kinesiology courses (1.5 units): KIN 100, KIN 100L (0.25), KIN 104, KIN 104L (0.25), KIN 121').map((n) => n.r), ['all', 'all', 'all', 'all', 'all'], 'required, and they add up with their labs');
+  assert.deepEqual(lineNodes('Methods/application cluster (1.0 unit): Two of: HLTH 344, HLTH 350, HLTH 433'), [{ r: 'n', n: 2, c: ['HLTH344', 'HLTH350', 'HLTH433'] }], 'the rule after the label is the rule');
+  assert.deepEqual(lineNodes('Select 1.0 unit from: KIN 301, KIN 310/GERON 310, KIN 312'), [{ r: 'n', n: 2, c: ['KIN301', 'KIN310', 'GERON310', 'KIN312'] }]);
+  assert.deepEqual(lineNodes('four electives to be chosen, with a maximum of two courses from the same subject code, from: CDNST 244/RS 244, ENGL 313, ENGL 315, ENGL 316, ENGL 318')[0].n, 4);
+  assert.deepEqual(lineNodes('0.5 BIOL or EARTH elective unit from: BIOL 211, BIOL 241, EARTH 321'), [{ r: 'n', n: 1, c: ['BIOL211', 'BIOL241', 'EARTH321'] }]);
+  assert.deepEqual(lineNodes('1.5 BIOL units, 0.5 must be at 400-level, from: BIOL 309, BIOL 310, BIOL 414, BIOL 439')[0], { r: 'n', n: 3, c: ['BIOL309', 'BIOL310', 'BIOL414', 'BIOL439'] });
+  // "…; or …" is another way of meeting the part before it.
+  const soc = lineNodes('three additional SOC courses at the 400-level; or SOC 499A, SOC 499B, and one additional SOC course at the 400-level');
+  assert.deepEqual([soc.length, soc[0].g, soc[0].n, soc[0].i.length], [1, 'n', 1, 2]);
+  // Lines a page runs together.
+  assert.deepEqual(lineNodes('One of: ENGL 109, ENGL 140R One of: ANTH, ECON, PSCI').map((n) => n.r ?? n.subj), ['n', ['ANTH', 'ECON', 'PSCI']]);
+  // A sized lead over lines of courses by topic: that many units of all of them. Over the required ones, all.
+  assert.deepEqual(list('<ul><li>Elective courses (1.0 unit):<ul><li>Neuroscience courses: HLTH 458, HLTH 461, PSYCH 335</li><li>Policy courses: HLTH 410, SDS 312R/SWREN 312R</li></ul></li></ul>'), [{ r: 'n', n: 2, c: ['HLTH458', 'HLTH461', 'PSYCH335', 'HLTH410', 'SDS312R', 'SWREN312R'] }]);
+  assert.deepEqual(list('<ul><li>Required courses (2.5 units):<ul><li>BIOL 239, BIOL 373, KIN 308, KIN 404</li><li>One of GSJ 380/HLTH 380, PHIL 226</li></ul></li></ul>').map((n) => [n.r, n.n ?? null]), [['all', null], ['n', 1]]);
+  // Fewer courses than the lead's units: all of them, and the rest is more of their subject.
+  const rec = list('<ul><li>Recreation courses (minimum of 4.0 units):<ul><li>Required recreation courses (1.5 units): REC 100, REC 101, REC 120</li></ul></li></ul>');
+  assert.deepEqual([rec[0], rec[1].u, rec[1].subj], [{ r: 'all', c: ['REC100', 'REC101', 'REC120'] }, 2.5, ['REC']]);
+  // Environment's specializations, as 2023 and as 2021–22 word them; the Biomechanics Option's lists.
+  assert.deepEqual(list('<ul><li>3.0 units, including at least one capstone course, from:<ul><li>AVIA 310 Human Factors</li><li>GEOG 202 Economy</li><li>GEOG 233 Tourism</li><li>GEOG 309 Climatology</li><li>GEOG 311 Fieldwork</li><li>GEOG 318 Spatial</li><li>GEOG 319 Economic</li></ul></li><li>At least 1.0 from:<ul><li>GEOG 340 A</li><li>GEOG 341 B</li><li>GEOG 356 C</li></ul></li></ul>').map((n) => [n.r, n.n, n.c.length]), [['n', 6, 7], ['n', 2, 3]]);
+  assert.deepEqual(list('<ul><li>List 1: one course from:<ul><li>CIVE 460/ME 574 Engineering Biomechanics</li><li>BME 588 Special Topics</li></ul></li></ul>'), [{ r: 'n', n: 1, c: ['CIVE460', 'ME574', 'BME588'] }]);
+  // Whole pages.
+  const page = (path, title, content, section = '') => ({ url: `https://academic-calendar-archive.uwaterloo.ca/undergraduate-studies/2022-2023/page/${path}.html`, html: `<span id="ctl00_contentMain_lblPageTitle">${title}</span><span id="ctl00_contentMain_lblBottomTitle">${section}</span><span id="ctl00_contentMain_lblContent">${content}</span>` });
+  const subjects = new Map([['peace and conflict studies', 'PACS'], ['medieval studies', 'MEDVL'], ['classical studies', 'CLAS'], ['history', 'HIST'], ['legal studies', 'LS']]);
+  const major = (name, said, courses) => page(`ARTS-Honours-${name.replace(/ /g, '-')}`, `Honours ${name}`, `<ol><li>${name} plan-level requirements: <ul><li>at least eight academic course units (16 courses) in ${said}, including: <ul><li>${courses}</li></ul></li></ul></li></ol>`);
+  const plans = archivePrograms(
+    [
+      major('Peace and Conflict Studies', 'Peace and Conflict Studies', 'PACS 201, LS 101, LS 102, LS 201'),
+      major('Medieval Studies', 'MEDVL and Medieval Studies approved courses', 'MEDVL 115, CLAS 104, CLAS 105, CLAS 251'),
+      major('Classical Studies', 'Classical Studies', 'CLAS 100, CLAS 104'),
+      // Six courses: four of these, the rest from those or from more.
+      page('ARTS-SDS-Specializations', 'Specializations in Social Development Studies', '<h3>Diversity and Equity Specialization</h3><p>The Diversity and Equity Specialization requires successful completion of six courses:</p><ul><li>at least four of:<ul><li>SDS 150R, SDS 215R/SOCWK 215R, SDS 220R, SDS 242R</li><li>SDS 322R, SDS 388R</li></ul></li><li>remaining courses from the courses above or the following courses:<ul><li>ARTS 130</li><li>SDS 205R, SDS 231R</li></ul></li></ul>'),
+      // Counts in the lead, then lists under headings of their own.
+      page('ENG-Computing-Option', 'Computing Option', '<p>It requires six courses:</p><ul><li>At least one introductory programming course</li><li>At least two topics courses</li><li>Two additional courses selected from any list below</li></ul><ul><li>Three of the courses must be considered elective (that is, not core requirements) in the student\'s academic plan.</li></ul><h4>Introductory Programming</h4><ul><li>AE 121 Computational Methods</li><li>CIVE 121/ENVE 121 Computational Methods</li><li>CS 115 Introduction</li></ul><h4>Logic</h4><ul><li>CS 245 Logic</li><li>SE 212 Logic</li></ul><h4>Databases</h4><ul><li>CS 338 Databases</li><li>ECE 356 Databases</li></ul>'),
+    ],
+    { subjects },
+  );
+  const by = Object.fromEntries(plans.map((p) => [p.s, p]));
+  assert.deepEqual(by['h-peace-and-conflict-studies'].tsub, { u: 8, subj: ['PACS'] }, 'one subject’s name, though it has "and" in it; not the subject most of its courses are in');
+  assert.deepEqual(by['h-medieval-studies'].tsub, { u: 8, subj: ['MEDVL'], pl: 1 }, 'the code in the name, and its approved courses');
+  assert.deepEqual(by['h-classical-studies'].tsub, { u: 8, subj: ['CLAS', 'GRK', 'LAT'] });
+  const sds = plans.find((p) => /diversity/i.test(p.n));
+  assert.deepEqual(sds.req[0].r.map((n) => [n.r ?? 'words', n.n ?? n.nc ?? null, n.c?.length ?? null]), [['n', 4, 7], ['words', 2, null], ['list', null, 10]], 'four of the first seven, then two more from all ten');
+  assert.equal(PE.evaluate(sds, new Map()).need, 6);
+  const opt = plans.find((p) => /computing option/i.test(p.n));
+  assert.deepEqual(opt.req.map((x) => [x.h, x.r.map((n) => (n.r ? n.r : n.info ? 'info' : `${n.nc}${n.pl ? ' from lists' : ''}`))]), [
+    ['Computing Option', ['1 from lists', '2', '2 from lists', 'info']],
+    ['Introductory Programming', ['list']],
+    ['Logic', ['list']],
+    ['Databases', ['list']],
+  ]);
+  assert.equal(PE.evaluate(opt, new Map()).need, 3, 'not every course on every list');
 });
