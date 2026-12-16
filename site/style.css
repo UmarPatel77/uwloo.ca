@@ -1,5 +1,5 @@
 /* uwloo.ca — one family (Archivo), its width axis does the expressive work.
-   Light is a lavender grey page and dark is soy sauce; every colour of text keeps 4.5:1 or more on the page and on
+   Light is a lavender grey page and dark is puce black; every colour of text keeps 4.5:1 or more on the page and on
    --soft, so the faculty colours are a shade deeper in light than they'd be on white. */
 :root {
   --paper: #c4c3d0;
@@ -24,11 +24,11 @@
    light/dark button and the footer's three choices set data-theme on <html>). The two lists are the same. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #3a1d11;
-    --ink: #f1e6dc;
-    --muted: #c9b3a3;
-    --rule: #5a3524;
-    --soft: #4a271a;
+    --paper: #22141a;
+    --ink: #f2e7ea;
+    --muted: #c9b3bb;
+    --rule: #4c3640;
+    --soft: #2f1f26;
     --gold-ink: #f3c93f;
     --ok: #5fd37c;
     --f-mat: #ff5cb0;
@@ -42,11 +42,11 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #3a1d11;
-  --ink: #f1e6dc;
-  --muted: #c9b3a3;
-  --rule: #5a3524;
-  --soft: #4a271a;
+  --paper: #22141a;
+  --ink: #f2e7ea;
+  --muted: #c9b3bb;
+  --rule: #4c3640;
+  --soft: #2f1f26;
   --gold-ink: #f3c93f;
   --ok: #5fd37c;
   --f-mat: #ff5cb0;
