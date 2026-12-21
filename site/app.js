@@ -1,4 +1,4 @@
-import { nearby, normalizeCode } from '/route.js';
+import { nearby, normalizeCode, termPagePath } from '/route.js';
 
 let index = null;
 async function loadIndex() {
@@ -34,6 +34,12 @@ export function search(q, rows, limit = 12) {
 function go(value) {
   const v = value.trim();
   if (!v) return;
+  // A term ("w27", "2627w", "winter 2027"): every course with a class that term.
+  const term = termPagePath(v.replace(/\s+/g, '-'));
+  if (term) {
+    location.href = term;
+    return;
+  }
   const code = normalizeCode(v);
   // Anything but a course code: /search/, which finds courses by what they're about.
   location.href = code ? `/${code}/` : `/search/?q=${encodeURIComponent(v)}`;
@@ -283,6 +289,60 @@ function markPathways() {
 markPathways();
 addEventListener('storage', (e) => e.key === 'uwloo.pathways' && markPathways());
 addEventListener('pageshow', (e) => e.persisted && markPathways());
+
+// A term's courses (/2627w/): find one by its code or title, keep one level, or only those with open seats.
+// What doesn't match is hidden, and so is a subject with nothing left. Without a script the whole list shows.
+const tmBox = document.querySelector('[data-tm]');
+if (tmBox) {
+  tmBox.hidden = false;
+  const q = document.getElementById('tm-q');
+  const open = document.getElementById('tm-open');
+  const count = document.getElementById('tm-n');
+  const groups = [...document.querySelectorAll('.tm-g')];
+  const jumps = new Map([...document.querySelectorAll('.tm-jump a')].map((a) => [a.getAttribute('href').slice(1), a]));
+  const rows = groups.flatMap((g) =>
+    [...g.querySelectorAll('li')].map((li) => {
+      const code = (li.querySelector('.cc')?.textContent ?? '').toLowerCase();
+      // Words match from their start: "cs" finds CS courses, not ACTSC or Physics.
+      const text = ` ${code} ${li.querySelector('.tm-t')?.textContent ?? ''}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+      return { li, g, code: code.replace(/\s+/g, ''), text, l: li.dataset.l, o: li.dataset.o };
+    }),
+  );
+  let level = '';
+  const apply = () => {
+    const raw = q.value.trim().toLowerCase();
+    const words = raw.replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+    const compact = raw.replace(/\s+/g, '');
+    // Letters then a number ("cs 2", "math13") is the start of a code, and only a code.
+    const codeOnly = /^[a-z]+\s*\d+[a-z]?$/.test(raw);
+    let shown = 0;
+    const left = new Set();
+    for (const r of rows) {
+      const found = !words.length || r.code.startsWith(compact) || (!codeOnly && words.every((w) => r.text.includes(` ${w}`)));
+      const ok = found && (!level || r.l === level) && (!open?.checked || r.o === '1');
+      r.li.hidden = !ok;
+      if (ok) {
+        shown++;
+        left.add(r.g);
+      }
+    }
+    for (const g of groups) {
+      g.hidden = !left.has(g);
+      const a = jumps.get(g.id);
+      if (a) a.hidden = g.hidden;
+    }
+    count.textContent = shown === rows.length ? '' : shown ? `Showing ${shown.toLocaleString('en-CA')} of ${rows.length.toLocaleString('en-CA')} courses.` : 'No course matches.';
+  };
+  q.addEventListener('input', apply);
+  open?.addEventListener('change', apply);
+  for (const b of tmBox.querySelectorAll('[data-lv]')) {
+    b.addEventListener('click', () => {
+      level = b.dataset.lv;
+      for (const x of tmBox.querySelectorAll('[data-lv]')) x.setAttribute('aria-pressed', String(x === b));
+      apply();
+    });
+  }
+}
 
 // Light or dark. With no choice made here the device's setting decides (the stylesheets' own rule); a choice is kept
 // in this browser and put on <html>, where the page's first script has already set it before anything was drawn.

@@ -26,6 +26,8 @@
 //                                       /elsewhere, /transfer, /lop, /exchange/x → /exchange/;  /cpa/x → /cpa/
 //   /failed, /retake, /supplemental   → /exchange/#fail-h  (clearing a failed course)
 //   /sponsor, /donate, /coffee, /bmac → /support/          (the two ways to chip in)
+//   /2627W, /W27, /winter-2027, /winter2027, /w2027 → /2627w/  every course with a class in Winter 2027
+//   /terms, /explore                  → /timetable/#terms  (every term since 2001)
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -33,6 +35,24 @@ const UCAL = 'https://ucalendar.uwaterloo.ca';
 const PDF_ARCHIVE = 'http://www.ucalendar.uwaterloo.ca/6394';
 const UG_ARCHIVE = 'https://academic-calendar-archive.uwaterloo.ca/undergraduate-studies';
 const LAST_ARCHIVED = 2023; // 2023–24; 2024–25 on are Kuali, on uwloo
+
+/**
+ * A term's courses page (/2627w/) from the ways a term gets written: 2627w, w27, w2027, winter-2027, winter2027,
+ * fall26. Terms from 2000 on; null for anything else.
+ */
+export function termPagePath(seg) {
+  const s = String(seg ?? '').toLowerCase();
+  const yy = (n) => String(n % 100).padStart(2, '0');
+  let m = /^(\d\d)(\d\d)([fws])$/.exec(s);
+  if (m) return (Number(m[1]) + 1) % 100 === Number(m[2]) ? `/${s}/` : null;
+  const LETTER = { fall: 'f', f: 'f', winter: 'w', w: 'w', spring: 's', s: 's' };
+  m = /^(fall|winter|spring|f|w|s)[-_ ]?(?:20)?(\d\d)$/.exec(s);
+  if (!m) return null;
+  const letter = LETTER[m[1]];
+  const year = 2000 + Number(m[2]);
+  const start = letter === 'f' ? year : year - 1;
+  return `/${yy(start)}${yy(start + 1)}${letter}/`;
+}
 
 /**
  * An undergraduate calendar from before Kuali (1995–96 to 2023–24): one subject's courses, or the year's
@@ -179,6 +199,9 @@ export function resolve(pathname, meta) {
   if (a === 'cpa') return done({ type: 'redirect', to: '/cpa/' });
   // Chipping in: one page for it, under the names people try.
   if (['support', 'sponsor', 'sponsors', 'donate', 'coffee', 'bmc', 'bmac', 'tip'].includes(a)) return done({ type: 'redirect', to: '/support/' });
+  // A term's courses: the ways a term gets written; and the list of terms.
+  if (segs.length === 1 && termPagePath(a)) return done({ type: 'redirect', to: termPagePath(a) });
+  if (['terms', 'term', 'explore', 'offered'].includes(a) && segs.length === 1) return done({ type: 'redirect', to: '/timetable/#terms' });
 
   if (segs.length === 1) {
     if (year) return done(yearTarget(year, meta));

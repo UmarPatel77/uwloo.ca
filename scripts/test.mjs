@@ -7102,3 +7102,64 @@ test('archive programs: leads the older calendars put on the line itself', async
   ]);
   assert.equal(PE.evaluate(opt, new Map()).need, 3, 'not every course on every list');
 });
+
+test('term pages: addresses, courses, short terms, the page and the index on /timetable/', async () => {
+  const T = await import('./lib/termpages.mjs');
+  const { termPagePath } = await import('../site/route.js');
+  // /2627f/ Fall 2026, /2627w/ Winter 2027, /2627s/ Spring 2027: the academic year, then the term.
+  assert.deepEqual(['1269', '1271', '1275', '1019'].map(T.termSlug), ['2627f', '2627w', '2627s', '0102f']);
+  assert.deepEqual(['2627f', '2627w', '2627s', '2628w', 'cs135'].map(T.termOfSlug), ['1269', '1271', '1275', null, null]);
+  assert.deepEqual(['1269', '1271', '1275'].map(T.shortSlug), ['f26', 'w27', 's27']);
+  for (const [typed, to] of [['2627W', '/2627w/'], ['w27', '/2627w/'], ['winter-2027', '/2627w/'], ['Fall2026', '/2627f/'], ['s27', '/2627s/'], ['2628w', null], ['cs135', null], ['2627', null]]) assert.equal(termPagePath(typed), to, typed);
+  assert.deepEqual(resolve('/W27', meta), { type: 'redirect', to: '/2627w/' });
+  assert.deepEqual(resolve('/explore', meta), { type: 'redirect', to: '/timetable/#terms' });
+  assert.deepEqual(resolve('/CS135', meta), { type: 'redirect', to: '/cs135/' }, 'courses still go to their pages');
+  // A term's courses: its classes, not a course by individual arrangement only; today's sections over saved rows.
+  const schedules = new Map([
+    ['CS135', { terms: { 1269: [['LEC 001', 300, 280, '10:00-11:20 TTh', '', ''], ['LEC 002', 150, 150, '', '', '']] } }],
+    ['CS499T', { terms: { 1269: [['RDG 001', 1, 1, '', 'Lee,Ann', '']] } }],
+    ['MATH135', { terms: { 1269: [['LEC 001', 100, 90, '', '', '']], 1265: [['LEC 001', 80, 40, '', '', '']] } }],
+  ]);
+  const fall = T.termCourses('1269', schedules);
+  assert.deepEqual([fall.courses.map((c) => c.code), fall.solo], [['CS135', 'MATH135'], 1]);
+  const live = { MATH135: [{ comp: 'LEC', sec: '001', cap: 120, enrl: 30 }, { comp: 'TUT', sec: '101', cap: 120, enrl: 30 }] };
+  assert.deepEqual(T.termCourses('1269', schedules, live).courses.find((c) => c.code === 'MATH135').rows, [['LEC 001', 120, 30, '', '', '']], 'the lectures of today’s sections, not the tutorials');
+  // A term with under half what its season usually has says so.
+  const counts = new Map([['1239', 2400], ['1249', 650], ['1259', 2300], ['1269', 2200], ['1229', 2350], ['1241', 2500]]);
+  assert.match(T.shortNote('1249', counts), /^This term’s record is incomplete: 650 courses, where a fall term usually has about 2,300\./);
+  assert.equal(T.shortNote('1269', counts), '');
+  // Pages: every term with courses, and the rest of the latest one's year, not out yet.
+  const have = T.termsWithPages(['1265', '1269']);
+  assert.deepEqual([...have].map(([t, x]) => [t, x.soon]), [['1265', false], ['1269', false], ['1271', true], ['1275', true]]);
+  const names = { CS135: 'Designing Functional Programs', MATH135: 'Algebra for Honours Mathematics' };
+  const page = T.termPage({ term: '1269', courses: fall.courses, solo: fall.solo, have, source: { kind: 'live', asOf: '2026-12-21T15:00:00Z' }, titleOf: (c) => names[c], hrefOf: (c, t) => `/${c.toLowerCase()}/#sec-${t}`, subjectName: (s) => ({ CS: 'Computer Science', MATH: 'Mathematics' })[s], subjectHref: (s, y) => `/${String(y).slice(2)}27/${s.toLowerCase()}/`, builtAt: new Date('2026-12-21T15:00:00Z'), version: 'v1' });
+  assert.match(page, /<h1>Fall 2026 courses<\/h1>/);
+  assert.match(page, /Every course with a class in Fall 2026: 2 courses in 2 subjects\./);
+  assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Rebuilt daily\. Not listed: 1 course by individual arrangement only/);
+  assert.match(page, /<li data-l="1" data-o="1"><a class="cc" href="\/cs135\/#sec-1269">CS 135<\/a> <span class="tm-t">Designing Functional Programs<\/span> <span class="tm-s">2 lectures · 430 of 450 seats filled · 20 open<\/span><\/li>/);
+  assert.match(page, /<h2 id="h-CS"><a href="\/2627\/cs\/">CS<\/a> <span class="tm-sn">Computer Science<\/span> <span class="t">1<\/span><\/h2>/);
+  assert.match(page, /<a href="\/2526s\/" rel="prev">← Spring 2026<\/a><a href="\/2627w\/" rel="next">Winter 2027 →<\/a>/);
+  assert.match(page, /<span><a href="\/2627w\/">Winter<\/a> <span class="t">\(not out yet\)<\/span><\/span>/);
+  assert.match(page, /<label class="tm-open"><input type="checkbox" id="tm-open"> Open seats only<\/label>/, 'open seats only where the seats are today’s');
+  assert.match(page, /<link rel="canonical" href="https:\/\/uwloo\.ca\/2627f\/">/);
+  const past = T.termPage({ term: '1265', courses: [{ code: 'MATH135', rows: [['LEC 001', 80, 40, '', '', '']] }], have, source: { kind: 'wclasses' }, note: 'x', titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
+  assert.doesNotMatch(past, /tm-open|data-o=/);
+  assert.match(past, /<span class="cc">MATH 135<\/span>/, 'a course uwloo has no page for is not a link');
+  const soon = T.termPage({ term: '1275', courses: [], have, source: null, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
+  assert.match(soon, /Spring 2027’s classes aren’t out yet\./);
+  assert.match(soon, /what ran a year before: <a href="\/2526s\/">Spring 2026<\/a>/);
+  // The list of terms, for /timetable/, newest year first; and the timetable page carries it.
+  const idx = T.termsIndex(have);
+  assert.ok(idx.indexOf('2026–27') < idx.indexOf('2025–26'));
+  assert.match(idx, /<li><span class="tm-y">2025–26<\/span> <span class="t">Fall<\/span> <span class="t">Winter<\/span> <span><a href="\/2526s\/">Spring<\/a><\/span><\/li>/);
+  const { plannerPage } = await import('./lib/planner.mjs');
+  const tt = plannerPage({ terms: [{ term: '1269', name: 'Fall 2026', asOf: null, from: '2026-09-09', courses: 1 }], builtAt: new Date(), version: 'v1', termLinks: '<p class="pl-terms-link">LINKS</p>', termIndex: idx });
+  assert.ok(tt.indexOf('id="planner"') < tt.indexOf('LINKS') && tt.indexOf('LINKS') < tt.indexOf('pl-add'), 'the line to the term lists is under the heading');
+  assert.ok(tt.indexOf('id="terms"') > tt.indexOf('pl-out'), 'the list of terms comes after the planner');
+});
+
+test('year pages: a subject’s counts sit under its name', () => {
+  const css = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.cols li \{[^}]*grid-template-columns: 5rem minmax\(0, 1fr\);/, 'two columns: beside the name, the counts squeezed it to a letter a line');
+  assert.match(css, /\.cols li \.count \{ grid-column: 2;/);
+});

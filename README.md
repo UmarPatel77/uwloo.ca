@@ -31,6 +31,7 @@ Waterloo course pages at short URLs. A GitHub Action pulls the university's own 
 | `uwloo.ca/cpa` | The 15 courses CPA Ontario asks for before its Professional Program: the seven it names, the Waterloo courses for each, Athabasca University's, and Carleton's course-by-course reading of both (below) |
 | `uwloo.ca/support` | The two ways to chip in, GitHub Sponsors and Buy Me a Coffee; the prompt uwloo began with, word for word; and where to open an issue. `/sponsor`, `/donate`, `/coffee` and `/bmac` go there too |
 | `uwloo.ca/timetable` | The timetable planner: add up to 8 courses for this term or next, and see the timetables that fit, best first (below) |
+| `uwloo.ca/2627w`, `/2627f`, `/2627s`, any term from Fall 2001 (`/0102f`) | Every course with a class in Winter 2027 (Fall 2026, Spring 2027), by subject, with sections and seats: find one by code or title, a level, open seats (below). `/w27`, `/W27`, `/winter-2027` and `w27` in the header's box go there too; `/terms` and `/explore` go to the list on `/timetable` |
 | `uwloo.ca/courses.csv` | Every course: title, level, whether it's in the current calendars, the last term it ran (looking back 7 years), and its outline.uwaterloo.ca search link. Opens in Excel |
 | `uwloo.ca/1269/cs135` | Redirects to `acal.fast.uwaterloo.ca/course/1269/CS/135` whenever uwloo has no page for it (undergrad codes, and terms uwloo doesn't have) |
 | `uwloo.ca/1065` and earlier terms | Says the online Graduate Calendars start at Fall 2006 |
@@ -212,6 +213,18 @@ Add up to 8 courses and uwloo tries every combination of their sections, then sh
 - **Saved in your browser:** one plan per term (`site/timetable/plans.js`, localStorage `uwloo.plans`). A link to someone else's timetable is shown as it is, and only replaces your plan for that term once you change something.
 
 The build writes one file per term, `/timetable/{term}.json`, from the same Open Data sections the course pages show, so seats are as of the last build. The search runs in the browser (`site/timetable/solve.js`, in a worker), so nothing about anyone's plan is sent anywhere. 
+## A term's courses (`/2627w/`)
+
+One page a term, for every term since Fall 2001: every course with a class that term, by subject, with how many lectures (or seminars, labs…) and how many of their seats were filled. The address is the academic year and the term's letter: `/2627f/` Fall 2026, `/2627w/` Winter 2027, `/2627s/` Spring 2027. `/f26/` and the other ways a term gets written (`/W27`, `/winter-2027`) lead there, and so does typing `w27` in the header's box. The list of every term is at the end of `/timetable/`, a year a line, and the two newest are linked under its heading.
+
+- **Where the classes come from:** the term in progress and the next, from UW Open Data at build time (seats as of that day, and an "Open seats only" box); Fall 2025 on, the weekly saved copy (`data/terms-od`); before that, WClasses (`data/schedules`). Only a course's main sections count (its lectures, or its seminars where it has no lectures), as on its page. A course offered only by individual arrangement (one seat) isn't listed; the page says how many.
+- **A short term says so:** a term with under half the courses its season usually has (the median of every fall, say) is marked incomplete. That's Fall 2001 to Winter 2004, which WClasses has little of, and Fall 2024, which it mostly missed.
+- **Not out yet:** the rest of the newest term's academic year gets a page that says its classes aren't out yet, and links what ran a year before. It fills in on the first build after Open Data has them.
+- **Finding a course:** letters then a number ("cs 2", "math13") is the start of a code; anything else matches words in the code and title from their start ("linear algebra", "psych"). Levels: 100s to 400s, and 500 and up. Without a script, the whole list shows.
+- Each course links to its page at that term (`/cs135/#t1269`, or `#sec-1271` for a term with today's sections), and each subject to that year's calendar page for it.
+
+Built by `scripts/lib/termpages.mjs`; about 78 pages, 24 MB before compression.
+
 ## Programs (`/programs/`)
 
 Every program in the current Undergraduate Calendar (505 in 2026–27: majors, specializations, minors, options, diplomas, certificates and degree requirements), read from the same Kuali API as the courses (`scripts/lib/programs.mjs`): `/programs/{catalog}` for the list, `/program/{catalog}/{pid}` for each one. Their requirement lists come in the same "ruleView" HTML as prerequisites, in sections ("Required Courses", "List 1", "1A Term"), so `requisites.mjs` reads them too.
@@ -508,6 +521,7 @@ scripts/lib/links.mjs          its rules: course codes in pages and addresses, r
 tools/links/                   reddit_links.py (r/uwaterloo dump → data/links/seeds/) and how the finder works
 data/links/                    where the finder looks, what it found, and what's been removed
 scripts/lib/planner.mjs        the timetable planner's page and its per-term data files
+scripts/lib/termpages.mjs      a term's courses (/2627w/), and the list of terms on /timetable/
 scripts/lib/programs.mjs       programs: reading them, combinations, their pages (with the courses that fit their rules in words), "Counts toward"
 scripts/lib/gradprograms.mjs   graduate programs: study options, their pages and index (/programs/grad/), Pathways' grad.json
 scripts/lib/pathways.mjs       Pathways' data file and page; site/pathways/ is the app (engine.js, app.js)

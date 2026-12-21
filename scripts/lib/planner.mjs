@@ -157,7 +157,8 @@ const TIMES = (from, to, step = 60) => {
 const label = (m) => `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`;
 
 /** The planner page. terms: [{term, name, asOf, from, courses}], oldest first. planner.js picks the default. */
-export function plannerPage({ terms, builtAt, version }) {
+// termLinks: a line to the terms' course lists (/2627w/); termIndex: every term since 2001, after the planner.
+export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex = '' }) {
   const def = terms.at(-1)?.term ?? '';
   const days = [
     ['M', 1, 'Monday'],
@@ -171,6 +172,7 @@ export function plannerPage({ terms, builtAt, version }) {
 <header class="pl-head">
   <h1>Plan a Timetable</h1>
   <p class="lede">Add up to 8 courses. uwloo tries every combination of their sections and shows the timetables that fit, best first.</p>
+  ${termLinks}
 </header>
 <div class="pl-terms" role="group" aria-label="Term">${terms.map((t) => `<button type="button" data-term="${esc(t.term)}" aria-pressed="${t.term === def}">${esc(t.name)}</button>`).join('')}</div>
 <form class="pl-add" id="pl-add" role="search" autocomplete="off">
@@ -207,8 +209,9 @@ export function plannerPage({ terms, builtAt, version }) {
 <section class="pl-out" id="pl-out" aria-label="Timetables"><p class="pl-msg">Loading the class schedule…</p></section>
 <noscript><p class="pl-msg">The planner needs JavaScript. Each course’s page still lists its sections.</p></noscript>
 </div>
+${termIndex}
 <script type="module" src="/timetable/planner.js?v=${esc(version)}"></script>`
-    : `<h1>Plan a Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>`;
+    : `<h1>Plan a Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>${termLinks}${termIndex}`;
   return shell({
     title: 'Plan a Timetable | uwloo',
     description: 'Add up to 8 Waterloo courses and see every timetable that fits, ranked by start times, days off and gaps. Copy the class numbers into Quest.',

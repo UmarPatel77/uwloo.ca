@@ -30,6 +30,7 @@ import { loadUgArchive, ugOldSubjectPage, ugOldYearPage, yearLinker } from './li
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
+import { shortNote, shortSlug, termCourses, termPage, termSlug, termsIndex, termsWithPages } from './lib/termpages.mjs';
 import { coursePage, homePage, notFoundPage, outlineUrl, redirectPage, SITE, termIndexPage, termNav, yearNav, termSubjectPage, yearPage, yearSubjectPage, supportPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
 import { shiftTerm, termCode, termName, termRange } from './lib/terms.mjs';
@@ -871,7 +872,43 @@ async function main() {
     : [{ key: 'all', name: 'Subjects', subjects: homeSubjects }];
   const liveCount = new Set([...current.courses.keys(), ...(gradCurrent?.courses.keys() ?? [])]).size;
 
-  pages.push(['timetable/index.html', plannerPage({ ...ctxBase, terms: planTerms })]);
+  // A term's courses (/2627f/ Fall 2026, /2627w/, /2627s/): every term since Fall 2001, from the sections above
+  // (today's and the next term's), data/terms-od and data/schedules. /f26/ leads to the same page.
+  const termLists = new Map();
+  for (const term of termRange('1019', [...Object.keys(sections), ...odTerms.keys(), '1265'].sort().at(-1))) {
+    const list = termCourses(term, schedules, sections[term] ?? null);
+    if (list.courses.length) termLists.set(term, list);
+  }
+  const termHave = termsWithPages(termLists.keys());
+  const termSize = new Map([...termLists].map(([t, l]) => [t, l.courses.length]));
+  const termSubjectHref = (s, start) => {
+    const k = ugNav.find((c) => c.start === start);
+    return k && (k.pageSubjects ?? k.bySubject)?.has(s) ? `/${k.yearCode}/${slug(s)}/` : null;
+  };
+  const termHrefOf = (code, term) => {
+    const base = linkable.href(code);
+    if (!base) return null;
+    return sections[term]?.[code]?.length ? `${base}#sec-${term}` : schedules.get(code)?.terms?.[term] ? `${base}#t${term}` : base;
+  };
+  const builtPaths = new Set(pages.map(([p]) => p));
+  for (const [term, { soon }] of termHave) {
+    const list = termLists.get(term) ?? { courses: [], solo: 0 };
+    const od = odTerms.get(term);
+    const source = sections[term] && Object.keys(sections[term]).length ? { kind: 'live', asOf: opendata.sectionsAsOf[term] ?? null } : od ? { kind: 'od', final: Boolean(od.final), asOf: od.read } : { kind: 'wclasses' };
+    pages.push([
+      `${termSlug(term)}/index.html`,
+      termPage({ ...ctxBase, term, courses: list.courses, solo: list.solo, have: termHave, source, note: soon ? '' : shortNote(term, termSize), titleOf, hrefOf: termHrefOf, subjectName: nameOfSubject, subjectHref: termSubjectHref }),
+    ]);
+    sitemap.push(`/${termSlug(term)}/`);
+    const alias = `${shortSlug(term)}/index.html`;
+    if (!builtPaths.has(alias)) pages.push([alias, redirectPage(`/${termSlug(term)}/`)]);
+  }
+  const newestTerms = [...termHave.keys()].filter((t) => termLists.has(t)).slice(-2);
+  const termLinks = termHave.size
+    ? `<p class="pl-terms-link">Every course in a term: ${newestTerms.map((t) => `<a href="/${termSlug(t)}/">${termName(t)}</a>`).join(' · ')} · <a href="#terms">every term since 2001</a></p>`
+    : '';
+  console.log(`Term pages: ${termLists.size} terms with courses, ${termHave.size - termLists.size} not out yet`);
+  pages.push(['timetable/index.html', plannerPage({ ...ctxBase, terms: planTerms, termLinks, termIndex: termsIndex(termHave) })]);
   sitemap.push('/timetable/');
   // Its address until Nov 2026: saved and shared links still land, with their timetable.
   pages.push(['calendar/index.html', plannerMoved()]);
