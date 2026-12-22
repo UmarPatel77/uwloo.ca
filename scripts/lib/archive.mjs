@@ -2,7 +2,8 @@
 // Text comes from data/archive-text/{YYyy}.json, made by tools/archive/extract_text.py (Tesseract
 // OCR of the course-description pages). Years without that file keep redirecting to the PDF.
 import { readdir, readFile } from 'node:fs/promises';
-import { giveNote, shell } from './render.mjs';
+import { split } from './layout.mjs';
+import { entries, giveNote, shell } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { parseYearCode, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -121,15 +122,17 @@ export function archiveSubjectPage({ doc, s, index, today, faculty, builtAt, ver
     if (p && !anchored.has(s.code + k.slice(p.length))) fallback[k] = page;
   }
   const count = s.courses.length;
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(s.name)} (${esc(s.code)})</h1>
   <p>${count} course${count === 1 ? '' : 's'} in the ${esc(doc.label)} Undergraduate Calendar, read from the scanned original. The text comes from OCR, so check the scanned page before relying on a detail.</p>
   ${yearNav(doc, s)}
 </header>
 <p class="gone-note" id="missing" hidden></p>
-${described.length ? `<nav class="nums" aria-label="Course numbers">${described.map((c) => `<a href="#${c.id}">${esc(c.label.slice(c.label.indexOf(' ') + 1))}</a>`).join('')}</nav>` : ''}
-${s.intro ? `<section class="entry intro"><h2>Notes</h2>${notesHtml(s.intro.paras, linker, doc)}<p class="entry-links"><a href="${esc(pdfPage(doc, s.intro.page))}">Scanned page ${s.intro.page}</a></p></section>` : ''}
-${s.courses.map((c) => entryHtml(c, s, doc, linker, today)).join('\n')}
+${described.length ? `<nav class="nums" aria-label="Course numbers">${described.map((c) => `<a href="#${c.id}">${esc(c.label.slice(c.label.indexOf(' ') + 1))}</a>`).join('')}</nav>` : ''}`,
+    `${s.intro ? `<section class="entry intro"><h2>Notes</h2>${notesHtml(s.intro.paras, linker, doc)}<p class="entry-links"><a href="${esc(pdfPage(doc, s.intro.page))}">Scanned page ${s.intro.page}</a></p></section>` : ''}
+${entries(s.courses.map((c) => entryHtml(c, s, doc, linker, today)))}`,
+  ) + `
 <script>
 (() => {
   const pages = ${JSON.stringify(fallback)};
@@ -182,15 +185,17 @@ ${s.courses.map((c) => entryHtml(c, s, doc, linker, today)).join('\n')}
 /** /9495: every subject in that year's scanned calendar. */
 export function archiveYearPage({ doc, builtAt, version }) {
   const rows = [...doc.subjects].sort((a, b) => a.code.localeCompare(b.code));
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(doc.label)} Calendar</h1>
   <p>Undergraduate courses by subject, read from the scanned calendar. The text comes from OCR, so each course links to its scanned page.</p>
   ${doc.year === '6364' ? giveNote('W preservation of academic history') : ''}
   ${yearNav(doc, null)}
-</header>
-<ul class="cols">${rows
+</header>`,
+    `<ul class="cols">${rows
     .map((s) => `<li><a class="cc" href="/${doc.year}/${s.slug}/">${esc(s.code)}</a> <span>${esc(s.name)}</span> <span class="count">${s.courses.length}</span></li>`)
-    .join('')}</ul>`;
+    .join('')}</ul>`,
+  );
   return shell({
     title: `${doc.label} Undergraduate Calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${doc.label} Undergraduate Calendar, from the scanned original.`,

@@ -8,6 +8,7 @@
 // arrangement (sections of one seat) is counted apart, not listed.
 import { esc, slug } from './requisites.mjs';
 import { parseTerm, shiftTerm, termFrom, termName, termRange, termShort, yearLabel } from './terms.mjs';
+import { split } from './layout.mjs';
 import { shell } from './render.mjs';
 
 const LETTER = { 9: 'f', 1: 'w', 5: 's' };
@@ -183,7 +184,8 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
       ['4', '400s'],
       ['5', '500s and up'],
     ];
-    body = `<header class="cal-head tm-head">
+    body = split(
+      `<header class="cal-head tm-head">
   <h1>${esc(name)} courses</h1>
   <p class="lede">Every course with a class in ${esc(name)}: ${plural(courses.length, 'course')} in ${plural(subjects.length, 'subject')}.</p>
   <p class="t">${esc(from)}${solo ? ` Not listed: ${plural(solo, 'course')} by individual arrangement only (one student each).` : ''}</p>
@@ -197,8 +199,9 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   <div class="tm-lv" role="group" aria-label="Level">${levels.map(([v, l]) => `<button type="button" data-lv="${v}" aria-pressed="${v === ''}">${l}</button>`).join('')}${live ? '<label class="tm-open"><input type="checkbox" id="tm-open"> Open seats only</label>' : ''}</div>
   <p class="t" id="tm-n" aria-live="polite"></p>
 </div>
-<p class="tm-jump">${subjects.map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</p>
-${groups}`;
+<p class="tm-jump">${subjects.map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</p>`,
+      groups,
+    );
   }
   return shell({
     title: `${name} courses | uwloo`,

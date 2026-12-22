@@ -9,9 +9,10 @@
 // complete 4 one-term graduate courses: at least 1 at the 800 level…"), and its milestones (a seminar, a thesis).
 // PhDs have courses and milestones without options; graduate diplomas, courses.
 
+import { split, stacks } from './layout.mjs';
 import { shell } from './render.mjs';
 import { codesIn, esc, norm } from './requisites.mjs';
-import { courseRoles, programPath, richText, sectionHtml } from './programs.mjs';
+import { courseRoles, groupId, groupJump, programPath, richText, sectionHtml } from './programs.mjs';
 
 /** A study option's fields: its rule lists, the same kind of rules in words, its milestones. */
 export const STUDY_OPTIONS = [
@@ -196,17 +197,17 @@ export function gradProgramPage({ p, programs, ugPrograms = null, cat, known, bu
   const subject = gradParts(p.title).subject;
   const ug = (ugPrograms?.list ?? []).filter((q) => q.type !== 'Degree Requirements' && (q.field === p.field || (subject && q.field === subject))).sort((a, b) => a.name.localeCompare(b.name));
   const calUrl = `${cat.pageUrl}#/programs/${p.pid}`;
-  const body = `<article class="course program grad">
-<header class="course-head">
+  const rail = `<header class="course-head">
   <p class="kicker"><a href="/programs/grad/">Graduate programs</a> · ${esc(p.type)}</p>
   <h1><span class="title">${esc(p.name)}</span></h1>
   ${factsDl(facts)}
   <p class="plan-link"><a href="/pathways/#grad=${esc(p.slug)}">See it in Pathways</a> <span class="t">with the undergraduate plans that lead to it, to start your grid from</span></p>
 </header>
-${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}
-${prose('degreeRequirementsGrad', 'Degree requirements', 'dreq-h')}
-${parts.join('\n')}
-${prose('lengthOfProgram', 'Length of the program', 'len-h')}
+${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}`;
+  const sheet = stacks(
+    `${prose('degreeRequirementsGrad', 'Degree requirements', 'dreq-h')}
+${parts.join('\n')}`,
+    `${prose('lengthOfProgram', 'Length of the program', 'len-h')}
 ${prose('graduateResearchFields', 'Research areas', 'res-h')}
 ${prose('graduateSpecializations', 'Specializations', 'gspec-h')}
 ${prose('acceleratedMasterSProgramDetails', 'The accelerated program', 'acc-h')}
@@ -219,8 +220,9 @@ ${prose('registrationOptionsInformation', 'Registration', 'regi-h')}
 ${prose('detailsAndNotes', 'Notes', 'notes-h')}
 ${same.length ? `<section aria-labelledby="same-h"><h2 id="same-h">Other ${esc(p.field)} graduate programs</h2><ul class="plinks">${same.map((q) => `<li><a href="${programPath(q)}">${esc(q.name)}</a> <span class="t">${esc(q.type)}</span></li>`).join('')}</ul></section>` : ''}
 ${ug.length ? `<section aria-labelledby="ug-h"><h2 id="ug-h">${esc(subject || p.field)} as an undergraduate</h2><ul class="plinks">${ug.map((q) => `<li><a href="${programPath(q)}">${esc(q.name)}</a> <span class="t">${esc(q.type)}</span></li>`).join('')}</ul></section>` : ''}
-<section aria-labelledby="out-h"><h2 id="out-h">In the official calendar</h2><ul class="out"><li><a href="${esc(calUrl)}">${esc(p.name)}</a><small>${esc(cat.label)} Graduate Calendar</small></li></ul></section>
-</article>`;
+<section aria-labelledby="out-h"><h2 id="out-h">In the official calendar</h2><ul class="out"><li><a href="${esc(calUrl)}">${esc(p.name)}</a><small>${esc(cat.label)} Graduate Calendar</small></li></ul></section>`,
+  );
+  const body = `<article class="course program grad">\n${split(rail, sheet, { toc: true })}\n</article>`;
   return shell({
     title: `${p.name} | uwloo`,
     description: `${p.name} at the University of Waterloo: its study options, courses, milestones and admission requirements, from the ${cat.label} Graduate Calendar.`,
@@ -251,8 +253,9 @@ export function gradProgramsIndexPage({ programs, cat, builtAt, version }) {
   const counts = GRAD_TYPES.map((t) => [t, programs.list.filter((p) => p.type === t).length]).filter(([, n]) => n);
   const plural = (t, n) => (t === "Master's" ? (n === 1 ? 'master’s' : 'master’s programs') : t === 'PhD' ? (n === 1 ? 'PhD' : 'PhDs') : n === 1 ? t.toLowerCase() : `${t.toLowerCase()}s`);
   const search = (p) => `${p.name} ${p.type} ${p.field} ${p.faculty} ${p.unit} ${p.kinds.join(' ')} ${p.options.join(' ')} ${p.coop ? 'co-op coop' : ''}`.toLowerCase();
-  const groups = [...byFaculty]
-    .sort((a, b) => facultyRank(a[0]) - facultyRank(b[0]) || a[0].localeCompare(b[0]))
+  const faculties = [...byFaculty].sort((a, b) => facultyRank(a[0]) - facultyRank(b[0]) || a[0].localeCompare(b[0]));
+  const facultyJump = groupJump(faculties.map(([f, fields]) => [f, [...fields.values()].reduce((k, ps) => k + ps.length, 0)]));
+  const groups = faculties
     .map(([f, fields]) => {
       const n = [...fields.values()].reduce((k, ps) => k + ps.length, 0);
       const lines = [...fields]
@@ -262,15 +265,18 @@ export function gradProgramsIndexPage({ programs, cat, builtAt, version }) {
           return `<li data-s="${esc(sorted.map(search).join(' '))}"><span class="pbase">${esc(field)}</span> ${sorted.map((p) => `<a${gradLabel(p, field).length <= 24 ? ' class="pv"' : ''} href="${programPath(p)}" title="${esc(p.name)}">${esc(gradLabel(p, field))}</a>`).join(' · ')}</li>`;
         })
         .join('');
-      return `<section class="pgroup"><h2>${esc(f)} <span class="t">${n}</span></h2><ul class="plist">${lines}</ul></section>`;
+      return `<section class="pgroup"><h2 id="${groupId(f)}">${esc(f)} <span class="t">${n}</span></h2><ul class="plist">${lines}</ul></section>`;
     })
     .join('');
-  const body = `<h1>Graduate Programs</h1>
+  const body = split(
+    `<h1>Graduate Programs</h1>
 <p class="lede">Every master’s, PhD, graduate diploma and accelerated program in the ${esc(cat.label)} Graduate Calendar: ${counts.map(([t, n]) => `${n} ${plural(t, n)}`).join(', ')}, by faculty and field. Each page has its study options (thesis, master’s research paper, coursework), courses, milestones and admission requirements.</p>
 <p><a href="/programs/">Undergraduate programs</a> · <a href="/pathways/#grad">Browse them in Pathways</a></p>
 <div class="pfilter"><label for="pf">Filter</label><input id="pf" type="search" placeholder="computer science, PhD, co-op, online…" autocomplete="off" spellcheck="false"></div>
-${groups}
-<p class="none" id="pnone" hidden>No program matches.</p>
+${facultyJump}`,
+    `${groups}
+<p class="none" id="pnone" hidden>No program matches.</p>`,
+  ) + `
 <script type="module">
 const box = document.getElementById('pf');
 const items = [...document.querySelectorAll('.plist li')];

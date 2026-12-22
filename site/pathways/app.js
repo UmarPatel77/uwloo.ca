@@ -905,7 +905,10 @@ function render() {
   const focus = document.activeElement?.closest?.('[data-r]');
   const keep = focus ? { r: focus.dataset.r, c: focus.dataset.c, sel: [focus.selectionStart, focus.selectionEnd], value: focus.value } : null;
   const pq = document.activeElement?.id === 'pw-pq' ? { value: document.activeElement.value, sel: document.activeElement.selectionStart } : null;
-  app.innerHTML = `${barHtml()}${plansHtml()}<div class="pw-main"><div class="pw-left">${gridHtml()}<div class="pw-detail" id="pw-detail" aria-live="polite">${detailHtml()}</div></div><aside class="pw-side">${sideHtml()}</aside></div>${exploreShell()}`;
+  // The two panes that scroll by themselves on a wide screen (the plans, what's left to do) stay where they were.
+  const panes = ['.pw-top', '.pw-side'].map((s) => [s, app.querySelector(s)?.scrollTop ?? 0]);
+  app.innerHTML = `<div class="pw-work"><div class="pw-top">${barHtml()}${plansHtml()}</div><div class="pw-main"><div class="pw-left">${gridHtml()}<div class="pw-detail" id="pw-detail" aria-live="polite">${detailHtml()}</div></div><aside class="pw-side">${sideHtml()}</aside></div></div>${exploreShell()}`;
+  for (const [s, y] of panes) if (y) app.querySelector(s).scrollTop = y;
   if (keep) {
     const el = app.querySelector(`[data-r="${keep.r}"][data-c="${keep.c}"]`);
     if (el) {
@@ -1042,15 +1045,16 @@ ${codes.length ? `<p class="t">New codes: ${more(codes, 10, (it) => `${esc(fmt(i
       coop = ` <span>Co-op? ${opts.join(', ')}${offered.seq.length > 4 ? ', more under <b>Terms</b>' : ''}</span>`;
     }
   }
-  return `<div class="pw-plans"><ul>${chips}</ul>
+  // Two halves: the plans and adding one, then what to do with them (beside the first where there's room).
+  return `<div class="pw-plans"><div class="pw-pick"><ul>${chips}</ul>
 <form class="pw-addplan" id="pw-addplan" autocomplete="off">${kindChips()}<label class="vh" for="pw-pq">Add a plan</label><div class="pw-pqbox"><input id="pw-pq" placeholder="${esc(planType ? `Search ${kindName(planType).toLowerCase()}, or pick from the list` : A.plans.length ? 'Add a minor, option, specialization… (math/cpa, cs, afm)' : 'Add your major, minors, options… (math/cpa, cs, afm)')}" role="combobox" aria-expanded="false" aria-controls="pw-psugg" aria-autocomplete="list" spellcheck="false"><ul id="pw-psugg" class="pw-sugg" role="listbox" hidden></ul></div></form>
-<p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Still open ↓</button> <span class="t" id="pw-extease">${esc(exTease || 'every plan by faculty and field, with what goes with yours')}</span></p>
-${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill">Fill in courses…</button> <button type="button" class="pw-findbtn pw-bestbtn" data-act="best" title="Picks the courses that count toward the most of your plans, so you take the fewest, and adds terms (5A, 5B…) if they don’t fit">Optimal plan…</button> <button type="button" class="pw-findbtn" data-act="find">Find courses…</button> <button type="button" class="pw-findbtn" data-act="away" title="An exchange term, or a course at another university on a Letter of Permission: what Waterloo has counted before, and what it would fill in your plans. Also the CPA’s courses">Courses elsewhere…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="The deep courses in a field your program doesn’t cover (astrophysics, music theory, machine learning) that you can reach from where you are, what each needs first, term by term">Go deep…</button></p>' : ''}
+<p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Still open ↓</button> <span class="t" id="pw-extease">${esc(exTease || 'every plan by faculty and field, with what goes with yours')}</span></p></div>
+<div class="pw-do">${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill">Fill in courses…</button> <button type="button" class="pw-findbtn pw-bestbtn" data-act="best" title="Picks the courses that count toward the most of your plans, so you take the fewest, and adds terms (5A, 5B…) if they don’t fit">Optimal plan…</button> <button type="button" class="pw-findbtn" data-act="find">Find courses…</button> <button type="button" class="pw-findbtn" data-act="away" title="An exchange term, or a course at another university on a Letter of Permission: what Waterloo has counted before, and what it would fill in your plans. Also the CPA’s courses">Courses elsewhere…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="The deep courses in a field your program doesn’t cover (astrophysics, music theory, machine learning) that you can reach from where you are, what each needs first, term by term">Go deep…</button></p>' : ''}
 ${undo ? `<p class="pw-offer" role="status"><span>${undo.text ? esc(undo.text) : `Added ${plural(undo.n, 'course')} from ${undo.names.length > 2 ? `${undo.names.length} plans` : esc(undo.names.join(' and '))}.`}</span> <button type="button" class="pw-linkbtn" data-act="undo">Undo</button></p>` : offered ? `<p class="pw-offer" role="status"><span>Added <b>${esc(offered.n)}</b>.</span>${coop} <button type="button" class="pw-fillbtn" data-act="fill" data-only="${esc(offered.s)}">Fill in its courses</button> <button type="button" class="pw-linkbtn" data-act="nooffer">Not now</button></p>` : ''}
 ${deg ? `<p class="pw-hint">Add the <button type="button" class="pw-linkbtn" data-plan="${esc(deg.s)}">${esc(deg.n)}</button> too, for the degree’s own rules.</p>` : ''}
 ${streamsHtml()}
 ${notes.map((w) => `<p class="pw-hint">${w}</p>`).join('')}
-${warns.map((w) => `<p class="pw-warn">${w}</p>`).join('')}${chgHtml}</div>`;
+${warns.map((w) => `<p class="pw-warn">${w}</p>`).join('')}${chgHtml}</div></div>`;
 }
 
 /** Units the whole degree takes: from its degree requirements (15.0 for a three-year general BA, else the most). */
@@ -5630,6 +5634,11 @@ function planSuggest(input) {
     (gradFirst ? gradRows() + planRows() : planRows() + gradRows()) +
     (typed && !hits.length && !entries.length && !grads.length ? `<li class="pw-smore" aria-hidden="true">${planType === 'grad' && !GRAD ? 'Reading the graduate programs…' : `No ${planType ? kindName(planType).toLowerCase() : 'plans or graduate programs'} match “${esc(typed)}”`}</li>` : '');
   list.hidden = !list.children.length;
+  // On a wide screen the box is in a pane that stays put, and can sit low in it: the list takes what the window has left.
+  list.style.maxHeight = '';
+  const pane = list.closest('.pw-top');
+  const room = innerHeight - list.getBoundingClientRect().top - 10;
+  if (!list.hidden && room > 190 && room < list.offsetHeight && getComputedStyle(pane).position === 'sticky') list.style.maxHeight = `${Math.round(room)}px`;
   input.setAttribute('aria-expanded', String(n > 0));
   if (n) input.setAttribute('aria-activedescendant', list.querySelector('li[aria-selected="true"]')?.id ?? 'pw-po0');
   else input.removeAttribute('aria-activedescendant');

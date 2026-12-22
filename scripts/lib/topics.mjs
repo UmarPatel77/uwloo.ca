@@ -18,6 +18,7 @@
 // build time against the course's calendar title (topicOf), so a better reading needs no new fetch.
 
 import { FACULTY_NAMES } from './opendata.mjs';
+import { split } from './layout.mjs';
 import { shell } from './render.mjs';
 import { decodeEntities, esc, find, fmtCode, norm, parseHtml, slug, textOf } from './requisites.mjs';
 import { shiftTerm, termName } from './terms.mjs';
@@ -1018,17 +1019,19 @@ ${order
     .sort((a, b) => sourceById.get(a[0]).name.localeCompare(sourceById.get(b[0]).name))
     .map(([id, m]) => `<li><a href="${esc(sourceById.get(id).home)}">${esc(sourceById.get(id).name)}</a>${m.read ? ` <span class="t">read ${esc(m.read)}</span>` : ''}</li>`)
     .join('');
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>Topics Courses</h1>
   <p>Courses that are about something different each time they run, like CS 886, ECE 750 or ENGL 486: what each section is about, ${terms.length ? `${esc(termName(terms[0]))}${terms.length > 1 ? ` to ${esc(termName(terms.at(-1)))}` : ''}` : 'when departments post it'}.</p>
 </header>
-${terms.length > 1 ? `<p class="plinks tp-jump">${terms.map((t) => `<a href="#t${t}">${esc(termName(t))}</a>`).join(' ')}</p>` : ''}
-${sections || '<p class="none">No department has posted topics for this term yet.</p>'}
+${terms.length > 1 ? `<p class="plinks tp-jump">${terms.map((t) => `<a href="#t${t}">${esc(termName(t))}</a>`).join(' ')}</p>` : ''}`,
+    `${sections || '<p class="none">No department has posted topics for this term yet.</p>'}
 <section aria-labelledby="src-h"><h2 id="src-h">Where these come from</h2>
 <p>Departments’ own pages of term-by-term offerings, read weekly. Each course’s page keeps every term they’ve shown, and the Graduate Calendar’s numbered topic list (${official.size} courses, to Winter 2024).</p>
 <ul class="tp-srcs">${srcList}</ul>
 <p class="t">Departments that don’t post their topics aren’t here; for those, the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> (<a href="https://classes.uwaterloo.ca/grad.html">graduate</a>) shows each section’s topic. Quest has the final word.</p>
-</section>`;
+</section>`,
+  );
   return shell({
     title: 'Topics Courses: what each section is about | uwloo',
     description: 'Waterloo topics courses (CS 886, ECE 750, ENGL 486 and more): what each section is about this term and next, from departments’ own pages.',

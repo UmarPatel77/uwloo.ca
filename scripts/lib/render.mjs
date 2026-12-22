@@ -4,6 +4,7 @@ import { ugArchiveUrl } from '../../site/route.js';
 import { FACULTY_NAMES } from './opendata.mjs';
 import { parseTerm, SEASONS, shiftTerm, termFrom, termName, termShort, yearLabel } from './terms.mjs';
 import { dateFmt } from './fmt.mjs';
+import { split, stacks } from './layout.mjs';
 
 export const SITE = 'https://uwloo.ca';
 const FONTS = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap';
@@ -243,14 +244,16 @@ export const FIRST_PROMPT =
 
 /** /support/: the two ways to chip in, uwloo's very first prompt, and where to say what's iffy. repo: "owner/name" on GitHub. */
 export function supportPage({ builtAt, version, repo }) {
-  const body = `<header class="cal-head"><h1>Support uwloo</h1></header>
-<p class="give-row"><span class="give-set">${giveLinks({ long: true })}</span></p>
-<section aria-labelledby="first-h"><h2 id="first-h">uwloo’s very First prompt</h2>
+  const body = split(
+    `<header class="cal-head"><h1>Support uwloo</h1></header>
+<p class="give-row"><span class="give-set">${giveLinks({ long: true })}</span></p>`,
+    `<section aria-labelledby="first-h"><h2 id="first-h">uwloo’s very First prompt</h2>
 <pre class="first-prompt">${esc(FIRST_PROMPT)}</pre>
 <p>I think it means something that to perch and fangle, it’s totally okay to come across or pick up/acquire knowledge/perspectives/pronunciations in a different way (this is true for Math textbooks). Also, I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated.</p>
 <p>I’ve actually cut out coffee I can’t lie, <a href="${BMC}">buymeacoffee</a> will go (after credit cards) towards opulence i.e. clothes, and bootstrapping more projects for society. Oh and books.</p>
 </section>
-<p class="issue-row">${repo ? `<a href="https://github.com/${esc(repo)}/issues/new">Open an issue on GitHub</a>` : 'Open an issue on GitHub.'} Let me know if anything is iffy, or if you have a feature suggestion.</p>`;
+<p class="issue-row">${repo ? `<a href="https://github.com/${esc(repo)}/issues/new">Open an issue on GitHub</a>` : 'Open an issue on GitHub.'} Let me know if anything is iffy, or if you have a feature suggestion.</p>`,
+  );
   return shell({
     title: 'Support uwloo',
     description: 'uwloo is free and has no ads. Two ways to chip in, GitHub Sponsors and Buy Me a Coffee; the prompt uwloo began with; and where to say what’s iffy or suggest a feature.',
@@ -333,19 +336,24 @@ export function coursePage(ctx) {
       );
   const desc = c.description || (c.detailMissing ? 'The calendar entry could not be loaded on the last rebuild.' : '');
 
-  const body = `<article class="course">
-<header class="course-head">
-  <h1><span class="code">${esc(fmtCode(c.code))}</span><span class="title">${esc(c.title)}</span></h1>
+  const rail = `<header class="course-head">
+  <h1>${codeBig(c.code)}<span class="title">${esc(c.title)}</span></h1>
   <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
   ${note ? `<p class="gone-note">${note}</p>` : ''}
   ${version ? '' : ctx.changeNote ?? ''}
   ${version ? '' : planButton(c.code, ctx.plan)}
   ${version || isGrad || cat.status === 'past' ? '' : degreeTie(c.code)}
 </header>
-${version ? '' : stripHtml(strip, hint, sectionsByTerm, ctx.offeredTerms)}
-${desc ? `<p class="desc">${linkCodes(desc, known)}</p>` : ''}
-<div class="reqs">
+${version ? '' : stripHtml(strip, hint, sectionsByTerm, ctx.offeredTerms)}`;
+  // What it's about, what it needs and what it leads to; then the pieces that differ from course to course, in two
+  // stacks (this term first), and the longest of them, what r/uwaterloo says, last and across. A topics course's
+  // tables have a column more (each section's topic), so its terms come before the stacks and get the whole width.
+  const terms = `${version ? '' : ctx.topics ?? ''}
+${sectionBlocks}`;
+  const wide = !version && Boolean(ctx.topics);
+  const sheet = `<div class="reqs">
   <div>
+    ${desc ? `<p class="desc">${linkCodes(desc, known)}</p>` : ''}
     ${block('pre-h', 'Prerequisites', c.prereq)}
     ${c.coreq ? block('co-h', 'Corequisites', c.coreq) : ''}
     ${block('anti-h', 'Antirequisites', c.antireq)}
@@ -353,24 +361,26 @@ ${desc ? `<p class="desc">${linkCodes(desc, known)}</p>` : ''}
   </div>
   <section aria-labelledby="leads-h"><h2 id="leads-h">Leads to</h2>${leads}</section>
 </div>
+${wide ? terms : ''}
+${stacks(
+    `${wide ? '' : terms}
 ${version ? '' : ctx.counts ?? ''}
-${version ? '' : ctx.topics ?? ''}
-${sectionBlocks}
-${version ? '' : ctx.offerings ?? ''}
-${version ? '' : ctx.elsewhere ?? ''}
 ${version ? '' : ctx.resources ?? ''}
-${version ? '' : ctx.uwflow ?? ''}
-${version ? '' : ctx.reddit ?? ''}
 <section aria-labelledby="out-h">
   <h2 id="out-h">Check it elsewhere for ${esc(termName(linkTerm))}</h2>
   <ul class="out">${out.map(([href, label, n]) => `<li><a href="${esc(href)}">${esc(label)}</a><small>${esc(n)}</small></li>`).join('')}</ul>
-</section>
+</section>`,
+    `${version ? '' : ctx.offerings ?? ''}
+${version ? '' : ctx.elsewhere ?? ''}
+${version ? '' : ctx.uwflow ?? ''}
 <section aria-labelledby="ver-h">
   <h2 id="ver-h">Calendar versions</h2>
   ${versions}
   <p class="chg-link"><a href="/changes/">What changed in each calendar</a> <span class="t">every course, year by year</span></p>
-</section>
-</article>`;
+</section>`,
+  )}
+${version ? '' : ctx.reddit ?? ''}`;
+  const body = `<article class="course">\n${split(rail, sheet, { toc: !version })}\n</article>`;
 
   return shell({
     title: version ? `${fmtCode(c.code)}: ${c.title}, ${cat.label} | uwloo` : `${fmtCode(c.code)}: ${c.title} | uwloo`,
@@ -470,6 +480,19 @@ export function termNav(gradCatalogs, active, subject) {
   return `<nav aria-label="Graduate calendar term">${items ? `<ul class="years">${items}${grid ? '' : `<li><a href="${ARCHIVES}">Winter 2024 and earlier</a></li>`}</ul>` : ''}${step}${grid}</nav>`;
 }
 
+/** A list of course entries: one under another, and two abreast on a very wide sheet. */
+export const entries = (list) => `<div class="entries">\n${list.join('\n')}\n</div>`;
+
+/**
+ * A course code as its page's biggest line. --w is how wide it sets in ems of the condensed face (Archivo at 62.5%,
+ * measured: M and W are wide, I and 1 narrow), so in the rail style.css can size it to fill the width exactly.
+ */
+export function codeBig(code) {
+  const text = fmtCode(code);
+  const w = [...text].reduce((n, ch) => n + (ch === ' ' ? 0.15 : /[MW]/.test(ch) ? 0.69 : ch === 'I' ? 0.25 : /\d/.test(ch) ? 0.42 : 0.5), 0);
+  return `<span class="code" style="--w:${w.toFixed(2)}">${esc(text)}</span>`;
+}
+
 export function numsNav(label, courses) {
   if (!courses.length) return '';
   return `<nav class="nums" aria-label="${label || 'Course'} numbers">${label ? `<span class="nums-label">${label}</span>` : ''}${courses.map((c) => `<a href="#${c.code}">${esc(c.number)}</a>`).join('')}</nav>`;
@@ -544,18 +567,20 @@ export function yearSubjectPage(p) {
   const gradNote = gradCat
     ? `From the ${esc(gradCat.label)} Graduate Calendar.${otherTerms.length ? ` Also this year: ${otherTerms.map((t) => `<a href="/${t.term}/${slug(subject)}/">${esc(t.label)}</a>`).join(', ')}.` : ''}`
     : '';
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(subjectName)} (${esc(subject)})</h1>
   <p>${counts}.</p>
   ${yearNav(catalogs, cat, subject)}
 </header>
-${subjectPlansSection(subject, plans)}
+${both ? numsNav('Undergraduate', ugCourses) + numsNav('Graduate', gradCourses) : numsNav('', [...ugCourses, ...gradCourses])}`,
+    `${subjectPlansSection(subject, plans)}
 ${p.changes ?? ''}
-${both ? numsNav('Undergraduate', ugCourses) + numsNav('Graduate', gradCourses) : numsNav('', [...ugCourses, ...gradCourses])}
 ${both ? '<h2 class="level" id="undergraduate">Undergraduate</h2>' : ''}
-${ugCourses.map((c) => entryHtml(c, known, cat, { term: termFrom(cat.start, 9), codeHref: (code) => hrefFor(known, code) })).join('\n')}
+${entries(ugCourses.map((c) => entryHtml(c, known, cat, { term: termFrom(cat.start, 9), codeHref: (code) => hrefFor(known, code) })))}
 ${gradCourses.length ? `<h2 class="level" id="graduate">Graduate</h2><p class="level-note">${gradNote}</p>` : ''}
-${gradCourses.map((c) => entryHtml(c, known, gradCat, { term: gradCat.term, codeHref: (code) => `/${gradCat.term}/${slug(code)}/` })).join('\n')}`;
+${entries(gradCourses.map((c) => entryHtml(c, known, gradCat, { term: gradCat.term, codeHref: (code) => `/${gradCat.term}/${slug(code)}/` })))}`,
+  );
   return shell({
     title: `${subject} courses, ${cat.label} | uwloo`,
     description: `Every ${subjectName} (${subject}) course in Waterloo’s ${cat.label} calendars, undergraduate and graduate, with descriptions and requisites on one page.`,
@@ -570,13 +595,15 @@ ${gradCourses.map((c) => entryHtml(c, known, gradCat, { term: gradCat.term, code
 /** /1249/cs: one subject exactly as one term's Graduate Calendar has it. */
 export function termSubjectPage(p) {
   const { cat, gradCatalogs, subject, subjectName, courses, known, faculty } = p;
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(subjectName)} (${esc(subject)})</h1>
   <p>${plural(courses.length, 'graduate course')} in the ${esc(cat.label)} Graduate Calendar.</p>
   ${termNav(gradCatalogs, cat, subject)}
 </header>
-${numsNav('', courses)}
-${courses.map((c) => entryHtml(c, known, cat, { term: cat.term, codeHref: (code) => `/${cat.term}/${slug(code)}/` })).join('\n')}`;
+${numsNav('', courses)}`,
+    entries(courses.map((c) => entryHtml(c, known, cat, { term: cat.term, codeHref: (code) => `/${cat.term}/${slug(code)}/` }))),
+  );
   return shell({
     title: `${subject} graduate courses, ${cat.label} | uwloo`,
     description: `Every ${subjectName} (${subject}) course in Waterloo’s ${cat.label} Graduate Calendar.`,
@@ -597,13 +624,15 @@ export const subjectList = (base, subjects) =>
     .join('')}</ul>`;
 
 export function yearPage({ cat, catalogs, gradCat, subjects, changes = '', builtAt, version }) {
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(cat.label)} Calendar</h1>
   <p>Courses by subject: the ${esc(cat.label)} Undergraduate Calendar${gradCat ? ` and the ${esc(gradCat.label)} Graduate Calendar` : ''}. Each subject is one page, like the old ucalendar.</p>
   ${changes}
   ${yearNav(catalogs, cat)}
-</header>
-${subjectList(`/${cat.yearCode}/`, subjects)}`;
+</header>`,
+    subjectList(`/${cat.yearCode}/`, subjects),
+  );
   return shell({
     title: `${cat.label} Calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${cat.label} undergraduate and graduate calendars.`,
@@ -615,12 +644,14 @@ ${subjectList(`/${cat.yearCode}/`, subjects)}`;
 }
 
 export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version }) {
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(cat.label)} Graduate Calendar</h1>
   <p>Graduate courses by subject, as this term’s calendar has them.</p>
   ${termNav(gradCatalogs, cat)}
-</header>
-${subjectList(`/${cat.term}/`, subjects)}`;
+</header>`,
+    subjectList(`/${cat.term}/`, subjects),
+  );
   return shell({
     title: `${cat.label} Graduate Calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${cat.label} Graduate Calendar.`,
@@ -640,6 +671,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, courseCount,
 </form>
 <p class="lede">Prerequisites, what a course leads to, and when it actually&nbsp;runs, for ${courseCount.toLocaleString('en-CA')} Waterloo undergraduate and graduate&nbsp;courses.</p>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
+<div class="home-links">
 ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${esc(planner)} timetable</a> <span class="t">Add your courses; see every schedule that fits, best first.</span></p>` : ''}
 ${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">${changes.stats?.length ? `${esc(changes.stats.join(', '))}. ` : ''}Check the courses your plan counts on${changes.upcoming ? ` before it takes effect on September 1` : ''}.</span></p>` : ''}
 ${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topics course is about</a> <span class="t">${esc(topics)}</span></p>` : ''}
@@ -648,10 +680,11 @@ ${programCount ? `<p class="plan-link home-plan"><a href="/pathways/">Map out yo
 <p class="plan-link home-plan"><a href="/programs/">Browse all ${programCount} programs</a> <span class="t">Majors, minors, options and specializations, with their courses and what can’t be combined.</span></p>` : ''}
 ${exchange ? `<p class="plan-link home-plan"><a href="/exchange/">Find courses for an exchange</a> <span class="t">${exchange.courses.toLocaleString('en-CA')} courses at ${exchange.schools} universities that Waterloo has counted before, and what each counted as.</span></p>` : ''}
 <p class="plan-link home-plan home-give"><a href="/support/">Keep uwloo free</a> <span class="t">No ads and nothing to sign up for. If it saved you time:</span> <span class="give-set">${giveLinks({ long: true })}</span></p>
+</div>
 <div class="home-grid">
 ${groups
   .map(
-    (g) => `<section aria-labelledby="g-${g.key}"><h2 id="g-${g.key}">${esc(g.name)}</h2><ul class="cols">${g.subjects
+    (g) => `<section aria-labelledby="g-${g.key}" class="home-f${FACULTY_NAMES[g.key] ? ` f-${g.key}` : ''}"><h2 id="g-${g.key}">${esc(g.name)}</h2><ul class="cols">${g.subjects
       .map((s) => `<li><a class="cc" href="/${current.yearCode}/${slug(s.subject)}/">${esc(s.subject)}</a> <span>${esc(s.name)}</span></li>`)
       .join('')}</ul></section>`,
   )

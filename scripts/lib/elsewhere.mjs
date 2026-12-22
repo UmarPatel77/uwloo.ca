@@ -14,6 +14,7 @@
 // time (model), so a better reading needs no new fetch. An approval is what one student was given once: the
 // pages say so themselves, and every page here repeats it. Nothing is a promise of credit.
 
+import { split } from './layout.mjs';
 import { giveNote, shell } from './render.mjs';
 import { esc, find, findAll, fmtCode, norm, parseHtml, textOf } from './requisites.mjs';
 
@@ -1113,7 +1114,8 @@ export function elsewherePage({ model: m, read = {}, known, laurier = [], builtA
     )
     .join('\n');
   const have = ORDER.filter((by) => [...m.schools.values()].some((s) => s.by.includes(by)));
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>Courses at Other Universities</h1>
   <p>Going on exchange, or taking a course somewhere else for Waterloo credit? These are courses at ${num(total.schools)} universities and colleges that have stood for a Waterloo course before, and which one: ${num(total.courses)} courses, from ${have.length === 1 ? 'one list' : `${have.length} lists`} that Waterloo and Athabasca publish.</p>
   ${giveNote('Hope your time is wondrous and rewarding!')}
@@ -1130,12 +1132,14 @@ ${laurier.length ? '<li><a href="#laurier-h">At Laurier</a></li>' : ''}
 <li><a href="#src-h">Where these come from</a></li>
 </ul>
 </nav>
-<p class="plan-link"><a href="/pathways/#away">Plan a term elsewhere in Pathways</a> <span class="t">Pick a school, see which of its courses fill what your plans still need, and put them in a term.</span></p>
-<ul class="el-kinds">
+<p class="plan-link"><a href="/pathways/#away">Plan a term elsewhere in Pathways</a> <span class="t">Pick a school, see which of its courses fill what your plans still need, and put them in a term.</span></p>`,
+    `<ul class="el-kinds">
 ${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).join('\n')}
 </ul>
 <p class="plinks tp-jump" id="schools"><span class="t">Schools by country:</span> ${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')}</p>
+<div class="el-countries">
 ${sections}
+</div>
 <section aria-labelledby="how-h"><h2 id="how-h">How a course from elsewhere counts</h2>
 <ul class="el-how">
 <li><b>It’s approved course by course.</b> Waterloo’s department for the subject decides what a course counts as: an exact equivalent (CS 488), or an unspecified one (CS 4XX), a course in that subject at that level with no exact match here. Mathematics says an unspecified credit can fill a general requirement (“a 400-level CS course”) and can’t replace a course a plan names. <a href="${MATH_RULES}">Mathematics’ exchange rules</a></li>
@@ -1180,7 +1184,8 @@ ${have.map((by) => `<li><a href="${esc(SOURCES[by].url)}">${esc(SOURCES[by].titl
 ${THEIR_LISTS.map(([url, name, what]) => `<li><a href="${esc(url)}">${esc(name)}</a> <span class="t">${esc(what)}</span></li>`).join('\n')}
 </ul>
 <p class="t">Theirs to keep up, and about what they accept: linked here, not read by uwloo (apart from Athabasca’s decisions above).</p>
-</section>`;
+</section>`,
+  );
   return shell({
     title: 'Courses at Other Universities: what counts at Waterloo | uwloo',
     description: `Exchange, Letter of Permission and transfer courses that have stood for a Waterloo course: ${num(total.courses)} courses at ${num(total.schools)} universities and colleges, and the Waterloo course for each.`,
@@ -1229,7 +1234,9 @@ export function schoolPage(s, { known, titleOf, builtAt, version }) {
       `${courses(eng)} students took`,
       `What Engineering students took here and what each course counted as in their program, with the latest term it was taken. GENE codes are how Engineering records an elective taken on exchange. ${s.via ? `These were taken online during an exchange at ${esc(nameOnly(s.via))}. ` : ''}${s.url.eng ? `<a href="${esc(s.url.eng)}">Engineering’s page for ${esc(nameOnly(s.via ?? s.name))}</a>` : ''}`,
       `${names.length > 1 ? `<p class="plinks tp-jump">${names.map((p, i) => `<a href="#p${i}">${esc(p)}</a>`).join(' ')}</p>` : ''}
-${names.map((p, i) => `<h3 id="p${i}">${esc(p)}</h3>\n${table(progs.get(p), 'Counted as', { under: dated('Last taken') })}`).join('\n')}`,
+<div class="el-progs">
+${names.map((p, i) => `<div class="el-prog"><h3 id="p${i}">${esc(p)}</h3>\n${table(progs.get(p), 'Counted as', { under: dated('Last taken') })}</div>`).join('\n')}
+</div>`,
     );
   }
   const first = of('first');
@@ -1240,15 +1247,17 @@ ${names.map((p, i) => `<h3 id="p${i}">${esc(p)}</h3>\n${table(progs.get(p), 'Cou
   if (college.length) add('college', 'college', courses(college), `From Waterloo’s unofficial course transfer guides for college students entering a Waterloo program: the credit a course here has been given, normally with 70% or better. Courses joined by “+” earn one credit together. ${s.url.college ? `<a href="${esc(s.url.college)}">The guide</a>` : ''}`, table(college, 'Waterloo credit', { under: (h) => (h.how ? esc(h.how[0].toUpperCase() + h.how.slice(1)) : '') }));
   const au = of('au');
   if (au.length) add('au', 'au', courses(au), `What Athabasca gives for Waterloo’s courses, from its own transfer credit search. It runs the other way (a Waterloo course taken to Athabasca), so it shows that Athabasca sees the two as a match, not that Waterloo will. <a href="${AU_PAGE}">Athabasca’s search</a>`, table(au, 'Given for Waterloo’s', { under: dated('Decided for courses from', { times: false }) }));
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <p class="t"><a href="/exchange/">Courses at Other Universities</a>${s.country ? ` › ${esc(s.country)}` : ''}</p>
   <h1>${esc(s.name)}</h1>
   <p>Courses here that have stood for a Waterloo course before, and which one. ${SAID}</p>
 </header>
 <p class="plan-link"><a href="/pathways/#away=${s.slug}">Plan a term here in Pathways</a> <span class="t">See which of these fill what your plans still need.</span></p>
-${parts.length > 1 ? `<p class="plinks tp-jump">${ORDER.filter((by) => of(by).length).map((by) => `<a href="#${by}-h">${esc(SOURCES[by].name)}</a>`).join(' ')}</p>` : ''}
-${parts.join('\n')}
-<p class="t"><a href="/exchange/#lists-h">What each list means</a> · <a href="/exchange/#how-h">How a course from elsewhere counts</a>: approval, transfer credit, Letters of Permission.</p>`;
+${parts.length > 1 ? `<p class="plinks tp-jump">${ORDER.filter((by) => of(by).length).map((by) => `<a href="#${by}-h">${esc(SOURCES[by].name)}</a>`).join(' ')}</p>` : ''}`,
+    `${parts.join('\n')}
+<p class="t"><a href="/exchange/#lists-h">What each list means</a> · <a href="/exchange/#how-h">How a course from elsewhere counts</a>: approval, transfer credit, Letters of Permission.</p>`,
+  );
   return shell({
     title: `${nameOnly(s.name)}: courses that count at Waterloo | uwloo`,
     description: `${plural(s.courses.length, 'course')} at ${nameOnly(s.name)} that have stood for a Waterloo course, on exchange, a Letter of Permission or for a prerequisite, and which one.`,
@@ -1297,11 +1306,12 @@ export function cpaPage({ cpa, known, titleOf, builtAt, version }) {
 <p class="t">“&amp;” means both courses. These are Carleton’s forms for its own admissions: not CPA Ontario’s list, and not Waterloo’s. Read ${esc(c2.read)}. <a href="${esc(c2.url)}">Carleton’s forms</a>: ${c2.forms.map(([n, u]) => `<a href="${esc(u)}">${esc(n)}</a>`).join(' · ')}</p>
 </section>`
     : '';
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>CPA Courses, at Waterloo and at Athabasca</h1>
   <p>To start CPA Ontario’s Professional Program without writing its Knowledge Assessment, you need 15 university courses: seven it names and eight more business courses. Here are the seven, the Waterloo courses in each area, and the Athabasca University courses another CPA body lists for them.</p>
-</header>
-<section aria-labelledby="seven-h"><h2 id="seven-h">The seven named courses</h2>
+</header>`,
+    `<section aria-labelledby="seven-h"><h2 id="seven-h">The seven named courses</h2>
 <ol class="el-cpal">${rows}</ol>
 <ul class="el-how">
 <li><b>The Waterloo column is SAF’s list, sorted by title.</b> The School of Accounting and Finance lists its CPA core courses, and says it wants 60% in each for CPA purposes; which of CPA Ontario’s seven names each one goes under is uwloo’s reading of the titles. ${others.length ? `SAF’s list also has ${others.map(code).join(' and ')}. ` : ''}CPA Ontario names Waterloo’s programs, not its courses: it takes a course whose name matches one of the seven as evidence of it, and can ask for course outlines. Your SAF advisor knows which of your courses it counts. ${link('faq', 'SAF’s list')} · ${link('pa', 'The Professional Accountant specialization')} · ${link('saf', 'SAF on the CPA')}</li>
@@ -1325,7 +1335,9 @@ ${carleton}
 <section aria-labelledby="src-h"><h2 id="src-h">Where this comes from</h2>
 <ul class="tp-srcs el-srcs">${cpa.sources.map((s) => `<li><a href="${esc(s.url)}">${esc(s.name)}</a>${s.note ? ` <span class="t">${esc(s.note)}</span>` : ''}</li>`).join('')}</ul>
 <p class="t">Read ${esc(cpa.read)}. Unofficial, and not advice: CPA Ontario assesses each transcript itself, and its rules and Athabasca’s courses change.</p>
-</section>`;
+</section>`,
+    { toc: true },
+  );
   return shell({
     title: 'CPA courses at Waterloo and Athabasca | uwloo',
     description: 'The 15 courses CPA Ontario asks for before its Professional Program: the seven it names, the Waterloo AFM courses in each area, and Athabasca University’s courses for them.',

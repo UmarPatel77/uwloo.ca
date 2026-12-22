@@ -9,7 +9,8 @@
 // (terms/{YYyy}.json and entries.json); builds only read that.
 import { ugArchiveUrl } from '../../site/route.js';
 import { notesHtml, readStore, reqSignature } from './gradarchive.mjs';
-import { numsNav, shell, subjectList } from './render.mjs';
+import { split } from './layout.mjs';
+import { entries, numsNav, shell, subjectList } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { termName, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -115,14 +116,16 @@ function countLine(cat, count, subject) {
 export function ugOldSubjectPage({ cat, nav, subject, courses, linkable, faculty, changes = '', builtAt, version }) {
   const name = cat.names.get(subject);
   const linker = yearLinker(cat, linkable);
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${name ? `${esc(name)} (${esc(subject)})` : esc(subject)}</h1>
   <p>${countLine(cat, plural(courses.length, 'course'), subject)}</p>
   ${nav}
 </header>
-${changes}
-${numsNav('', courses)}
-${courses.map((c) => entryHtml(c, cat, linker, linkable)).join('\n')}`;
+${numsNav('', courses)}`,
+    `${changes}
+${entries(courses.map((c) => entryHtml(c, cat, linker, linkable)))}`,
+  );
   return shell({
     title: `${subject} courses, ${cat.label} | uwloo`,
     description: `Every ${name ? `${name} (${subject})` : subject} course in Waterloo’s ${cat.label} Undergraduate Calendar.`,
@@ -138,13 +141,15 @@ export function ugOldYearPage({ cat, nav, changes = '', builtAt, version }) {
   const rows = [...cat.bySubject.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([subject, list]) => ({ subject, name: cat.names.get(subject) ?? '', ug: list.length, grad: 0 }));
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(cat.label)} Calendar</h1>
   <p>${countLine(cat, `${plural(cat.courses.size, 'course')} in ${plural(rows.length, 'subject')}`)} Each subject is one page, like the old ucalendar.</p>
   ${changes}
   ${nav}
-</header>
-${subjectList(`/${cat.yearCode}/`, rows)}`;
+</header>`,
+    subjectList(`/${cat.yearCode}/`, rows),
+  );
   return shell({
     title: `${cat.label} calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${cat.label} Undergraduate Calendar.`,

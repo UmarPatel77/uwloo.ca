@@ -1,5 +1,4 @@
 /* uwloo.ca/search. Builds on style.css (--ink, --paper, --rule, --soft, --gold, --muted). */
-main:has(.sx) { max-width: 52rem; }
 .sx-form { position: relative; margin: 1.6rem 0 0.4rem; }
 .sx-label { display: block; font-size: clamp(1.6rem, 5vw, 2.4rem); font-weight: 850; font-stretch: 75%; line-height: 1.05; margin-bottom: 0.7rem; }
 .sx-box { display: flex; gap: 0.4rem; }
@@ -21,8 +20,8 @@ main:has(.sx) { max-width: 52rem; }
 .sx-fix, .sx-none { margin: 0.6rem 0; }
 .sx-note { font-size: 0.9rem; }
 .sx-count { font-size: 0.86rem; margin: 1rem 0 0.2rem; }
-.sx-list { list-style: none; margin: 0; padding: 0; }
-.sx-r { padding: 0.85rem 0; border-bottom: 1px solid var(--rule); }
+.sx-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr)); gap: 0 2.5rem; }
+.sx-r { padding: 0.85rem 0; border-top: 1px solid var(--rule); max-width: none; min-width: 0; }
 .sx-r h2 { font-size: 1.08rem; margin: 0; font-weight: 650; line-height: 1.3; }
 .sx-r h2 > a { text-decoration: none; }
 .sx-r h2 > a:hover { text-decoration: underline; }
@@ -39,3 +38,10 @@ main:has(.sx) { max-width: 52rem; }
 .sx-more { font: inherit; padding: 0.4rem 1rem; border: 1px solid var(--rule); border-radius: 8px; background: none; cursor: pointer; margin-top: 0.8rem; }
 .sx-more:hover { background: var(--soft); }
 #sx-out[aria-busy="true"] { opacity: 0.6; transition: opacity 0.2s 0.15s; }
+/* Room for it: what the search covers stands beside the box, and results go two or three across, best first. */
+@media (min-width: 64rem) {
+  .sx { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 var(--gap); align-items: end; }
+  .sx-form { margin-top: 0.4rem; }
+  .sx-lede { margin: 0 0 0.4rem; max-width: none; }
+  #sx-out { grid-column: 1 / -1; margin-top: 0.8rem; }
+}

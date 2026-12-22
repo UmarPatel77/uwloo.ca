@@ -20,7 +20,6 @@
   --bad: #ff8a80; --warn: #f3c93f;
   --ovr: color-mix(in srgb, var(--gold) 30%, var(--paper));
 }
-main:has(.pw) { max-width: 84rem; }
 .d0 { --dc: var(--d0); } .d1 { --dc: var(--d1); } .d2 { --dc: var(--d2); } .d3 { --dc: var(--d3); }
 .d4 { --dc: var(--d4); } .d5 { --dc: var(--d5); } .d6 { --dc: var(--d6); } .d7 { --dc: var(--d7); }
 .pw button, .pw select, .pw input { font: inherit; color: inherit; }
@@ -39,7 +38,7 @@ main:has(.pw) { max-width: 84rem; }
 .pw-plans { margin-bottom: 1rem; }
 /* Plans as one-line chips (the whole name is the title), so the box and the grid stay near the top; on phones,
    one row to swipe along. */
-.pw-plans > ul { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.pw-pick > ul { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .pw-plan { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; max-width: 100%; padding: 0.3rem 0.3rem 0.3rem 0.7rem; border-radius: 8px; border-left: 5px solid var(--dc); background: color-mix(in srgb, var(--dc) 10%, var(--paper)); }
 .pw-plan a { text-decoration: none; font-weight: 650; min-width: 0; max-width: 26rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pw-plan .t { white-space: nowrap; font-size: 0.82rem; }
@@ -81,8 +80,9 @@ main:has(.pw) { max-width: 84rem; }
 .pw-linkbtn { border: 0; background: none; padding: 0; text-decoration: underline; cursor: pointer; font-weight: 600; }
 
 /* layout */
-.pw-main { display: grid; grid-template-columns: minmax(0, 1fr) 19.5rem; gap: 1.3rem; align-items: start; }
-@media (max-width: 70rem) { .pw-main { grid-template-columns: minmax(0, 1fr); } }
+.pw-main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 24vw, 27rem); gap: 1.3rem; align-items: start; }
+/* No room for the checklists beside the grid: under it, two abreast on a tablet. */
+@media (max-width: 79.99rem) { .pw-main { grid-template-columns: minmax(0, 1fr); } }
 .pw-app { position: relative; }
 
 /* the grid */
@@ -383,7 +383,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 /* fill in: the button, the offer after adding a plan, and undo */
 .pw-fillbtn { border: 1px solid var(--ink); background: var(--ink); color: var(--paper) !important; border-radius: 8px; padding: 0.32rem 0.8rem; cursor: pointer; font-weight: 650; }
 .pw-fillbtn:hover { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); }
-.pw-plans > .pw-fillbtn { margin-top: 0.55rem; }
+.pw-do > .pw-fillbtn { margin-top: 0.55rem; }
 .pw-offer { margin: 0.55rem 0 0; padding: 0.45rem 0.7rem; border-radius: 8px; background: color-mix(in srgb, var(--gold) 22%, var(--paper)); display: flex; flex-wrap: wrap; gap: 0.4rem 0.7rem; align-items: center; }
 
 /* fill in: the dialog */
@@ -539,7 +539,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-reqs dd { margin: 0; }
 .pw-leads > p { margin: 0.25rem 0; }
 @media (max-width: 40rem) {
-  .pw-plans > ul { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(-1 * var(--pad, 1rem)); padding: 0 var(--pad, 1rem) 0.35rem; scroll-padding-inline: var(--pad, 1rem); scrollbar-width: thin; }
+  .pw-pick > ul { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(-1 * var(--pad, 1rem)); padding: 0 var(--pad, 1rem) 0.35rem; scroll-padding-inline: var(--pad, 1rem); scrollbar-width: thin; }
   /* The kind under the name, so the name has the chip's width. */
   .pw-plan { flex: 0 0 auto; max-width: 80vw; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.3rem; align-items: center; padding: 0.25rem 0.2rem 0.25rem 0.6rem; }
   .pw-plan a { max-width: none; grid-area: 1 / 1; line-height: 1.25; }
@@ -565,7 +565,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
   .bar, footer, .pw-head .lede, .pw-head .give-note, .pw-tools, .pw-from, .pw-addplan, .pw-acts, .pw-offer, .pw-hint, .pw-rowtools, .pw-dir, .pw-explore, .pw-detail, .pw-sugg, .pw-links, dialog, .pw-plan button, .pw-browse, .pw-more summary { display: none !important; }
   .pw-c.ovr, .pw-chip.ovr, .pw-ovrtag, .pw .pw-lo.on { -webkit-print-color-adjust: exact; print-color-adjust: exact; outline: 1px solid #b38f00; }
   .pw-c.lk-pre, .pw-c.lk-post, .pw-c.lk-at { box-shadow: none; }
-  .pw-plans > ul { flex-wrap: wrap !important; overflow: visible !important; }
+  .pw-pick > ul { flex-wrap: wrap !important; overflow: visible !important; }
   .pw-plan a { max-width: none !important; white-space: normal !important; overflow: visible !important; }
   main:has(.pw) { max-width: none; padding: 0; }
   .pw-main { display: block; }
@@ -769,3 +769,48 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-cpain { border-color: color-mix(in srgb, var(--ok, #1a7f37) 60%, var(--rule)); }
 .pw-cpaau { display: block; margin: 0.1rem 0; }
 @media (max-width: 40rem) { .pw-awaydlg .pw-fres { max-height: none; } .pw-awaydlg select { max-width: 100%; flex: 1 1 auto; } .pw-awaydlg .pw-ffilters label:not(.pw-awviews label) { flex: 1 1 100%; } }
+
+/* ---------- the room it has ----------
+   A laptop: the intro on one line and the plans in two halves, so the grid starts near the top. A 1080p screen or
+   wider: the settings and plans stand in a rail on the left, the grid in the middle, what's left to do on the right. */
+@media (min-width: 64rem) {
+  .pw-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 clamp(1.5rem, 3vw, 3.5rem); align-items: center; }
+  .pw-head h1 { margin: 0; line-height: 0.95; }
+  .pw-head .lede { margin: 0; max-width: 72ch; font-size: 1.05rem; line-height: 1.45; }
+  .pw-head .give-note { margin: 0; }
+  .pw-plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(1.5rem, 3vw, 3.5rem); align-items: start; }
+  .pw-addplan { max-width: none; }
+  .pw-do > :first-child { margin-top: 0; }
+}
+@media (min-width: 80rem) {
+  /* Still open: fields two abreast, read across; the plan you open takes the whole width under its row. */
+  .pw-exgroup:not(.pw-exwith), ul.pw-exitems { display: grid; grid-template-columns: repeat(auto-fill, minmax(36rem, 1fr)); grid-auto-flow: row dense; gap: 0 2.5rem; }
+  .pw-pdlist { columns: 26rem; column-gap: 2.5rem; }
+  .pw-pdlist li { break-inside: avoid; }
+  .pw-exgroup > :not(.pw-frow), ul.pw-exitems > li:has(> .pw-pd) { grid-column: 1 / -1; }
+}
+/* What's left to do keeps beside the grid while you work down it: a pane that scrolls by itself. */
+@media (min-width: 48rem) and (max-width: 79.99rem) {
+  .pw-side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .pw-side > :first-child { grid-column: 1 / -1; }
+}
+@media screen and (min-width: 80rem) and (min-height: 38rem) {
+  .pw-side { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; padding: 0.5rem 0.4rem 1.5rem 0; margin: -0.5rem -0.4rem 0 0; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+}
+@media (min-width: 118rem) {
+  .pw-work { display: grid; grid-template-columns: clamp(22rem, 24vw, 32rem) minmax(0, 1fr); gap: 0 clamp(1.5rem, 2vw, 3rem); align-items: start; margin-top: 1.4rem; }
+  .pw-main { grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 19vw, 27rem); }
+  .pw-top { padding: 0.5rem 0.4rem 1.5rem; margin: -0.5rem -0.4rem 0; }
+  .pw-top .pw-bar { margin-top: 0; gap: 0.5rem 0.8rem; font-size: 0.93rem; }
+  .pw-top .pw-bar select { max-width: 12.5rem; }
+  .pw-top .pw-bar label:has(> #pw-seq) { flex: 1 1 100%; }
+  .pw-top .pw-bar #pw-seq { flex: 1 1 auto; max-width: none; }
+  .pw-top .pw-tools { margin-left: 0; gap: 0.3rem; font-size: 0.88rem; }
+  .pw-top .pw-tools button { padding: 0.22rem 0.55rem; }
+  .pw-top #pw-psugg { max-height: min(26rem, 46vh); }
+  .pw-top .pw-plans { grid-template-columns: minmax(0, 1fr); }
+  .pw-top .pw-do > :first-child { margin-top: 0.7rem; }
+}
+@media screen and (min-width: 118rem) and (min-height: 38rem) {
+  .pw-top { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+}

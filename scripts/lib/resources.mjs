@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { split } from './layout.mjs';
 import { shell, SITE } from './render.mjs';
 import { esc, fmtCode, isCode, linkCodes, slug } from './requisites.mjs';
 import { termName } from './terms.mjs';
@@ -454,10 +455,9 @@ export function resourcesSection(code, list, { known, repo, found = [] }) {
 /** /about/links/: what the link finder does, and how to opt out. */
 export function linksAboutPage({ meta, repo, builtAt, version }) {
   const n = (x) => num(Number(x ?? 0));
-  const body = `<article class="about">
-<header class="cal-head"><h1>uwloo’s Link Finder</h1>
-<p>${meta ? `${n(meta.links)} link${meta.links === 1 ? '' : 's'} for ${n(meta.courses)} course${meta.courses === 1 ? '' : 's'}, last checked ${esc(new Date(meta.generated).toLocaleDateString('en-CA', { dateStyle: 'medium', timeZone: 'America/Toronto' }))}.` : 'It hasn’t run yet.'}</p></header>
-<p>Course pages on uwloo list resources for each course: notes, slides, course websites, lecture videos and past exams. Besides PDFs shared with uwloo directly, a weekly job looks for them around the web:</p>
+  const rail = `<header class="cal-head"><h1>uwloo’s Link Finder</h1>
+<p>${meta ? `${n(meta.links)} link${meta.links === 1 ? '' : 's'} for ${n(meta.courses)} course${meta.courses === 1 ? '' : 's'}, last checked ${esc(new Date(meta.generated).toLocaleDateString('en-CA', { dateStyle: 'medium', timeZone: 'America/Toronto' }))}.` : 'It hasn’t run yet.'}</p></header>`;
+  const sheet = `<p>Course pages on uwloo list resources for each course: notes, slides, course websites, lecture videos and past exams. Besides PDFs shared with uwloo directly, a weekly job looks for them around the web:</p>
 <ul>
   <li>links posted on r/uwaterloo next to a course code;</li>
   <li>students’ sites in the Waterloo CS, SE and ECE webrings, and students’ lists of course links;</li>
@@ -470,8 +470,8 @@ export function linksAboutPage({ meta, repo, builtAt, version }) {
 <p>The finder identifies itself as <code>uwloo-links/1.0 (+https://uwloo.ca/about/links/)</code>, follows <code>robots.txt</code>, and fetches one page at a time from each site with a pause in between. Most pages are fetched once every few weeks. To keep it off your site:</p>
 <pre>User-agent: uwloo-links
 Disallow: /</pre>
-<p>To have a link taken down, use the “Remove” link next to it, or <a href="https://github.com/${esc(repo)}/issues/new?title=${encodeURIComponent('Remove links')}">open an issue</a>. Removed links and sites are listed in <code>data/links/removed.txt</code> and never come back.</p>
-</article>`;
+<p>To have a link taken down, use the “Remove” link next to it, or <a href="https://github.com/${esc(repo)}/issues/new?title=${encodeURIComponent('Remove links')}">open an issue</a>. Removed links and sites are listed in <code>data/links/removed.txt</code> and never come back.</p>`;
+  const body = `<article class="about">\n${split(rail, sheet)}\n</article>`;
   return shell({ title: 'Link finder | uwloo', description: 'How uwloo finds course resources around the web, and how to opt out.', path: '/about/links/', body, builtAt, version });
 }
 
@@ -527,7 +527,8 @@ export function resourcePage({ e, p = hosted(e)[0], course, known, text, repo, f
     ? `<div class="part-head"><h2>${pdfs.length > 1 ? `<span class="pn">${at + 1}</span> ` : ''}${esc(p.title)}</h2><p class="part-nav">${prev ? `<a href="${esc(partPath(e, prev))}" rel="prev">← Previous</a>` : ''}${next ? `<a href="${esc(partPath(e, next))}" rel="next">Next →</a>` : ''}</p></div>`
     : '';
   const body = `<article class="res-page">
-<header class="res-head">
+${split(
+    `<header class="res-head">
   <p class="crumb"><a class="cc" href="/${slug(code)}/">${esc(fmtCode(code))}</a>${course ? ` <span class="t">${esc(course.title)}</span>` : ''}${also.length ? ` <span class="t">· also ${also.map((c) => linkCodes(fmtCode(c), known)).join(', ')}</span>` : ''}</p>
   <h1>${esc(e.title)}</h1>
   <p class="res-meta">${[KINDS[e.kind], ...metaBits(e)].map(esc).join(' · ')}</p>
@@ -539,8 +540,8 @@ export function resourcePage({ e, p = hosted(e)[0], course, known, text, repo, f
   <p class="t">${esc(e.permission)}</p>
   <p class="entry-links">${links.join('')}</p>
 </section>
-${partsHtml}
-${partHead}
+${partsHtml}`,
+    `${partHead}
 <section class="viewer" id="viewer" aria-label="PDF" data-src="${esc(fileHref(p))}" data-pdfjs="${PDFJS}"${p.pages ? ` data-pages="${p.pages}"` : ''}>
   <div class="vbar">
     <span class="vpage-no" id="vpage-no" aria-live="polite">${p.pages ? count(p.pages, 'page') : ''}</span>
@@ -548,7 +549,8 @@ ${partHead}
   </div>
   <div class="vpages" id="vpages"><p class="vmsg">Loading the PDF… <a href="${esc(fileHref(p))}">Open it directly</a> if it doesn’t appear.</p></div>
 </section>
-${textHtml(splitPages(text))}
+${textHtml(splitPages(text))}`,
+  )}
 </article>
 <script type="module" src="/viewer.js?v=${version}"></script>`;
   const name = multi ? `${p.title}, ${e.title}` : e.title;

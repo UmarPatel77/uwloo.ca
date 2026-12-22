@@ -2,7 +2,7 @@
 :root {
   --c0: #8c0055; --c1: #0033be; --c2: #812900; --c3: #004f58;
   --c4: #57058b; --c5: #3d4b00; --c6: #8f0d27; --c7: #5a4300;
-  --ppm: 0.9px; /* timetable height per minute */
+  --ppm: clamp(0.06rem, 0.115vh, 0.095rem); /* timetable height per minute: about a pixel, a little more in a tall window */
 }
 /* (As in style.css: the device's dark setting unless Light was picked, and Dark when it was picked.) */
 @media (prefers-color-scheme: dark) {
@@ -15,8 +15,7 @@
   --c0: #ff5cb0; --c1: #8aa6ff; --c2: #ff8c52; --c3: #4fcad6;
   --c4: #c49bff; --c5: #bccd52; --c6: #ff7a8a; --c7: #f3c93f;
 }
-@media (max-width: 40rem) { :root { --ppm: 0.72px; } }
-main:has(.pl) { max-width: 72rem; }
+@media (max-width: 40rem) { :root { --ppm: 0.045rem; } }
 .c0 { --cc: var(--c0); } .c1 { --cc: var(--c1); } .c2 { --cc: var(--c2); } .c3 { --cc: var(--c3); }
 .c4 { --cc: var(--c4); } .c5 { --cc: var(--c5); } .c6 { --cc: var(--c6); } .c7 { --cc: var(--c7); }
 
@@ -46,7 +45,7 @@ main:has(.pl) { max-width: 72rem; }
 .pl-sugg li[aria-selected="true"] { background: var(--soft); }
 .pl-chips { list-style: none; padding: 0; margin: 0.9rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .pl-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4rem; max-width: 100%; padding: 0.35rem 0.35rem 0.35rem 0.7rem; border-radius: 8px; border-left: 5px solid var(--cc); background: color-mix(in srgb, var(--cc) 10%, var(--paper)); }
-.pl-chip a { text-decoration: none; min-width: 0; }
+.pl-chip a { text-decoration: none; min-width: 0; flex: 1 1 0; }
 .pl-chip a b { font-stretch: 75%; }
 .pl-chip a span { color: var(--muted); font-size: 0.9rem; }
 .pl-chip small { flex-basis: 100%; order: 3; color: var(--gold-ink); font-size: 0.82rem; }
@@ -171,3 +170,12 @@ tr.pl-flash td, tr.pl-flash th { background: color-mix(in srgb, var(--gold) 30%,
 .pl-grid.mini i { position: absolute; left: 0; right: 0; top: calc((var(--s) - var(--lo)) * var(--ppm)); height: max(2px, calc((var(--e) - var(--s)) * var(--ppm))); background: var(--cc); border-radius: 1px; }
 .pl-promo { margin: 1.1rem 0 0; }
 .pl-promo a { font-weight: 700; }
+
+/* Beside the week (style.css, "Layout"): the courses and what matters to you on the left, the timetable on the right,
+   so a change shows without scrolling. */
+@media (min-width: 68rem) {
+  .rail .pl-head h1 { font-size: clamp(2.2rem, 13.5cqi, 3.9rem); margin: 0; line-height: 0.95; }
+  .rail .pl-box input { font-size: clamp(1.6rem, 9cqi, 2.4rem); }
+  .rail .pl-pgrid label, .rail .pl-off { flex: 1 1 100%; }
+  .sheet .pl-out { margin-top: 0; }
+}

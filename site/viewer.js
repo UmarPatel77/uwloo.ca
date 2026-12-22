@@ -24,7 +24,14 @@ const fail = () => {
 };
 
 const width = () => box.clientWidth - 2; // page borders
-const scaleOf = (p) => (width() / (p.size ?? pages[0].size).w) * ZOOMS[zoom];
+// A page fits the width it's given. An upright one stops at 62rem, so a page of notes on a wide screen isn't two
+// screens tall; slides, which are wider than tall, take all of it.
+const UPRIGHT = 62;
+const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+const scaleOf = (p) => {
+  const { w, h } = p.size ?? pages[0].size;
+  return ((h > w ? Math.min(width(), UPRIGHT * rem()) : width()) / w) * ZOOMS[zoom];
+};
 
 function size(p) {
   const s = scaleOf(p);

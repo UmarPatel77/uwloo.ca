@@ -8,6 +8,7 @@
 // Course pages get "Counts toward": every program that lists the course by name.
 import { ageDays, getJson, pool, readCache, refreshDue, SkipError, writeCache } from './http.mjs';
 import { CALENDAR_PAGE, KUALI_BASE } from './kuali.mjs';
+import { split, stacks } from './layout.mjs';
 import { shell } from './render.mjs';
 import { codesIn, esc, find, findAll, fmtCode, linkCodes, nodeToTree, norm, parseHtml, renderTree, slug, textOf } from './requisites.mjs';
 import { fittingCodes, hints } from './pathways.mjs';
@@ -805,18 +806,18 @@ export function programPage({ p, programs, combos, cat, known, courses = null, s
   };
   const calUrl = `${cat.pageUrl}#/programs/${p.pid}`;
   // "Economics (Bachelor of Arts - Honours)": the name large, the degree under it.
-  const split = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(p.name);
-  const h1 = split ? `<span class="title">${esc(split[1])}</span><span class="psub">${esc(split[2])}</span>` : `<span class="title">${esc(p.name)}</span>`;
-  const body = `<article class="course program">
-<header class="course-head">
+  const named = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(p.name);
+  const h1 = named ? `<span class="title">${esc(named[1])}</span><span class="psub">${esc(named[2])}</span>` : `<span class="title">${esc(p.name)}</span>`;
+  const rail = `<header class="course-head">
   <p class="kicker"><a href="/programs/">Programs</a> · ${esc(p.type)}</p>
   <h1>${h1}</h1>
   <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
   <p class="plan-link"><a href="/pathways/#add=${esc(p.slug)}">Map it out term by term in Pathways</a>${p.type === 'Degree Requirements' ? '' : ` <span class="t">or</span> <a href="/pathways/#show=${esc(p.slug)}">pick electives from its courses</a>`}</p>
 </header>
 ${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}
-${changes}
-${prose('graduationRequirements', 'Graduation requirements', 'grad-h')}
+${changes}`;
+  const sheet = stacks(
+    `${prose('graduationRequirements', 'Graduation requirements', 'grad-h')}
 ${sections ? `<section aria-labelledby="req-h"><h2 id="req-h">Courses</h2>${sections}</section>` : ''}
 ${prose('degreeRequirements', 'Degree requirements', 'deg-h')}
 ${prose('additionalConstraints', 'Additional constraints', 'add-h')}
@@ -825,7 +826,8 @@ ${
     ? `<section aria-labelledby="spec-h"><h2 id="spec-h">Specializations</h2>${text('specializationDetails') ? `<div class="notes">${text('specializationDetails')}</div>` : ''}${specs.length ? `<ul class="plinks">${specs.map((q) => `<li>${programLink(q)}</li>`).join('')}</ul>` : ''}</section>`
     : ''
 }
-${prose('minimumAverageSRequired', 'Averages', 'avg-h')}
+`,
+    `${prose('minimumAverageSRequired', 'Averages', 'avg-h')}
 ${prose('declarationRequirements', 'Declaring', 'dec-h')}
 <section aria-labelledby="icc-h"><h2 id="icc-h">Can’t be combined with</h2>${
     cant.length
@@ -835,8 +837,9 @@ ${prose('declarationRequirements', 'Declaring', 'dec-h')}
 ${prose('admissionRequirements', 'Admission', 'adm-h')}
 ${prose('coOperativeRequirementsUndergraduate', 'Co-op', 'coop-h')}
 ${prose('detailsAndNotes', 'Notes', 'notes-h')}
-<section aria-labelledby="out-h"><h2 id="out-h">In the official calendar</h2><ul class="out"><li><a href="${esc(calUrl)}">${esc(p.name)}</a><small>${esc(cat.label)} Undergraduate Calendar</small></li></ul></section>
-</article>`;
+<section aria-labelledby="out-h"><h2 id="out-h">In the official calendar</h2><ul class="out"><li><a href="${esc(calUrl)}">${esc(p.name)}</a><small>${esc(cat.label)} Undergraduate Calendar</small></li></ul></section>`,
+  );
+  const body = `<article class="course program">\n${split(rail, sheet, { toc: true })}\n</article>`;
   return shell({
     title: `${p.name} | uwloo`,
     description: `${p.name} at the University of Waterloo: required courses, electives, averages, and what it can’t be combined with.`,
@@ -879,6 +882,11 @@ function majorLines(list) {
     .join('');
 }
 
+/** "Faculty of Arts" → "faculty-of-arts": where the rail's list of faculties goes. */
+export const groupId = (f) => f.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+/** The faculties with their counts, beside the lists (the phone's page has them in order, one under another). */
+export const groupJump = (list) => `<nav class="toc toc-side" aria-label="Faculties"><p class="toc-h">By faculty</p><ul>${list.map(([f, n]) => `<li><a href="#${groupId(f)}">${esc(f.replace(/^Faculty of /, ''))}</a> <span class="t">${n}</span></li>`).join('')}</ul></nav>`;
+
 export function programsIndexPage({ programs, cat, grad = false, builtAt, version }) {
   const byFaculty = new Map();
   for (const p of programs.list) {
@@ -888,11 +896,12 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
   }
   const faculties = [...byFaculty.keys()].sort((a, b) => facultyRank(a) - facultyRank(b) || a.localeCompare(b));
   const counts = TYPE_ORDER.map((t) => [t, programs.list.filter((p) => p.type === t).length]).filter(([, n]) => n);
+  const facultyJump = groupJump(faculties.map((f) => [f, byFaculty.get(f).length]));
   const groups = faculties
     .map((f) => {
       const list = byFaculty.get(f);
       const types = [...new Set([...TYPE_ORDER, ...list.map((p) => p.type)])].filter((t) => list.some((p) => p.type === t));
-      return `<section class="pgroup"><h2>${esc(f)} <span class="t">${list.length}</span></h2>${types
+      return `<section class="pgroup"><h2 id="${groupId(f)}">${esc(f)} <span class="t">${list.length}</span></h2>${types
         .map(
           (t) =>
             `<h3>${esc(typePlural(t))} <span class="t">${list.filter((p) => p.type === t).length}</span></h3><ul class="plist">${
@@ -907,12 +916,15 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
         .join('')}</section>`;
     })
     .join('');
-  const body = `<h1>Programs</h1>
+  const body = split(
+    `<h1>Programs</h1>
 <p class="lede">Every major, minor, option, specialization, diploma and certificate in the ${esc(cat.label)} Undergraduate Calendar: ${counts.map(([t, n]) => `${n} ${esc(typePlural(t).toLowerCase())}`).join(', ')}.</p>
 <p><a href="/pathways/">Map out your degree in Pathways</a> · <a href="/pathways/#browse">Pick electives from any of these there</a> · <a href="/programs/combinations/">What can’t be combined</a> · <a href="/changes/">What changed in the calendar</a>${grad ? ' · <a href="/programs/grad/">Graduate programs</a>' : ''}</p>
 <div class="pfilter"><label for="pf">Filter</label><input id="pf" type="search" placeholder="economics, minor, co-op…" autocomplete="off" spellcheck="false"></div>
-${groups}
-<p class="none" id="pnone" hidden>No program matches.</p>
+${facultyJump}`,
+    `${groups}
+<p class="none" id="pnone" hidden>No program matches.</p>`,
+  ) + `
 <script type="module">
 const box = document.getElementById('pf');
 const items = [...document.querySelectorAll('.plist li')];
@@ -960,13 +972,15 @@ export function combinationsPage({ icc, cat, known, programs, builtAt, version }
   const rows = icc.rows
     .map((r) => `<tr><th scope="row">${name(r.plan, r.to)}</th><td>${esc(r.faculty)}</td><td><ul>${(r.others ?? r.cannot.map((text) => ({ text }))).map((o) => `<li>${name(o.text, o.to, o.group)}</li>`).join('')}</ul></td></tr>`)
     .join('');
-  const body = `<p class="kicker"><a href="/programs/">Programs</a></p>
+  const body = split(
+    `<p class="kicker"><a href="/programs/">Programs</a></p>
 <h1>What Can’t Be Combined</h1>
 <p class="lede">The ${esc(cat.label)} Undergraduate Calendar’s rules on which credentials can’t be taken together, with each program linked to its page.</p>
-<div class="notes icc">${rules}</div>
-${read}
+${read}`,
+    `<div class="notes icc">${rules}</div>
 <div class="scroll"><table class="icc-table"><caption>Specific invalid credential combinations (${icc.rows.length})</caption><thead><tr><th scope="col">Program</th><th scope="col">Faculty</th><th scope="col">Can’t be combined with</th></tr></thead><tbody>${rows}</tbody></table></div>
-<p class="t">From <a href="${esc(`${cat.pageUrl}#/policy/${ICC_PID}`)}">Invalid Credential Combinations</a> in the official calendar, which has the final word. Confirm a combination with an academic advisor before you declare it.</p>`;
+<p class="t">From <a href="${esc(`${cat.pageUrl}#/policy/${ICC_PID}`)}">Invalid Credential Combinations</a> in the official calendar, which has the final word. Confirm a combination with an academic advisor before you declare it.</p>`,
+  );
   return shell({
     title: 'Invalid credential combinations | uwloo',
     description: 'Which University of Waterloo majors, minors, options, specializations and diplomas can’t be combined, from the Undergraduate Calendar.',

@@ -4,7 +4,8 @@
 //   older Graduate Calendars (data/grad-archive) Fall 2006 to Winter 2024 (scripts/lib/gradarchive.mjs)
 //   the scanned calendars (data/archive-text)    1963–64 to 1994–95, for courses older than that
 // A course in any calendar uwloo has (2024–25 on) has a regular page instead.
-import { shell } from './render.mjs';
+import { split, stacks } from './layout.mjs';
+import { codeBig, shell } from './render.mjs';
 import { ugArchiveUrl } from '../../site/route.js';
 import { codesIn, esc, fmtCode, linkCodes, slug, treeCodes } from './requisites.mjs';
 import { FACULTY, FACULTY_NAMES } from './opendata.mjs';
@@ -248,7 +249,7 @@ function scansHtml(arch, known) {
     .join('');
   return `<section aria-labelledby="scan-h"><details class="rd-fold" data-fold="scans" open><summary><h2 id="scan-h">In the scanned calendars</h2></summary>
   <p class="t">How it read in each calendar from ${esc(arch.years[0].label)} to ${esc(arch.years.at(-1).label)}, newest first. The text is OCR of the scanned pages; years whose wording matches are shown once, from the clearest scan. Each year links to its page on uwloo and to that page of the scanned PDF.</p>
-  ${blocks}
+  <div class="scan-vers">${blocks}</div>
 </details></section>`;
 }
 
@@ -362,28 +363,29 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
 ${newest.reqs.length ? `<section aria-labelledby="req-h"><h2 id="req-h">Requirements, as last listed</h2>${newest.reqs.map((p) => `<p>${linkCodes(p, known)}</p>`).join('')}</section>` : ''}`
     : '';
 
-  const body = `<article class="course retired">
-<header class="course-head">
-  <h1><span class="code">${esc(fmtCode(code))}</span><span class="title">${esc(title)}</span></h1>
+  const rail = `<header class="course-head">
+  <h1>${codeBig(code)}<span class="title">${esc(title)}</span></h1>
   ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
   <p class="gone-note">${esc(note)}</p>
   ${after}
 </header>
-${od ? ranHtml(od.ran, od.first, od.last) : ''}
-${description ? `<p class="desc">${linkCodes(description, known)}</p>` : ''}
+${od ? ranHtml(od.ran, od.first, od.last) : ''}`;
+  const sheet = `${description ? `<p class="desc">${linkCodes(description, known)}</p>` : ''}
 ${od?.requirements ? `<section aria-labelledby="req-h"><h2 id="req-h">Requirements, as last listed</h2><p>${linkCodes(od.requirements, known)}</p></section>` : ''}
 ${gaNotes ? `<section aria-labelledby="req-h"><h2 id="req-h">Notes, as last listed</h2><div class="notes">${gaNotes.map((n) => `<p><i>${linkCodes(n, known)}</i></p>`).join('')}</div></section>` : ''}
 ${scanOnly ? scanDesc || `<p class="desc t">The scanned calendars list it without a description; see each year below.</p>` : ''}
-${offerings}
-${mentionHtml}
-${reddit ?? ''}
+${stacks(
+    `${mentionHtml}
 <section aria-labelledby="out-h">
   <h2 id="out-h">Check it elsewhere</h2>
   <ul class="out">${out.map(([href, label, n]) => `<li><a href="${esc(href)}">${esc(label)}</a><small>${esc(n)}</small></li>`).join('')}</ul>
-</section>
-${gaHtml}
+</section>`,
+    `${offerings}
+${gaHtml}`,
+  )}
 ${archHtml}
-</article>`;
+${reddit ?? ''}`;
+  const body = `<article class="course retired">\n${split(rail, sheet, { toc: true })}\n</article>`;
   const span = od ? `${termName(od.first)} to ${termName(od.last)}` : ga ? `${gaFirst.label} to ${gaLast.label}` : `${arch.years[0].label} to ${arch.years.at(-1).label}`;
   return shell({
     title: `${fmtCode(code)}: ${title || 'No longer offered'} | uwloo`,

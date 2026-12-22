@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { gradArchiveUrl } from '../../site/route.js';
 import { decode } from './links.mjs';
-import { numsNav, shell, subjectList } from './render.mjs';
+import { split } from './layout.mjs';
+import { entries, numsNav, shell, subjectList } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { parseTerm, termName, termRange, yearCodeFor } from './terms.mjs';
 
@@ -413,13 +414,15 @@ function countLine(cat, count) {
 export function oldTermSubjectPage({ cat, nav, subject, courses, linkable, faculty, builtAt, version }) {
   const name = cat.names.get(subject);
   const linker = termLinker(cat, linkable);
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${name ? `${esc(name)} (${esc(subject)})` : esc(subject)}</h1>
   <p>${countLine(cat, plural(courses.length, 'graduate course'))}</p>
   ${nav}
 </header>
-${numsNav('', courses)}
-${courses.map((c) => oldEntryHtml(c, cat, linker, linkable)).join('\n')}`;
+${numsNav('', courses)}`,
+    `${entries(courses.map((c) => oldEntryHtml(c, cat, linker, linkable)))}`,
+  );
   return shell({
     title: `${subject} graduate courses, ${cat.label} | uwloo`,
     description: `Every ${name ? `${name} (${subject})` : subject} course in Waterloo’s ${cat.label} Graduate Calendar.`,
@@ -435,12 +438,14 @@ export function oldTermIndexPage({ cat, nav, builtAt, version }) {
   const rows = [...cat.bySubject.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([subject, list]) => ({ subject, name: cat.names.get(subject) ?? '', ug: 0, grad: list.length }));
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>${esc(cat.label)} Graduate Calendar</h1>
   <p>${countLine(cat, `${plural(cat.courses.size, 'graduate course')} in ${plural(rows.length, 'subject')}`)}</p>
   ${nav}
-</header>
-${subjectList(`/${cat.term}/`, rows)}`;
+</header>`,
+    subjectList(`/${cat.term}/`, rows),
+  );
   return shell({
     title: `${cat.label} Graduate Calendar by subject | uwloo`,
     description: `All subjects in Waterloo’s ${cat.label} Graduate Calendar.`,

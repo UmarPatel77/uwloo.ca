@@ -5020,6 +5020,11 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(page, /<section class="chg-subj" id="GEOG"><h3><span class="cc">GEOG<\/span>  <span/, 'a subject with no page this year, and a name that is only its code');
   // By faculty, in the site's order, then the subjects no faculty claims.
   assert.deepEqual([...page.matchAll(/<h2 class="chg-fach">([^<]+)</g)].map((m) => m[1]), ['Engineering', 'Environment', 'Other subjects']);
+  // The filter comes before both lists and covers both (the courses to check first too); each subject has a link to it.
+  assert.ok(page.indexOf('id="cf"') < page.indexOf('id="key-h"') && page.indexOf('id="key-h"') < page.indexOf('id="all-h"'));
+  assert.match(page, /querySelectorAll\('\.chg-key li, \.chg-subj li'\)/);
+  assert.match(page, /<ul class="chg chg-key"><li[^>]* data-s="[^"]+/, 'so those have their words to match as well');
+  assert.deepEqual([...page.matchAll(/<nav class="tm-jump chg-jump"[^>]*>(.*?)<\/nav>/g)].flatMap((m) => [...m[1].matchAll(/href="#(\w+)"/g)].map((x) => x[1])), [...page.matchAll(/<section class="chg-subj" id="(\w+)"/g)].map((m) => m[1]).sort());
   // Courses whose requisites changed and nothing else share one line in their subject, each code its own anchor.
   const before = chgCat('2025–26', 2025, [kCourse('AFM100', 'One', { prereq: needs('AFM001') }), kCourse('AFM101', 'Two', { antireq: needs('AFM001') }), kCourse('AFM102', 'Three', { prereq: needs('AFM001') }), kCourse('AFM103', 'Four')]);
   const after = chgCat('2026–27', 2026, [kCourse('AFM100', 'One', { prereq: needs('AFM002') }), kCourse('AFM101', 'Two', { antireq: needs('AFM002') }), kCourse('AFM102', 'Three, Renamed', { prereq: needs('AFM002') }), kCourse('AFM103', 'Four')]);
@@ -7279,4 +7284,68 @@ test('pathways: labs, plain electives and levels in a rule’s words', async () 
   // Fill's placeholder is one the rule takes: CS 3XX for "CS 251, CS 340-CS 398", not CS 2XX.
   const cs = plan([{ t: 'Two additional courses from CS 251, CS 340-CS 398, CS 440-CS 498, CO 487', nc: 2, rg: [['CS', 340, 398], ['CS', 440, 498], ['CS', 251, 251], ['CO', 487, 487]] }]);
   assert.equal(E.fillItems(cs, new Map()).words[0].ph, 'CS3XX');
+});
+
+// ---------------- layout: one page for every screen ----------------
+
+test('layout: a rail and a sheet, its contents, and two stacks that never leave one side empty', async () => {
+  const { contents, split, stacks } = await import('./lib/layout.mjs');
+  const sec = (id, h, body = '') => `<section aria-labelledby="${id}"><h2 id="${id}">${h}</h2>${body}</section>`;
+  const four = [sec('a', 'Courses <span class="t">12</span>'), sec('b', 'Pharmacy <span class="kd kd-prereq">PharmD prerequisite</span>'), sec('c', 'Can’t be combined with'), sec('d', 'Notes')].join('\n');
+  // "On this page": the headings' own words, without their counts and pills.
+  assert.deepEqual([...contents(four).matchAll(/<a href="#(\w+)">([^<]+)<\/a>/g)].map((m) => m.slice(1)), [['a', 'Courses'], ['b', 'Pharmacy'], ['c', 'Can’t be combined with'], ['d', 'Notes']]);
+  assert.equal(contents(sec('a', 'Notes')), '', 'a page with a few headings needs no list of them');
+  const page = split('<h1>X</h1>', four, { toc: true });
+  assert.match(page, /^<div class="split">\n<div class="rail">\n<h1>X<\/h1>\n<nav class="toc toc-side" aria-label="On this page">[\s\S]*<\/nav>\n<\/div>\n<div class="sheet">\n<section/);
+  assert.doesNotMatch(split('<h1>X</h1>', four), /class="toc/, 'only where it’s asked for');
+  // Two stacks; one with nothing in it is filled from the other, in the page's order; one section stands alone.
+  const parts = (html) => html.split('<div class="stack">').slice(1).map((s) => [...s.matchAll(/<h2 id="(\w+)"/g)].map((m) => m[1]).join(''));
+  assert.deepEqual(parts(stacks(sec('a', 'A'), sec('b', 'B'))), ['a', 'b']);
+  const long = sec('a', 'A', `<p>${'word '.repeat(200)}</p>`);
+  assert.deepEqual(parts(stacks('', `${long}\n${sec('b', 'B')}\n${sec('c', 'C')}`)), ['a', 'bc'], 'the long one alone, the short ones beside it');
+  assert.deepEqual(parts(stacks(`${sec('a', 'A')}\n${long.replaceAll('"a"', '"b"')}`, '\n')), ['a', 'b'], 'never all in the first');
+  assert.equal(stacks('', sec('a', 'A')), sec('a', 'A'));
+});
+
+test('layout: every kind of page fits the width it’s given', async () => {
+  const R = await import('./lib/render.mjs');
+  const { entries, codeBig } = R;
+  const css = (f) => readFileSync(new URL(`../site/${f}`, import.meta.url), 'utf8');
+  // No page is a narrow column in the middle of a wide screen: main's only cap is the one for walls of screen.
+  for (const f of ['style.css', 'timetable/planner.css', 'search/app.css', 'pathways/app.css']) {
+    const caps = [...css(f).matchAll(/(?:^|\n)\s*(main[^{},]*)\{[^}]*?max-width: ([^;]+);/g)].map((m) => m[2]);
+    assert.ok(caps.every((c) => c === 'var(--wide)' || c === 'none'), `${f}: ${caps}`);
+  }
+  assert.match(css('style.css'), /--wide: 180rem;/);
+  // One HTML for every screen: the viewport is the device's, and no page is told its width in pixels.
+  const at = { builtAt: new Date('2026-12-22T00:00:00Z'), version: 'v' };
+  assert.match(R.shell({ title: 't', path: '/x/', body: '', ...at }), /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  // Pages in two parts, and nothing left open or closed twice.
+  const cat = { level: 'ug', label: '2026–27', status: 'current', pageUrl: 'https://x/', yearCode: '2627', start: 2026 };
+  const course = { code: 'CS135', subject: 'CS', number: '135', subjectName: 'Computer Science', title: 'Designing Functional Programs', units: 0.5, crossListed: [], prereq: null, antireq: null, coreq: null, description: 'About programs.', notesHtml: '', pid: 'p' };
+  const known = { has: () => false, href: () => null };
+  const history = { ug: [], grad: [], old: [] };
+  const base = { course, cat, known, leadsTo: [], history, strip: null, hint: null, sectionsByTerm: [], curTerm: '1269', subjectHref: '/2627/cs/', ...at };
+  const pages = {
+    course: R.coursePage(base),
+    version: R.coursePage({ ...base, versionTerm: '1249' }),
+    subject: R.yearSubjectPage({ cat, catalogs: [cat], gradCat: null, gradCatalogs: [], subject: 'CS', subjectName: 'Computer Science', ugCourses: [course], gradCourses: [], known, plans: [], ...at }),
+    year: R.yearPage({ cat, catalogs: [cat], gradCat: null, subjects: [{ subject: 'CS', name: 'Computer Science', ug: 1, grad: 0 }], ...at }),
+    support: R.supportPage({ repo: 'a/b', ...at }),
+  };
+  const count = (html, re) => (html.match(re) ?? []).length;
+  for (const [name, html] of Object.entries(pages)) {
+    assert.deepEqual([count(html, /<div class="rail">/g), count(html, /<div class="sheet">/g)], [1, 1], `${name}: a rail and a sheet`);
+    for (const t of ['div', 'section', 'article', 'nav', 'header', 'dl', 'ul']) assert.equal(count(html, new RegExp(`<${t}[ >]`, 'g')), count(html, new RegExp(`</${t}>`, 'g')), `${name}: every <${t}> closed`);
+    assert.ok(html.indexOf('<h1') < html.indexOf('<div class="sheet">'), `${name}: its name comes first, on a phone too`);
+  }
+  assert.match(pages.course, /class="toc toc-side"/);
+  assert.doesNotMatch(pages.version, /class="toc/, 'an old version’s page is short');
+  assert.match(pages.course, /<div class="reqs">\s*<div>\s*<p class="desc">About programs\.<\/p>/, 'the description leads the sheet');
+  // A calendar's courses are one list, so they can go two abreast.
+  assert.equal(entries(['<section>a</section>', '<section>b</section>']), '<div class="entries">\n<section>a</section>\n<section>b</section>\n</div>');
+  // A code knows how wide it sets, so the stylesheet can fill the rail with it: MATH and COMMST are wider than CS.
+  const w = (code) => Number(/--w:([\d.]+)"/.exec(codeBig(code))[1]);
+  assert.match(codeBig('CS135'), /^<span class="code" style="--w:2\.41">CS 135<\/span>$/);
+  assert.ok(w('CS135') < w('MATH135') && w('MATH135') < w('COMMST223'));
 });

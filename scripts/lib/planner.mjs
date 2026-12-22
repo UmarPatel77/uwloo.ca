@@ -168,7 +168,8 @@ export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex
     ['F', 16, 'Friday'],
   ];
   const body = terms.length
-    ? `<div class="pl" id="planner" data-v="${esc(version)}" data-default="${esc(def)}" data-terms="${esc(JSON.stringify(terms.map(({ term, name, asOf, from }) => ({ term, name, asOf, from }))))}">
+    ? `<div class="pl split" id="planner" data-v="${esc(version)}" data-default="${esc(def)}" data-terms="${esc(JSON.stringify(terms.map(({ term, name, asOf, from }) => ({ term, name, asOf, from }))))}">
+<div class="rail">
 <header class="pl-head">
   <h1>Plan a Timetable</h1>
   <p class="lede">Add up to 8 courses. uwloo tries every combination of their sections and shows the timetables that fit, best first.</p>
@@ -206,8 +207,11 @@ export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex
     <ul id="pl-blocks" class="pl-blocklist" aria-label="Busy times"></ul>
   </div>
 </details>
+</div>
+<div class="sheet">
 <section class="pl-out" id="pl-out" aria-label="Timetables"><p class="pl-msg">Loading the class schedule…</p></section>
 <noscript><p class="pl-msg">The planner needs JavaScript. Each course’s page still lists its sections.</p></noscript>
+</div>
 </div>
 ${termIndex}
 <script type="module" src="/timetable/planner.js?v=${esc(version)}"></script>`

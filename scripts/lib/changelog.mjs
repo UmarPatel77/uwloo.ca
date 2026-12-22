@@ -4,6 +4,7 @@
 //   a subject page's "Changed in 2026–27" list, a course page's note and its list of calendar versions.
 import { kindOf, phrases } from './changes.mjs';
 import { FACULTY_NAMES } from './opendata.mjs';
+import { split, stacks } from './layout.mjs';
 import { giveNote, shell } from './render.mjs';
 import { esc, fmtCode, hrefFor, slug } from './requisites.mjs';
 import { num } from './fmt.mjs';
@@ -123,14 +124,17 @@ export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf 
   };
   const stats = statWords(d);
   const note = [caveat(d), skippedNote(d)].filter(Boolean).join(' ');
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>What ${d.pending ? 'Changes' : 'Changed'} in ${esc(d.to.label)}</h1>
   <p>The ${esc(d.to.label)} Undergraduate Calendar against ${esc(d.from.label)}, course by course${stats.length ? `: ${stats.join(', ')}.` : '. Nothing that uwloo compares changed.'}</p>
   ${d.pending ? `<p><b class="chg-next">Published, in effect ${effective(d.to)}</b> <span class="t">Until then ${esc(d.from.label)} is the calendar in force.</span></p>` : ''}
   ${yearsNav(diffs, d)}
 </header>
 ${note ? `<p class="t chg-note">${note}</p>` : ''}
-${
+${all.length ? `<div class="pfilter"><label for="cf">Filter</label><input id="cf" type="search" placeholder="geog, 416, units, new, gone…" autocomplete="off" spellcheck="false"></div>
+<nav class="tm-jump chg-jump" aria-label="Subjects">${groups.flatMap((g) => g.subjects).sort().map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</nav>` : ''}`,
+    `${
   key.length
     ? `<section aria-labelledby="key-h"><h2 id="key-h">Check these against your plan</h2>
 <p class="t">Courses worth a different number of units, or no longer listed under one of their subjects. If your plan counts one, ask your advisor how it counts for you: which calendar’s rules you follow depends on when you started.</p>
@@ -138,18 +142,26 @@ ${
     : ''
 }
 ${all.length ? `<h2 id="all-h">Every change, by subject</h2>
-<div class="pfilter"><label for="cf">Filter</label><input id="cf" type="search" placeholder="geog, 416, units, new, gone…" autocomplete="off" spellcheck="false"></div>
 ${groups.map((g) => `<section class="chg-fac${g.f ? ` f-${g.f}` : ''}">${one ? '' : `<h2 class="chg-fach">${esc(g.name)}</h2>`}${g.subjects.map(subjectHtml).join('')}</section>`).join('\n')}
 <p class="none" id="cnone" hidden>No change matches.</p>` : ''}
 <p class="t chg-foot">Compared by uwloo from the calendars themselves; the <a href="/${d.to.yearCode}/">${esc(d.to.label)} calendar</a> is the authority. A course’s own page lists every calendar it’s been in. <a href="/changes/">How this is made, and other years</a>.</p>
+<p class="t chg-data">This page as data: <a href="/changes/${d.to.yearCode}.json">${d.to.yearCode}.json</a> · <a href="/changes/#data-h">what’s in it</a></p>`,
+  ) + `
 ${all.length ? `<script type="module">
 const box = document.getElementById('cf');
-const items = [...document.querySelectorAll('.chg-subj li')];
+const items = [...document.querySelectorAll('.chg-key li, .chg-subj li')];
+const jumps = new Map([...document.querySelectorAll('.chg-jump a')].map((a) => [a.getAttribute('href').slice(1), a]));
+const first = document.querySelector('.chg-key')?.parentElement;
 const apply = () => {
   const words = box.value.toLowerCase().split(/\\s+/).filter(Boolean);
   for (const li of items) li.hidden = !words.every((w) => li.dataset.s.includes(w));
-  for (const s of document.querySelectorAll('.chg-subj')) s.hidden = ![...s.querySelectorAll('li')].some((li) => !li.hidden);
-  for (const f of document.querySelectorAll('.chg-fac')) f.hidden = ![...f.querySelectorAll('li')].some((li) => !li.hidden);
+  const none = (el) => ![...el.querySelectorAll('li')].some((li) => !li.hidden);
+  if (first) first.hidden = none(first);
+  for (const s of document.querySelectorAll('.chg-subj')) {
+    s.hidden = none(s);
+    if (jumps.has(s.id)) jumps.get(s.id).hidden = s.hidden;
+  }
+  for (const f of document.querySelectorAll('.chg-fac')) f.hidden = none(f);
   document.getElementById('cnone').hidden = items.some((li) => !li.hidden);
 };
 box.addEventListener('input', apply);
@@ -161,7 +173,7 @@ if (q) { box.value = q; apply(); }
     title: `What ${d.pending ? 'changes' : 'changed'} in the ${d.to.label} calendar | uwloo`,
     description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars: units, cross-listings, new codes, courses gone, titles and requisites, by subject.`,
     path: `/changes/${d.to.yearCode}/`,
-    body: `${body}\n<p class="t chg-data">This page as data: <a href="/changes/${d.to.yearCode}.json">${d.to.yearCode}.json</a> · <a href="/changes/#data-h">what’s in it</a></p>`,
+    body,
     builtAt,
     version,
   });
@@ -176,18 +188,20 @@ export function changesIndexPage({ diffs, builtAt, version }) {
       return `<li><a href="/changes/${d.to.yearCode}/">${esc(d.to.label)}</a>${d.pending ? ` <b class="chg-next">in effect ${effective(d.to)}</b>` : ''} <span class="t">against ${esc(d.from.label)}: ${stats.length ? stats.join(', ') : 'nothing uwloo compares changed'}</span></li>`;
     })
     .join('');
-  const body = `<header class="cal-head">
+  const body = split(
+    `<header class="cal-head">
   <h1>Calendar Changes</h1>
   <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles and requisites.</p>
   ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
-<ul class="plinks chg-years">${rows}</ul>
-<section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
+<ul class="plinks chg-years">${rows}</ul>`,
+    stacks(
+      `<section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
 <p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, without one of its codes, or gone. Which calendar’s rules you follow depends on when you started or declared your plan (your advisor can confirm), so a change like that is worth raising well before the term you planned the course for.</p>
 <p><a href="/pathways/">Pathways</a> checks your own plan against these changes: it flags a course in your grid, or one your plans name, that changed since the calendar you follow. Each course’s page says what changed in every calendar it’s been in.</p>
 <p class="t">uwloo compares the calendars itself, each year against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>, whose agendas are public but run to thousands of pages. The calendar is the authority; this is a reading aid.</p>
-</section>
-<section aria-labelledby="data-h"><h2 id="data-h">As data</h2>
+</section>`,
+      `<section aria-labelledby="data-h"><h2 id="data-h">As data</h2>
 <p>Each year’s changes are a JSON file too, free to use in whatever you’re building: ${[...diffs].reverse().map((d) => `<a href="/changes/${d.to.yearCode}.json">${esc(d.to.label)}</a>`).join(', ')}. <a href="/changes/index.json">index.json</a> lists them.</p>
 <p>One entry per course that changed:</p>
 <ul class="chg-fields">
@@ -199,7 +213,9 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <li><code>units</code>: before and after; <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
 </ul>
 <p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t. Unofficial, like the page.</p>
-</section>`;
+</section>`,
+    ),
+  );
   return shell({
     title: 'Calendar Changes: what changed each year | uwloo',
     description: 'What changed in each University of Waterloo Undergraduate Calendar: courses worth different units, cross-listings dropped, codes renumbered, courses new and gone, by subject and faculty.',
