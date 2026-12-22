@@ -1197,6 +1197,8 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
       if (n.rg) return num != null && n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
       if (!n.subj) return false;
       if (n.nrg?.some(([s, lo, hi]) => s === subj && num != null && num >= lo && num <= hi)) return false;
+      // ("CHEM laboratory courses": those whose number ends in L.)
+      if (n.lb && !isPlaceholder(baseCode(x)) && !/\dL$/.test(baseCode(x))) return false;
       // min: "at the 300-level or above"; max: "at the 100-level" names a level and none above it
       return n.subj.includes(subj) && (!n.min || (num != null && num >= n.min * 100)) && (!n.max || (num != null && num < (n.max + 1) * 100));
     };
@@ -1491,6 +1493,16 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     let sHave = 0;
     // Required courses first, so a course counts where it must before it fills an elective.
     const order = (s.r ?? []).map((n, j) => ({ n, j })).sort((a, b) => rank(a.n) - rank(b.n));
+    // Of a subject's rules by level, the narrowest first: "2.5 units of 400-level GEOG" before "1.0 unit of 300- or
+    // 400-level GEOG", whichever the calendar lists first, so the second doesn't take what only the first can't
+    // do without.
+    const levelRule = (n) => (!n.g && !n.r && n.min && n.subj?.length && !n.ov && !n.pl && !n.al ? n.subj.join(' ') : null);
+    const span = (n) => (n.max ?? 9) - n.min;
+    for (const k of new Set(order.map((x) => levelRule(x.n)).filter(Boolean))) {
+      const at = order.flatMap((x, i) => (levelRule(x.n) === k ? [i] : []));
+      const by = at.map((i) => order[i]).sort((a, b) => span(a.n) - span(b.n) || a.j - b.j);
+      at.forEach((i, x) => (order[i] = by[x]));
+    }
     // "1.0 unit Mathematics from:" and the list right after it: that rule draws on its own list, not on the other
     // lists of the section ("0.5 unit Computer Science from:" and its list).
     // (Its list can be in runs, around a pair of cross-listed courses: "CS 360, CS 365", "CS 371/AMATH 242", "CS 442 …".)
@@ -1650,7 +1662,7 @@ export function forPlans(program, plans) {
 export const degreeType = (name) => (/Three-Year General/i.test(name) ? 'Three-Year General' : /Four-Year General/i.test(name) ? 'Four-Year General' : 'Honours');
 
 const DEGREE_UNITS = 15; // a three-year degree; a program total this big is the degree's
-const rank = (n) => (n.r === 'all' ? 0 : n.g ? 1 : n.r === 'n' ? 2 : n.r === 'not' || n.r === 'max' ? 4 : n.t ? 3 : 5);
+const rank = (n) => (n.r === 'all' ? 0 : n.g ? 1 : n.r === 'n' ? 2 : n.r === 'not' || n.r === 'max' ? 4 : n.t ? (n.any && !n.ov ? 3.5 : 3) : 5);
 /** A rule that only names courses by code: a list, or a group of them (notes and lines to tick aside). */
 const namesCourses = (n) => (n.g ? n.i.some((x) => x.r === 'all' || x.r === 'n' || x.g) && n.i.every(namesCourses) : n.r ? n.r === 'all' || n.r === 'n' : !(n.u || n.nc));
 
@@ -1826,6 +1838,7 @@ function fitting(n, courses) {
       const [subj, num] = numbered(c) ?? [];
       if (n.rg) return n.rg.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi);
       if (n.nrg?.some(([s, lo, hi]) => s === subj && num >= lo && num <= hi)) return false;
+      if (n.lb && !/\dL$/.test(c)) return false;
       return Boolean(n.subj?.includes(subj)) && (!n.min || num >= n.min * 100) && (!n.max || num < (n.max + 1) * 100);
     })
     .sort((a, b) => numbered(a)[1] - numbered(b)[1] || a.localeCompare(b));
@@ -1874,7 +1887,7 @@ export function readAs(n, { faculties = true } = {}) {
   else if (n.subj) {
     // (Lists that name courses one by one as well as subjects: Engineering's complementary studies lists.)
     const listed = n.cs?.length ? (n.cs.length > 6 ? `${n.cs.length} courses listed one by one` : n.cs.map(spaced).join(', ')) : '';
-    from.push([n.subj.length ? `${subjectWords(n.subj, n.sg)}${level}` : '', listed].filter(Boolean).join(' or '));
+    from.push([n.subj.length ? `${subjectWords(n.subj, n.sg)}${n.lb ? ' lab courses' : ''}${level}` : '', listed].filter(Boolean).join(' or '));
   }
   if (n.fac && faculties) from.push(`any subject of ${n.fac.map((f) => FACULTY_NAMES[f] ?? f).join(', ')}`);
   let words;
@@ -2138,7 +2151,13 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
   const phFor = (n) => {
     // Many subjects to choose from (a breadth requirement): an elective, not the first subject's placeholder.
     if (n.fa || !(n.subj?.length || n.rg?.length) || (n.subj?.length > 3 && !n.subj.some((x) => named.get(x)))) return 'ELECTIVE';
-    if (n.rg?.length) return `${n.rg[0][0]}${Math.floor(Math.min(...n.rg.map((r) => r[1])) / 100)}XX`;
+    if (n.rg?.length) {
+      // "CS 251, CS 340-CS 398, CS 440-CS 498, CO 487": a level the ranges take in (CS 3XX, not CS 2XX for CS 251
+      // alone), the first of them; else the lowest one.
+      const mid = (r) => Math.floor(r[1] / 100) * 100 + 50;
+      const r = n.rg.find((x) => mid(x) >= x[1] && mid(x) <= x[2]);
+      return r ? `${r[0]}${Math.floor(r[1] / 100)}XX` : `${n.rg[0][0]}${Math.floor(Math.min(...n.rg.map((x) => x[1])) / 100)}XX`;
+    }
     const subj = [...n.subj].sort((a, b) => (named.get(b) ?? 0) - (named.get(a) ?? 0) || n.subj.indexOf(a) - n.subj.indexOf(b))[0];
     return `${subj}${n.min ? `${n.min}XX` : 'XXX'}`;
   };

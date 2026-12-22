@@ -117,6 +117,17 @@ export function hints(text) {
   else if ((m = /\bcomplete (?:a (?:total|minimum) of |at least )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:(?:[A-Za-z/-]+|\d+(?:\.\d+)?-units?) ){0,6}?(?:courses?|electives?|seminars?)\b/i.exec(t))) h.nc = num(m[1]);
   // "Complete 2 from this list or any additional AFM course at the 300-level or above": a count with no "courses".
   else if ((m = /^complete (\d+|one|two|three|four|five|six|seven|eight|nine|ten) from (?:this|the following|the) lists?\b/i.exec(t))) h.nc = num(m[1]);
+  // "Complete 0.5 unit of CHEM laboratory courses, at the 200-level or above.": the subject's labs (lb), whose numbers
+  // end in L.
+  if ((m = new RegExp(`^[Cc]omplete (\\d+(?:\\.\\d+)?) units? (?:of|from) (${SUBJ}) laboratory courses,? at the (\\d)00-level or above\\.?$`).exec(t))) return { t, u: Number(m[1]), subj: [m[2]], min: Number(m[3]), lb: 1 };
+  // "Complete 2 100- or 200-level BIOL courses with associated labs if … (exclusive of BIOL225, BIOL280, PHYS280)."
+  if ((m = new RegExp(`^[Cc]omplete (\\d|one|two|three) (\\d)00-(?: or (\\d)00-)?level (${SUBJ}) courses?\\b`).exec(t))) {
+    const no = codesIn(/\bexclusive of (.+)$/i.exec(t)?.[1] ?? '');
+    return { t, nc: num(m[1]), subj: [m[4]], min: Number(m[2]), max: Number(m[3] ?? m[2]), ...(no.length ? { no } : {}) };
+  }
+  // "Complete 5.0 units of elective courses, with a maximum of 1.0 lab units", "Complete 1.0 unit of additional
+  // lecture or labs", "Complete 3 additional courses": any course.
+  if ((m = /^complete (?:(\d+(?:\.\d+)?) units? of|([1-9]|one|two|three|four|five)) (?:elective courses?|additional courses?|additional lecture or labs)(?:, with a maximum of \d+(?:\.\d+)? lab units?)?\.?$/i.exec(t))) return { t, ...(m[1] ? { u: Number(m[1]) } : { nc: num(m[2]) }), any: 1 };
   if (h.u || h.nc) {
     // "(excluding CS100 and MATH103)", "(exclusive of BIOL225 and BIOL280)": courses the rule leaves out.
     const out = /\b(?:excluding|exclusive of|except(?: for)?|other than)\b:?\s*(.+)$/i.exec(t);

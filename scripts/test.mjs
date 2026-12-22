@@ -6535,14 +6535,14 @@ test('archive programs: lists a rule draws on, "any PHYS course", exclusions and
   const { parseHtml } = await import('./lib/requisites.mjs');
   const list = (html) => finishRules(listNodes(parseHtml(html)));
   // "Any PHYS course" is a line of the list; the rule over the list takes every PHYS course too.
-  assert.deepEqual(lineNodes('Any PHYS course (see Note 3)'), [{ t: 'Any PHYS course (see Note 3)', anySubj: 'PHYS' }]);
+  assert.deepEqual(lineNodes('Any PHYS course (see Note 3)'), [{ t: 'Any PHYS course (see Note 3)', anySubj: ['PHYS'] }]);
   const spec = list('<ul><li>4.0 units, at least 2.0 units of which are at the 300- or 400-level, from the following list: <ul><li>AMATH 271</li><li>AMATH 473/PHYS 454</li><li>Any PHYS course (see Note 3)</li></ul></li></ul>');
   assert.deepEqual(spec, [{ t: '4.0 units, at least 2.0 units of which are at the 300- or 400-level, from the following list:', u: 4, al: { u: 2, min: 3 }, pl: 1, subj: ['PHYS'] }, { r: 'list', c: ['AMATH271', 'AMATH473', 'PHYS454'] }]);
   const diploma = list('<ul><li>three courses (1.5 units) from the following: <ul><li>any EASIA course(s) (see Note)</li><li>GEOG 215</li><li>PSCI 259, PSCI 358, PSCI 479</li><li>RS 100, RS 204</li></ul></li></ul>');
   assert.deepEqual(diploma, [{ t: 'three courses (1.5 units) from the following', nc: 3, pl: 1, subj: ['EASIA'] }, { r: 'list', c: ['GEOG215', 'PSCI259', 'PSCI358', 'PSCI479', 'RS100', 'RS204'] }]);
   // A course with its lab under "one course from" stays a pair (no "any … course" line, no subjects in the lead).
   const labs = list('<ul><li>one course from List A: <ul><li>BIOL 201</li><li>KIN 100 and KIN 100L</li></ul></li></ul>');
-  assert.deepEqual(labs, [{ g: 'n', n: 1, i: [{ r: 'all', c: ['BIOL201'] }, { r: 'all', c: ['KIN100', 'KIN100L'] }] }]);
+  assert.deepEqual(labs, [{ g: 'n', n: 1, i: [{ r: 'all', c: ['BIOL201'] }, { r: 'all', c: ['KIN100', 'KIN100L'] }], ln: 'A' }]);
   // Paragraphs of courses after "… to be chosen … from:" are what to choose from, where there are more than asked for.
   const lead = { t: 'four courses to be chosen, with at least two from the 200-level or above, from:', nc: 4, al: { nc: 2, min: 2 } };
   assert.deepEqual(finishRules([lead, { r: 'all', c: ['AFM121'] }, { r: 'n', n: 1, c: ['AFM333', 'ARBUS301'] }, { r: 'all', c: ['ECON231', 'ECON332', 'ECON436'] }]), [{ ...lead, pl: 1 }, { r: 'list', c: ['AFM121', 'AFM333', 'ARBUS301', 'ECON231', 'ECON332', 'ECON436'] }]);
@@ -7069,7 +7069,7 @@ test('archive programs: leads the older calendars put on the line itself', async
   assert.deepEqual([rec[0], rec[1].u, rec[1].subj], [{ r: 'all', c: ['REC100', 'REC101', 'REC120'] }, 2.5, ['REC']]);
   // Environment's specializations, as 2023 and as 2021–22 word them; the Biomechanics Option's lists.
   assert.deepEqual(list('<ul><li>3.0 units, including at least one capstone course, from:<ul><li>AVIA 310 Human Factors</li><li>GEOG 202 Economy</li><li>GEOG 233 Tourism</li><li>GEOG 309 Climatology</li><li>GEOG 311 Fieldwork</li><li>GEOG 318 Spatial</li><li>GEOG 319 Economic</li></ul></li><li>At least 1.0 from:<ul><li>GEOG 340 A</li><li>GEOG 341 B</li><li>GEOG 356 C</li></ul></li></ul>').map((n) => [n.r, n.n, n.c.length]), [['n', 6, 7], ['n', 2, 3]]);
-  assert.deepEqual(list('<ul><li>List 1: one course from:<ul><li>CIVE 460/ME 574 Engineering Biomechanics</li><li>BME 588 Special Topics</li></ul></li></ul>'), [{ r: 'n', n: 1, c: ['CIVE460', 'ME574', 'BME588'] }]);
+  assert.deepEqual(list('<ul><li>List 1: one course from:<ul><li>CIVE 460/ME 574 Engineering Biomechanics</li><li>BME 588 Special Topics</li></ul></li></ul>'), [{ r: 'n', n: 1, c: ['CIVE460', 'ME574', 'BME588'], ln: '1' }]);
   // Whole pages.
   const page = (path, title, content, section = '') => ({ url: `https://academic-calendar-archive.uwaterloo.ca/undergraduate-studies/2022-2023/page/${path}.html`, html: `<span id="ctl00_contentMain_lblPageTitle">${title}</span><span id="ctl00_contentMain_lblBottomTitle">${section}</span><span id="ctl00_contentMain_lblContent">${content}</span>` });
   const subjects = new Map([['peace and conflict studies', 'PACS'], ['medieval studies', 'MEDVL'], ['classical studies', 'CLAS'], ['history', 'HIST'], ['legal studies', 'LS']]);
@@ -7162,4 +7162,121 @@ test('year pages: a subject’s counts sit under its name', () => {
   const css = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.cols li \{[^}]*grid-template-columns: 5rem minmax\(0, 1fr\);/, 'two columns: beside the name, the counts squeezed it to a letter a line');
   assert.match(css, /\.cols li \.count \{ grid-column: 2;/);
+});
+
+test('archive programs: the plans that came out larger than the calendar says, read from their saved pages', async () => {
+  const { archivePrograms } = await import('./lib/archiveprograms.mjs');
+  const { evaluate } = await import('../site/pathways/engine.js');
+  const { gunzipSync } = await import('node:zlib');
+  const subjects = new Map([
+    ['anthropology', 'ANTH'], ['classical studies', 'CLAS'], ['english', 'ENGL'], ['fine arts', 'FINE'], ['german', 'GER'], ['history', 'HIST'], ['music', 'MUSIC'],
+    ['political science', 'PSCI'], ['religious studies', 'RS'], ['gender and social justice', 'GSJ'], ['physics', 'PHYS'], ['geography', 'GEOG'],
+  ]);
+  const faculty = { ACTSC: 'mat', AMATH: 'mat', CO: 'mat', CS: 'mat', MATH: 'mat', PMATH: 'mat', STAT: 'mat' };
+  // Calendar year → the plan's address (or its name) → the courses it asks for.
+  const want = {
+    2021: {
+      'biomechanics-option': 7, 'environmental-engineering-option': 7, 'life-sciences-option': 7, 'physical-sciences-option': 7, 'management-sciences-option': 6, 'statistics-option': 7,
+      'urban-studies-minor': 10, 'german-minor': 8, 'italian-studies-minor': 8, 'jewish-studies-minor': 8, 'digital-arts-communication-minor': 8, 'fine-arts-studio-minor': 8,
+      'management-studies-minor': 8, 'church-music-and-worship-minor': 8, 'english-minor': 8, 'history-minor': 8, 'applied-mathematics-minor': 8, 'computer-science-minor': 9, 'pure-mathematics-minor': 9,
+      'h-english-literature': 16, 'h-political-science': 16, 'h-gender-and-social-justice': 16, 'Financial Markets Specialization': 6,
+      'Building Structures Specialization': 5, 'Transportation Specialization': 4, 'Hydrology Specialization': 4, 'h-computer-engineering': 50, 'h-systems-design-engineering': 44, 'h-biomedical-engineering': 47,
+      'h-geography-and-aviation': 40, 'h-recreation-and-sport-business': 40, 'h-statistics': 15, 'h-mathematical-studies': 20, 'Bachelor of Mathematics Degree Requirements': 12,
+    },
+    2023: {
+      'artificial-intelligence-engineering-option': 6, 'environmental-engineering-option': 7, 'Medical Artificial Intelligence Specialization': 6, 'management-sciences-option': 6, 'statistics-option': 7,
+      'physics-minor': 10, 'astrophysics-minor': 10, 'business-option': 8, 'human-rights-minor': 8, 'Building Structures Specialization': 5, 'Structural Specialization': 5,
+      'h-systems-design-engineering': 44, 'h-health-sciences': 42, 'h-geography-and-environmental-management': 40, 'jh-geography-and-environmental-management': 18, 'Bachelor of Mathematics Degree Requirements': 12,
+    },
+  };
+  for (const [y, plans] of Object.entries(want)) {
+    const { pages } = JSON.parse(gunzipSync(readFileSync(new URL(`../data/archive-programs/${y}-${Number(y) + 1}.json.gz`, import.meta.url))));
+    const list = archivePrograms(pages, { subjects });
+    const find = (x) => list.find((p) => p.s === x) ?? list.find((p) => p.n.startsWith(x));
+    const got = Object.fromEntries(Object.keys(plans).map((x) => [x, find(x) ? evaluate(find(x), new Map(), { faculty }).need : null]));
+    assert.deepEqual(got, plans, y);
+  }
+});
+
+test('archive programs: how the older calendars word choices, conditions and totals', async () => {
+  const { lineNodes, listNodes, leadOf, joinLists, statedTotal, archivePrograms } = await import('./lib/archiveprograms.mjs');
+  const { parseHtml } = await import('./lib/requisites.mjs');
+  const list = (html) => listNodes(parseHtml(html).children[0]);
+  const page = (title, content) => ({ url: `https://academic-calendar-archive.uwaterloo.ca/undergraduate-studies/2021-2022/page/ENG-${title.replace(/ /g, '-')}.html`, html: `<span id="ctl00_contentMain_lblPageTitle">${title}</span><span id="ctl00_contentMain_lblBottomTitle"></span><span id="ctl00_contentMain_lblContent">${content}</span>` });
+  const read = (title, content) => archivePrograms([page(title, content)])[0];
+  // A paragraph that is the lead of the list under it, or only prose.
+  assert.equal(leadOf('Three additional courses from'), 'Three additional courses from');
+  assert.equal(leadOf('The Specialization is for all students. It requires successful completion of four courses from the following:'), 'four courses from the following:');
+  assert.equal(leadOf('The plan requires successful completion of six courses:'), null, 'a total over the rules under it');
+  assert.equal(leadOf('Three additional courses with ACTSC subject codes, excluding the following:'), null);
+  // Courses left out aren't courses to take.
+  assert.deepEqual(lineNodes('1.0 Mathematics unit chosen from: ACTSC, AMATH, CO, CS, MATH, PMATH, STAT (excluding CS 100 and MATH 103)').map((n) => [n.u, n.no]), [[1, ['CS100', 'MATH103']]]);
+  assert.deepEqual(lineNodes('MATH 103 and SCI 237 do not count towards this plan.'), []);
+  assert.deepEqual(lineNodes('PHYS 242 and PHYS 242L in place of PHYS 224').flatMap((n) => n.c), ['PHYS242', 'PHYS242L']);
+  assert.deepEqual(lineNodes('Students in Mathematics/Chartered Professional Accountancy (CPA) must take SPCOM 111 and AFM 111.'), [], 'some students’ rule');
+  // A condition on what other rules take adds none (ov).
+  assert.deepEqual(lineNodes('At least three of the four TEs must be CIVE courses.').map((n) => [n.nc, n.subj, n.ov]), [[3, ['CIVE'], 1]]);
+  assert.deepEqual(lineNodes('One must be CIVE 413 or CIVE 414')[0].rg, [['CIVE', 413, 413], ['CIVE', 414, 414]]);
+  assert.equal(lineNodes('A minimum of 10 300- or 400-level math courses (5.0 units), including any taken to satisfy the requirements above.')[0].ov, 1);
+  // Levels, and sentences that end in a period (2021–22's Mathematics pages).
+  assert.deepEqual(lineNodes('Three additional 300- or 400-level AMATH courses.').map((n) => [n.nc, n.subj, n.min]), [[3, ['AMATH'], 3]]);
+  assert.deepEqual(lineNodes('Two 100- or 200-level BIOL courses').map((n) => [n.nc, n.min, n.max]), [[2, 1, 2]]);
+  assert.deepEqual(lineNodes('Seven additional math courses (3.5 units).').map((n) => [n.nc, n.fac]), [[7, ['mat']]]);
+  assert.deepEqual(lineNodes('4.0 units chosen from any 0.5 unit lecture or lab course').map((n) => [n.u, n.any]), [[4, 1]]);
+  assert.deepEqual(lineNodes('Six PMATH courses. MATH 212/ECE 206, MATH 217, or MATH 247 may be substituted for one of the six.').map((n) => n.nc ?? n.r), [5, 1, 'list']);
+  // "or both of", "and either … or one …", "or" beside a title with "and" in it.
+  assert.deepEqual(lineNodes('AFM 123/ARBUS 102, or both of AFM 101 and AFM 102')[0].i.map((n) => [n.r, n.c.length]), [['n', 2], ['all', 2]]);
+  assert.deepEqual(lineNodes('ECE 457A Co-operative and Adaptive Algorithms or MSCI 435 Advanced Optimization Techniques'), [{ r: 'n', n: 1, c: ['ECE457A', 'MSCI435'] }]);
+  assert.equal(lineNodes('1.0 EARTH unit: EARTH 436A and either EARTH 436B or one EARTH elective at 300-level or higher')[1].i.length, 2);
+  // One course in an area, though the area's name has "and" in it; a break-separated list under a label.
+  assert.deepEqual(lineNodes('One course in the area of health systems and policy: HLTH 392, HLTH 401, HLTH 410').map((n) => [n.r, n.n]), [['n', 1]]);
+  // "Two of the following" over lines of several courses: each course is a choice, a pair with "and" stays one.
+  assert.deepEqual(list('<ul><li>two of the following:<ul><li>MUSIC 222, MUSIC 232, MUSIC 233</li><li>CMW 201 and CMW 202</li></ul></li></ul>')[0].i.length, 4);
+  // "Any AFM, BUS, … courses", a line of a short list: the count takes those subjects too, not three of the two named.
+  const { finishRules } = await import('./lib/archiveprograms.mjs');
+  const open = finishRules(list('<ul><li>Three additional courses chosen from<ul><li>LS 271/PACS 202 Conflict</li><li>LS 319/PACS 323 Negotiation</li><li>Any AFM, BUS, ECON courses</li></ul></li></ul>'));
+  assert.deepEqual([open[0].nc, open[0].pl, open[0].subj, open[1].r, open[1].c.length], [3, 1, ['AFM', 'BUS', 'ECON'], 'list', 4]);
+  // Lists that draw on each other.
+  const lists = joinLists(list('<ul><li>List 1: Two of:<ul><li>CO 367</li><li>CO 456</li><li>CO 463</li></ul></li><li>List 2: One of:<ul><li>CS 480</li><li>CS 485</li></ul></li></ul>').concat({ t: 'x', nc: 1, fr: ['1', '2'] }));
+  assert.deepEqual(lists.map((n) => [n.n, n.c.length, 'ln' in n]), [[2, 3, false], [1, 2, false], [1, 5, false]]);
+  // The total a minor's sentence states.
+  assert.deepEqual(statedTotal('The German Minor requires successful completion of a minimum of four academic course units (eight courses) in German or German approved courses with a minimum cumulative minor average of 65%'), { u: 4, name: 'German or German approved courses' });
+  assert.equal(statedTotal('The plan requires successful completion of a minimum of four academic course units (six courses) in German'), null, 'the two numbers have to agree');
+  // One theme of several; one specialization's electives out of its lists; a pair of codes on a list of electives is
+  // a course to choose from, not one to take.
+  const need = async (p) => (await import('../site/pathways/engine.js')).evaluate(p, new Map()).need;
+  const themes = read('Test Option', '<h3>Theme 1: A</h3><p>Required courses:</p><ul><li>BIOL 130</li><li>BIOL 239</li></ul><p>Electives: choose three</p><ul><li>BIOL 266</li><li>BIOL 308</li><li>BIOL 309</li><li>BIOL 331</li></ul><h3>Theme 2: B</h3><p>Required courses:</p><ul><li>PHYS 121</li><li>PHYS 122</li></ul><p>Electives: choose three</p><ul><li>PHYS 234</li><li>PHYS 242</li><li>PHYS 256</li><li>PHYS 334</li></ul>');
+  assert.equal(await need(themes), 5);
+  const tes = read('Test Structures Option', '<p>The Test Specialization requires a minimum of two TEs from the lists below:</p><ul><li>One must be CIVE 413 or CIVE 414<ul><li>From TE List 1:<ul><li>CIVE 413 Steel</li><li>CIVE 414 Concrete</li><li>CIVE 460/ME 574 Biomechanics</li></ul></li><li>From TE List 2:<ul><li>CIVE 422 Finite Elements</li></ul></li></ul></li></ul>');
+  assert.equal(await need(tes), 2);
+  const pairs = read('Test Design Option', '<ul><li>All of<ul><li>SYDE 101 X</li><li>SYDE 111 Y</li></ul></li></ul><h3>Technical Electives</h3><ul><li>SYDE 544 A</li><li>SYDE 552/BIOL 487 B</li><li>SYDE 556 C</li></ul>');
+  assert.equal(await need(pairs), 2);
+  // "Recommended …" over a list is advice.
+  assert.equal(await need(read('Test Computing Option', '<p>All of</p><blockquote>CS 341 A<br/>CS 350 B<br/></blockquote><p>Recommended additional math courses</p><blockquote>CO 463 C<br/>STAT 440 D<br/></blockquote>')), 2);
+  // Two rules in one run of text, a break between them.
+  assert.equal(await need(read('Test Minor', '<p>One of</p><blockquote>CS 115 A<br/>CS 135 B<br/></blockquote>One additional course from CS 340-CS 398.<br/><br/>Five additional courses from CS 240-CS 299, CS 340-CS 398.<br/>')), 7);
+});
+
+test('pathways: labs, plain electives and levels in a rule’s words', async () => {
+  const { hints } = await import('./lib/pathways.mjs');
+  const E = await import('../site/pathways/engine.js');
+  assert.deepEqual(hints('Complete 0.5 unit of CHEM laboratory courses, at the 200-level or above.').lb, 1);
+  assert.deepEqual([hints('Complete 5.0 units of elective courses, with a maximum of 1.0 lab units'), hints('Complete 3 additional courses')].map((h) => [h.u ?? h.nc, h.any]), [[5, 1], [3, 1]]);
+  assert.equal(hints('Complete 1.5 additional units at any level (see Additional Constraints)').any, undefined, 'in the plan’s own subject, which the line leaves unsaid');
+  assert.deepEqual((({ nc, subj, min, max, no }) => [nc, subj, min, max, no])(hints('Complete 2 100- or 200-level BIOL courses with associated labs if selected lecture has associated lab course (exclusive of BIOL225, BIOL280, PHYS280).')), [2, ['BIOL'], 1, 2, ['BIOL225', 'BIOL280', 'PHYS280']]);
+  const plan = (r) => ({ s: 'x', n: 'X', t: 'Minor', req: [{ h: 'R', r, l: [] }] });
+  const courses = { CHEM220L: ['Lab', 0.25], CHEM224L: ['Lab', 0.25], CHEM233: ['Lecture', 0.5] };
+  const grid = (...codes) => new Map(codes.map((c) => [c, { units: courses[c]?.[1] ?? 0.5 }]));
+  const lab = plan([hints('Complete 0.5 unit of CHEM laboratory courses, at the 200-level or above.')]);
+  assert.deepEqual([E.evaluate(lab, grid('CHEM233'), { courses }).have, E.evaluate(lab, grid('CHEM220L', 'CHEM224L'), { courses }).have], [0, 1], 'only courses whose number ends in L');
+  assert.match(E.evaluate(lab, grid(), { courses }).rows.find((r) => r.kind === 'units').ra, /CHEM lab courses at the 200 level or above/);
+  // The narrower of two rules by level is filled first, whichever the calendar lists first.
+  const geog = plan([{ t: '300-level or 400-level GEOG (0.5 unit)', u: 0.5, subj: ['GEOG'], min: 3 }, { t: '400-level GEOG (0.5 unit)', u: 0.5, subj: ['GEOG'], min: 4 }]);
+  assert.equal(E.evaluate(geog, grid('GEOG318', 'GEOG420')).have, 2);
+  assert.equal(E.evaluate(plan([geog.req[0].r[0], { ...geog.req[0].r[1], u: 1 }]), grid('GEOG420', 'GEOG421', 'GEOG422')).have, 3);
+  // Any course comes last, after the rules only some courses meet.
+  assert.equal(E.evaluate(plan([{ t: 'Complete 1 additional course', nc: 1, any: 1 }, { t: 'one ENGL course', nc: 1, subj: ['ENGL'] }]), grid('ENGL109', 'CS135')).have, 2);
+  // Fill's placeholder is one the rule takes: CS 3XX for "CS 251, CS 340-CS 398", not CS 2XX.
+  const cs = plan([{ t: 'Two additional courses from CS 251, CS 340-CS 398, CS 440-CS 498, CO 487', nc: 2, rg: [['CS', 340, 398], ['CS', 440, 498], ['CS', 251, 251], ['CO', 487, 487]] }]);
+  assert.equal(E.fillItems(cs, new Map()).words[0].ph, 'CS3XX');
 });
