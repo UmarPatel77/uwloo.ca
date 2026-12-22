@@ -297,6 +297,7 @@ if (tmBox) {
   tmBox.hidden = false;
   const q = document.getElementById('tm-q');
   const open = document.getElementById('tm-open');
+  const free = document.getElementById('tm-free');
   const count = document.getElementById('tm-n');
   const groups = [...document.querySelectorAll('.tm-g')];
   const jumps = new Map([...document.querySelectorAll('.tm-jump a')].map((a) => [a.getAttribute('href').slice(1), a]));
@@ -305,7 +306,7 @@ if (tmBox) {
       const code = (li.querySelector('.cc')?.textContent ?? '').toLowerCase();
       // Words match from their start: "cs" finds CS courses, not ACTSC or Physics.
       const text = ` ${code} ${li.querySelector('.tm-t')?.textContent ?? ''}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-      return { li, g, code: code.replace(/\s+/g, ''), text, l: li.dataset.l, o: li.dataset.o };
+      return { li, g, code: code.replace(/\s+/g, ''), text, l: li.dataset.l, o: li.dataset.o, p: li.dataset.p };
     }),
   );
   let level = '';
@@ -319,7 +320,7 @@ if (tmBox) {
     const left = new Set();
     for (const r of rows) {
       const found = !words.length || r.code.startsWith(compact) || (!codeOnly && words.every((w) => r.text.includes(` ${w}`)));
-      const ok = found && (!level || r.l === level) && (!open?.checked || r.o === '1');
+      const ok = found && (!level || r.l === level) && (!open?.checked || r.o === '1') && (!free?.checked || !r.p);
       r.li.hidden = !ok;
       if (ok) {
         shown++;
@@ -335,6 +336,7 @@ if (tmBox) {
   };
   q.addEventListener('input', apply);
   open?.addEventListener('change', apply);
+  free?.addEventListener('change', apply);
   for (const b of tmBox.querySelectorAll('[data-lv]')) {
     b.addEventListener('click', () => {
       level = b.dataset.lv;

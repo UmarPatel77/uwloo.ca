@@ -761,9 +761,9 @@ export function pathwaysData({ programs, combos, catalog, schedules, published =
     const co = compact(c.coreq);
     const { all: anti, done, closed, only } = antireqCodes(c.antireq);
     const row = [c.title, c.units ?? 0.5, pre.length ? pre : 0, co.length ? co : 0, anti.length ? anti : 0, seasons];
-    // [6] cross-listed, [7] retired, [8] done-only antirequisites, [9] closed to, [10] one group's antirequisites:
-    // as far as the last one that has something.
-    const more = [c.crossListed ?? [], 0, done.length ? done : 0, closed.length ? closed : 0, only.length ? only : 0];
+    // [6] cross-listed, [7] retired, [8] done-only antirequisites, [9] closed to, [10] one group's antirequisites,
+    // [11] whose consent it takes to enrol ('D' department, 'I' instructor): as far as the last one that has something.
+    const more = [c.crossListed ?? [], 0, done.length ? done : 0, closed.length ? closed : 0, only.length ? only : 0, c.consent?.add || 0];
     while (more.length && (more.at(-1) === 0 || more.at(-1).length === 0)) more.pop();
     courses[code] = [...row, ...more];
   }

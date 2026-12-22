@@ -570,8 +570,8 @@ export const FACULTY_OVERRIDES = {
 };
 /**
  * The Registrar's enrolment errors a degree plan can run into, by the kind of problem a cell (or a term) has:
- * what Quest says, and who can override it. (Class limits, reserved seats, consent and time conflicts are a term's
- * business, not a degree plan's.)
+ * what Quest says, and who can override it. (Class limits, reserved seats and time conflicts are a term's business, not
+ * a degree plan's; a course that takes consent to enrol says so on its card.)
  */
 export const OVERRIDE_KINDS = {
   pre: { error: 'Requisites have not been met', how: 'the Course Override Form’s “Override Requisites” (the Course Selection Override Form during course selection), approved by the department or instructor offering the course' },
@@ -1084,7 +1084,7 @@ export function readyNow({ courses, planned, before, season, year = 1, level = n
       5 * Math.max(0, year - cy) -
       (ok === null ? 6 : 0) -
       (secondChoice(code, courses, plans, faculty) ? 30 : 0) -
-      (ARRANGED.test(c[0] ?? '') ? 40 : 0) +
+      (ARRANGED.test(c[0] ?? '') ? 40 : byConsent(courses, code) && kind !== 'required' ? 20 : 0) +
       10 * fit(c[0] ?? '');
     out.push({ code, kind, k: top?.k ?? null, label: top?.label ?? '', opens, by: built, sure: ok === true, score });
   }
@@ -2440,6 +2440,10 @@ export function arrange(rows, want, { courses = {}, load = 5, max = 7, from = 0,
 // Courses that need a supervisor or a placement first: picked only when nothing else will do.
 const ARRANGED = /\b(independent stud|directed stud|special stud|reading course|honours (?:essay|thesis)|senior (?:honours|essay|thesis)|thesis|research project|practicum|internship|field (?:placement|course|work)|exchange)/i;
 
+// A course that takes the department's or the instructor's consent ([11]) isn't one to pick for someone when another
+// would do: they can't add it themselves.
+const byConsent = (courses, c) => Boolean(courses[c]?.[11]);
+
 // Subjects a program keeps for its own students (engineering, pharmacy, optometry, architecture): not picked as
 // electives for anyone whose plans don't name them.
 const OWN_SUBJECTS = new Set(['AE', 'ARCH', 'BME', 'CHE', 'CIVE', 'ECE', 'ENVE', 'GENE', 'GEOE', 'ME', 'MSE', 'MTE', 'NE', 'SE', 'SYDE', 'TRON', 'PHARM', 'OPTOM']);
@@ -2530,7 +2534,7 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
           const sub = prereqs(x, h, needed, depth + 1);
           if (!sub) continue;
           // Its own prerequisites cost less when the plans ask for them anyway.
-          const cost = sub.reduce((t, y) => t + (needed.has(y) ? 0.25 : 1), 0) + (needed.has(x) ? 0.5 : 1) + (runs(x) || !anyRuns ? 0 : 1) + (odd(x) ? 1.5 : 0) + (advanced(x) ? 0.5 : 0) - 0.2 * fit(x);
+          const cost = sub.reduce((t, y) => t + (needed.has(y) ? 0.25 : 1), 0) + (needed.has(x) ? 0.5 : 1) + (runs(x) || !anyRuns ? 0 : 1) + (odd(x) ? 1.5 : 0) + (advanced(x) ? 0.5 : 0) + (byConsent(courses, x) ? 0.5 : 0) - 0.2 * fit(x);
           if (!best || cost < best.cost) best = { cost, list: [...sub, x] };
         }
         if (!best) return null;
@@ -2600,7 +2604,7 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
       if (!pre) continue;
       // The course and the prerequisites it brings, together: what they count toward for each course they cost.
       const gain = worth(x.gain, x.c) + pre.reduce((t, p) => t + (needed.has(p) ? worth(gainOf(needed.get(p)), p) : 0), 0);
-      const cost = 1 + pre.length + (x.runs || !anyRuns ? 0 : 0.75) + (x.odd ? 1.5 : 0) + (advanced(x.c) ? 0.5 : 0);
+      const cost = 1 + pre.length + (x.runs || !anyRuns ? 0 : 0.75) + (x.odd ? 1.5 : 0) + (advanced(x.c) ? 0.5 : 0) + (byConsent(courses, x.c) ? 0.5 : 0);
       // Among equals: one meant for the plans' faculty, what the plans build on, then lower levels (fewer
       // prerequisites to come), then ones that run in more terms.
       const score = gain / cost + 0.02 * fit(x.c) + 0.01 * Math.min(leads.get(x.c) ?? 0, 4) - 0.003 * (yearOf(x.c) - 1) + 0.002 * x.runs;
@@ -2634,7 +2638,7 @@ export function optimize(plans, planned, { courses = {}, equiv, faculty = {}, ct
         if (!open(c) || !usable(c, have) || odd(c)) continue;
         const pre = prereqs(c, have, none);
         if (!pre || pre.length > 2) continue;
-        const cost = 1 + pre.length + (runs(c) || !anyRuns ? 0 : 0.75) + (advanced(c) ? 0.5 : 0);
+        const cost = 1 + pre.length + (runs(c) || !anyRuns ? 0 : 0.75) + (advanced(c) ? 0.5 : 0) + (byConsent(courses, c) ? 0.5 : 0);
         const score = (r + pre.reduce((t, p) => t + rel(p), 0)) / cost;
         if (!best || score > best.score) best = { c, pre, score };
       }
@@ -3183,7 +3187,7 @@ export function route({ courses = {}, plans = [], have = new Map(), fit = new Ma
               const mg = gradeAsked(tree, x);
               // Fewest new courses; then the regular version, one meant for their faculty, the lower grade asked,
               // the one more courses accept, and the one that runs.
-              const cost = add.length + (secondChoice(x, courses, plans, faculty) ? 0.5 : 0) + (ARRANGED.test(courses[x]?.[0] ?? '') ? 1.5 : 0) + (ran(x) || !anyRan ? 0 : 1) - 0.2 * meantFor(x) + mg / 400 - 0.01 * Math.min(accepted.get(x) ?? 0, 20) - 0.15 * Math.min(wanted.get(x) ?? 0, 6);
+              const cost = add.length + (secondChoice(x, courses, plans, faculty) ? 0.5 : 0) + (ARRANGED.test(courses[x]?.[0] ?? '') ? 1.5 : 0) + (byConsent(courses, x) ? 0.5 : 0) + (ran(x) || !anyRan ? 0 : 1) - 0.2 * meantFor(x) + mg / 400 - 0.01 * Math.min(accepted.get(x) ?? 0, 20) - 0.15 * Math.min(wanted.get(x) ?? 0, 6);
               if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) <= 1e-9 && x < best.x)) best = { cost, add, x, mg, assume: sub.assume };
             }
             if (!best) {

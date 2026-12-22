@@ -224,6 +224,17 @@ h2 { font-size: 1.05rem; font-weight: 700; font-stretch: 87.5%; margin: 2.25rem 
 
 .reqs { margin-top: 0.5rem; }
 .none { color: var(--muted); margin: 0; }
+/* Rules: the calendar's come first and plain; one that holds for a single term follows under the same heading, with its
+   term on it. Permission comes before the rest, since it's what stops you first. */
+.perm { border-left: 4px solid var(--gold); padding-left: 0.9rem; margin-left: -0.05rem; }
+.perm p { margin: 0.35rem 0 0; max-width: 62ch; }
+.perm .ask a { overflow-wrap: anywhere; }
+.tonly { margin: 0.55rem 0 0; max-width: 62ch; overflow-wrap: break-word; }
+.tt { display: inline-block; font-size: 0.78rem; font-weight: 700; line-height: 1.45; white-space: nowrap; padding: 0 0.5em; margin-right: 0.25rem; border: 1.5px solid currentColor; border-radius: 0.25rem; color: var(--gold-ink); }
+.cnote { border-left: 4px solid var(--rule); padding: 0.1rem 0 0.1rem 0.9rem; margin: 0.4rem 0 0.9rem; }
+.cnote p { margin: 0.2rem 0 0; overflow-wrap: anywhere; }
+.cnote .cnote-h { margin: 0; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.held { margin: 0.4rem 0 0.9rem; }
 
 .req, .req ul { list-style: none; margin: 0; padding: 0; }
 .req ul { margin: 0.25rem 0 0 0.35rem; padding-left: 0.95rem; border-left: 2px solid var(--rule); }
@@ -247,6 +258,9 @@ h2 { font-size: 1.05rem; font-weight: 700; font-stretch: 87.5%; margin: 2.25rem 
 .sec td { padding: 0.45rem 1rem 0.45rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .sec td:first-child { font-weight: 700; font-stretch: 75%; white-space: nowrap; }
 .sec td:last-child { white-space: nowrap; }
+/* Under a section's own words: whose consent it takes, what it's taught with, the seats held for a group, where it is. */
+.sec td > small { display: block; font-size: 0.82rem; font-weight: 500; font-stretch: 87.5%; line-height: 1.35; color: var(--muted); white-space: normal; }
+.sec td > .rsv { max-width: 17rem; }
 .seats { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
 .meter { width: 3.5rem; height: 0.4rem; background: var(--soft); }
 .meter i { display: block; height: 100%; background: var(--fac); }
@@ -432,6 +446,7 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .tm-l { list-style: none; margin: 0; padding: 0; columns: 22rem; column-gap: 2.5rem; }
 .tm-l li { break-inside: avoid; max-width: none; display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0 0.6rem; align-items: baseline; padding: 0.3rem 0; border-top: 1px solid var(--rule); }
 .tm-l .tm-s { grid-column: 2; color: var(--muted); font-size: 0.88rem; line-height: 1.3; }
+.tm-l .tm-s b { font-weight: 600; color: var(--gold-ink); }
 .tm-l li[hidden], .tm-g[hidden], .tm-jump a[hidden] { display: none; }
 .tm-idx { margin: 2.5rem 0 1rem; }
 .tm-idx h2 { margin: 0 0 0.3rem; }

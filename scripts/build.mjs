@@ -12,10 +12,12 @@ import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
 import { archiveParts, auditAll, kualiParts } from './lib/calendarview.mjs';
 import { finishYear } from './lib/breadth.mjs';
+import { addToSections, loadClasses, noteRules, sectionsFrom } from './lib/classes.mjs';
+import { needsPermission } from './lib/consent.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
-import { officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
+import { addClassTopics, officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
 import { atLaurier, clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, laurierSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { flowSection, loadFlow } from './lib/uwflow.mjs';
@@ -173,6 +175,35 @@ async function main() {
     console.log('UW_API_KEY not set: skipping offering history and seats');
   }
 
+  // What the Schedule of Classes says about each term's classes (data/classes, kept daily by scripts/classes.mjs):
+  // class notes, courses taught together, reserved seats, topics, and which tutorial goes with which lecture. And, for a
+  // term Open Data hasn't published yet, its classes themselves, which Waterloo calls preliminary.
+  const listings = await loadClasses();
+  const goneContacts = new Set(JSON.parse(await readFile('data/classes/contacts.json', 'utf8').catch(() => 'null'))?.gone ?? []);
+  const prelim = {};
+  for (const [term, doc] of listings) {
+    if (Number(term) < Number(curTerm)) continue;
+    if (sections[term] && Object.keys(sections[term]).length) {
+      const total = Object.values(sections[term]).reduce((n, l) => n + l.length, 0);
+      console.log(`Class notes ${term}: read ${doc.read.slice(0, 10)}, ${addToSections(sections[term], doc)} of ${total} sections matched, ${Object.values(doc.courses).filter((c) => c.n).length} courses with a note`);
+    } else if (doc.full && Number(term) > Number(curTerm)) {
+      prelim[term] = sectionsFrom(doc);
+      console.log(`Class notes ${term}: Open Data doesn't have it yet; ${Object.keys(prelim[term]).length} courses on the preliminary schedule`);
+    }
+  }
+  const notesOf = (term, code) => listings.get(term)?.courses[code]?.n ?? [];
+  // Whether a course takes permission that term: 'D' department's, 'I' instructor's consent, 'A' an application or an
+  // audition, or ''. Its sections' own setting first, then the calendar's, then a note that says so for all of it.
+  const permissionIn = (term, code) => {
+    const said = needsPermission(sections[term]?.[code] ?? prelim[term]?.[code], primary.get(code)?.course.consent?.add ?? '');
+    if (said) return said;
+    for (const r of notesOf(term, code).flatMap(noteRules)) {
+      if (r.kind !== 'perm' || /\b\d{3}\b/.test(r.text.replace(/https?:\S+/g, '')) || /\b(?:after|will be|added)\b/i.test(r.text)) continue;
+      return /^department consent/i.test(r.text) ? 'D' : /^instructor consent/i.test(r.text) ? 'I' : /\b(?:application|audition|apply)\b/i.test(r.text) ? 'A' : /^permission numbers? (?:is|are) required/i.test(r.text) ? 'D' : '';
+    }
+    return '';
+  };
+
   // Faculty colour per course, falling back to the subject's most common faculty.
   const facultyOf = new Map();
   const subjectVotes = new Map();
@@ -284,6 +315,11 @@ async function main() {
   const official = officialTopics({ archive: await readJsonFile('data/grad-topics.json', null), entries: await readJsonFile('data/grad-archive/entries.json', {}) });
   const titleOf = (c) => primary.get(c)?.course.title ?? retired.get(c)?.od?.title ?? retired.get(c)?.ga?.latest.title ?? retired.get(c)?.arch?.latest.title ?? null;
   const topics = topicsByCourse(topicFiles, { titleOf, official });
+  // The listing names each section's topic, for the departments that post none and the sections others leave out.
+  for (const [term, doc] of listings) {
+    const n = addClassTopics(topics, term, doc, { titleOf });
+    if (n) console.log(`Topics ${term}: ${n} more from the Schedule of Classes`);
+  }
   // A cross-listed course has its other listings' topics for the terms its own department didn't post.
   for (const [code, { course }] of primary) {
     for (const x of course.crossListed ?? []) {
@@ -366,7 +402,7 @@ async function main() {
     if (!Object.keys(sections[term]).length) continue;
     const dates = termDates(important, term);
     const exams = termExams(await opendata.loadExams(term));
-    const file = plannerData(term, sections[term], { asOf: opendata.sectionsAsOf[term] ?? null, titleOf: (c) => primary.get(c)?.course.title ?? '', dates, exams });
+    const file = plannerData(term, sections[term], { asOf: opendata.sectionsAsOf[term] ?? null, titleOf: (c) => primary.get(c)?.course.title ?? '', dates, exams, permission: (c) => permissionIn(term, c) });
     console.log(`Planner ${term}: ${dates.length} dates, final exams for ${Object.keys(file.x ?? {}).length} courses`);
     pages.push([`timetable/${term}.json`, JSON.stringify(file)]);
     planTerms.push({ term, name: file.name, asOf: file.asOf, from: file.from, courses: Object.keys(file.c).length, has: new Set(Object.keys(file.c)) });
@@ -611,11 +647,15 @@ async function main() {
       ? termWindow.map((term) => {
           const t = offerings.terms[term];
           const future = Number(term) > Number(curTerm);
-          const state = !t?.published ? 'tbd' : t.offered.has(code) ? 'on' : 'off';
-          return { term, state, now: term === curTerm, future };
+          const early = !t?.published && prelim[term] ? { prelim: true } : {};
+          const state = !t?.published ? (prelim[term]?.[code] ? 'on' : 'tbd') : t.offered.has(code) ? 'on' : 'off';
+          return { term, state, now: term === curTerm, future, ...early };
         })
       : null;
-    const sectionsByTerm = Object.entries(sections).map(([term, data]) => ({ term, list: data[code] ?? [], topics: topics.get(code)?.get(term) ?? [] }));
+    // open: whether people can still get into that term's classes, so its own rules belong beside the calendar's.
+    const sectionsByTerm = [...Object.entries(sections).map(([term, data]) => [term, data, false]), ...Object.entries(prelim).map(([term, data]) => [term, data, true])]
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([term, data, early]) => ({ term, list: data[code] ?? [], topics: topics.get(code)?.get(term) ?? [], notes: notesOf(term, code), read: listings.get(term)?.read ?? null, prelim: early, open: opendata.enrolling(term, builtAt) }));
     const leads = leadsList(leadsTo.get(code), (c) => primary.get(c).course.title);
     pages.push([
       `${slug(code)}/index.html`,
@@ -644,6 +684,7 @@ async function main() {
         changeNote: changeNoteFor(code, cat),
         topics: topicsFor(code),
         elsewhere: cat.level === 'grad' ? '' : awayFor(code, course),
+        gone: goneContacts,
       }),
     ]);
     sitemap.push(`/${slug(code)}/`);
@@ -875,8 +916,8 @@ async function main() {
   // A term's courses (/2627f/ Fall 2026, /2627w/, /2627s/): every term since Fall 2001, from the sections above
   // (today's and the next term's), data/terms-od and data/schedules. /f26/ leads to the same page.
   const termLists = new Map();
-  for (const term of termRange('1019', [...Object.keys(sections), ...odTerms.keys(), '1265'].sort().at(-1))) {
-    const list = termCourses(term, schedules, sections[term] ?? null);
+  for (const term of termRange('1019', [...Object.keys(sections), ...Object.keys(prelim), ...odTerms.keys(), '1265'].sort().at(-1))) {
+    const list = termCourses(term, schedules, sections[term] ?? prelim[term] ?? null);
     if (list.courses.length) termLists.set(term, list);
   }
   const termHave = termsWithPages(termLists.keys());
@@ -888,16 +929,16 @@ async function main() {
   const termHrefOf = (code, term) => {
     const base = linkable.href(code);
     if (!base) return null;
-    return sections[term]?.[code]?.length ? `${base}#sec-${term}` : schedules.get(code)?.terms?.[term] ? `${base}#t${term}` : base;
+    return (sections[term]?.[code] ?? prelim[term]?.[code])?.length ? `${base}#sec-${term}` : schedules.get(code)?.terms?.[term] ? `${base}#t${term}` : base;
   };
   const builtPaths = new Set(pages.map(([p]) => p));
   for (const [term, { soon }] of termHave) {
     const list = termLists.get(term) ?? { courses: [], solo: 0 };
     const od = odTerms.get(term);
-    const source = sections[term] && Object.keys(sections[term]).length ? { kind: 'live', asOf: opendata.sectionsAsOf[term] ?? null } : od ? { kind: 'od', final: Boolean(od.final), asOf: od.read } : { kind: 'wclasses' };
+    const source = sections[term] && Object.keys(sections[term]).length ? { kind: 'live', asOf: opendata.sectionsAsOf[term] ?? null } : prelim[term] ? { kind: 'prelim', asOf: listings.get(term).read } : od ? { kind: 'od', final: Boolean(od.final), asOf: od.read } : { kind: 'wclasses' };
     pages.push([
       `${termSlug(term)}/index.html`,
-      termPage({ ...ctxBase, term, courses: list.courses, solo: list.solo, have: termHave, source, note: soon ? '' : shortNote(term, termSize), titleOf, hrefOf: termHrefOf, subjectName: nameOfSubject, subjectHref: termSubjectHref }),
+      termPage({ ...ctxBase, term, courses: list.courses, solo: list.solo, have: termHave, source, note: soon || prelim[term] ? '' : shortNote(term, termSize), titleOf: (c) => titleOf(c) ?? listings.get(term)?.courses[c]?.t ?? null, hrefOf: termHrefOf, permission: (c) => (sections[term] || prelim[term] ? permissionIn(term, c) : ''), subjectName: nameOfSubject, subjectHref: termSubjectHref }),
     ]);
     sitemap.push(`/${termSlug(term)}/`);
     const alias = `${shortSlug(term)}/index.html`;

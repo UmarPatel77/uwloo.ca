@@ -2,9 +2,11 @@
 // the tests (scripts/test.mjs). No DOM here.
 //
 // A course needs one section of each kind it has (LEC, TUT, LAB, TST…). A tutorial or lab goes with the lecture
-// whose associated-class number it shares, or with any lecture when its number is 99 (or 0 or missing: unknown;
-// Open Data gives 0 for every section as of Winter 2027). Sections that meet at the
-// same times are one choice ("LEC 002 or LEC 006"), so the search doesn't try the same timetable twice.
+// whose associated-class number it shares, or with any lecture when its number is 99 (or 0 or missing: unknown).
+// The numbers come from the Schedule of Classes (Open Data gives 0 for every section), and so do two exceptions: a
+// lecture that needs none of some kind ("LEC 081 does not require a TUT"), and one that brings its own ("LEC 010's
+// tutorial is TUT 110"). Sections that meet at the same times are one choice ("LEC 002 or LEC 006"), so the search
+// doesn't try the same timetable twice.
 //
 // The search is depth-first with a bound: every cost below only grows as classes are added, so a partial
 // timetable that already costs more than the worst of the best `keep` found so far is dropped.
@@ -27,7 +29,7 @@ export function dayBit(date) {
 export const maskText = (mask) => DAYS.filter((_, i) => mask & (1 << i)).join('');
 
 /**
- * One section from a term file, [comp, sec, assoc, class, cap, enrolled, meets], with meets as
+ * One section from a term file, [comp, sec, assoc, class, cap, enrolled, meets, more], with meets as
  * [days, start, end] (weekly, the term's usual weeks), [days, start, end, from, to] (weekly, other weeks) or
  * [days, start, end, date] (one day). Times are minutes after midnight.
  *
@@ -35,7 +37,7 @@ export const maskText = (mask) => DAYS.filter((_, i) => mask & (1 << i)).join(''
  * on given dates, say) are gathered by weekday and time into {dates: [...]}: they're classes, on those dates only.
  */
 export function readSection(row, term = {}) {
-  const [comp, sec, assoc = null, cls = null, cap = null, enrl = null, raw = []] = row;
+  const [comp, sec, assoc = null, cls = null, cap = null, enrl = null, raw = [], more = null] = row;
   const meets = [];
   const dated = new Map();
   for (const m of raw) {
@@ -58,7 +60,7 @@ export function readSection(row, term = {}) {
     meets.push(d);
   }
   const full = Number.isFinite(cap) && cap > 0 && Number.isFinite(enrl) && enrl >= cap;
-  return { comp, sec, assoc, cls, cap, enrl, meets, full, online: !meets.length };
+  return { comp, sec, assoc, cls, cap, enrl, meets, full, online: !meets.length, no: more?.n ?? null, rel: more?.r ?? null };
 }
 
 /** Two meetings at the same time on a shared day, in weeks that overlap (on a shared date, for dated ones). */
@@ -80,6 +82,17 @@ const testOverlaps = (meets, placed) => {
 };
 const known = (x) => x != null && x !== 0 && x !== ANY;
 const compatible = (a, b) => !known(a) || !known(b) || a === b;
+/**
+ * Whether a tutorial, lab or test can go with this lecture. sec: a section of kind `comp`; kindRel: the sections of
+ * that kind some lecture brings with it (a lecture that brings one takes no other).
+ */
+function fitsWith(anchor, sec, kindRel) {
+  if (anchor.no?.includes(sec.comp)) return false;
+  if (anchor.rel?.some((n) => kindRel.includes(n))) return anchor.rel.includes(sec.sec);
+  return compatible(anchor.assoc, sec.assoc);
+}
+/** The same for choices (every section in a choice has the same number, and one that's brought is a choice alone). */
+const goes = (anchor, o) => fitsWith(anchor, o.sections[0], o.kindRel);
 
 export const DEFAULTS = { start: null, end: null, off: 0, fewerDays: false, compact: true, lunch: false, skipFull: true, blocks: [], locks: [] };
 
@@ -121,10 +134,13 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
         list = free;
       }
     }
+    // Section numbers of this kind that some lecture brings with it: each its own choice, since they aren't
+    // interchangeable. kindRel: all of them, so a lecture that brings one takes no other.
+    const kindRel = comp === kinds[0] ? [] : [...new Set(all.filter((s) => s.comp === kinds[0]).flatMap((s) => s.rel ?? []))].filter((n) => all.some((s) => s.comp === comp && s.sec === n));
     const groups = new Map();
     for (const s of list) {
-      const key = `${s.assoc}|${s.meets.map((m) => `${m.mask},${m.s},${m.e},${m.from},${m.to}`).join(';')}`;
-      if (!groups.has(key)) groups.set(key, { code, comp, assoc: s.assoc, meets: s.meets, sections: [] });
+      const key = `${s.assoc}|${(s.no ?? []).join()}|${(s.rel ?? []).join()}|${kindRel.includes(s.sec) ? s.sec : ''}|${s.meets.map((m) => `${m.mask},${m.s},${m.e},${m.from},${m.to}`).join(';')}`;
+      if (!groups.has(key)) groups.set(key, { code, comp, assoc: s.assoc, no: s.no, rel: s.rel, kindRel, meets: s.meets, sections: [] });
       groups.get(key).sections.push(s);
     }
     out.opts[comp] = [...groups.values()].map((g) => {
@@ -133,6 +149,23 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
       g.full = g.sections.every((s) => s.full);
       return g;
     });
+  }
+  // A lecture whose own tutorials are all full, blocked off or locked away can't be taken; one that has none of its
+  // own (an online lecture, say) doesn't need any. Which it is goes by every section, not just the ones left.
+  const relOf = (comp) => out.opts[comp][0]?.kindRel ?? [];
+  const lost = new Set();
+  const can = (a) =>
+    kinds.slice(1).every((comp) => {
+      if (out.opts[comp].some((o) => goes(a, o)) || !all.some((s) => s.comp === comp && fitsWith(a, s, relOf(comp)))) return true;
+      lost.add(comp);
+      return false;
+    });
+  const left = out.opts[out.anchor].filter(can);
+  if (left.length) out.opts[out.anchor] = left;
+  else {
+    const again = prefs.skipFull ? buildCourse(code, entry, term, { ...prefs, skipFull: false }) : null;
+    if (again && !again.problem) return { ...again, notes: [...new Set([...out.notes, `Every way to take it has a full section; showing full ones.`])] };
+    out.problem = `blocked:${[...lost][0]}`;
   }
   return out;
 }
@@ -250,7 +283,7 @@ export function solve(courses, prefs = DEFAULTS, { keep = 60, budget = 4_000_000
     for (const o of opts) o.add = optionCost(o, p);
     v.opts = [...opts].sort((a, b) => a.add - b.add);
     // A tutorial that may be skipped (no tutorial goes with some lecture) costs nothing at the least.
-    const skippable = v.dep && v.course.opts[v.course.anchor].some((a) => !opts.some((o) => compatible(a.assoc, o.assoc)));
+    const skippable = v.dep && v.course.opts[v.course.anchor].some((a) => !opts.some((o) => goes(a, o)));
     v.min = skippable || !v.opts.length ? 0 : v.opts[0].add;
   }
   const suffix = new Array(vars.length + 1).fill(0);
@@ -317,7 +350,7 @@ export function solve(courses, prefs = DEFAULTS, { keep = 60, budget = 4_000_000
     }
     const v = vars[i];
     const a = v.dep ? anchorOf.get(v.course.code) : null;
-    const list = v.dep ? v.opts.filter((o) => compatible(a.assoc, o.assoc)) : v.opts;
+    const list = v.dep ? v.opts.filter((o) => goes(a, o)) : v.opts;
     if (!list.length) {
       // Nothing of this kind goes with the lecture picked (an online lecture without a tutorial, say).
       if (v.dep) visit(i + 1, add);
@@ -355,18 +388,40 @@ export function explain(courses, prefs = DEFAULTS) {
 }
 
 /**
- * The other choices for one pick in a timetable: each with what it would clash with, if anything.
- * → [{opt, clash: pick or null}], the current choice first.
+ * The other choices for one pick in a timetable: each with what it would clash with, if anything, and the timetable it
+ * makes. Another lecture brings its own tutorial, lab or test when the ones picked don't go with it, and drops the
+ * ones it doesn't need. → [{opt, clash: pick or null, picks, brings: [option]}], the current choice first.
  */
 export function alternatives(courses, picks, index) {
   const pk = picks[index];
   const course = courses.find((c) => c.code === pk.code);
   if (!course) return [];
   const others = picks.filter((_, i) => i !== index);
+  const clashWith = (o, list) => list.find((x) => clashesAny(o.meets, x.opt.meets)) ?? null;
+  const swap = (opt) => picks.map((p, i) => (i === index ? { ...p, opt } : p));
+  const result = (o) => {
+    if (o === pk.opt) return { opt: o, clash: null, picks, brings: [] };
+    if (course.anchor !== pk.comp) return { opt: o, clash: clashWith(o, others), picks: swap(o), brings: [] };
+    const rest = others.filter((x) => x.code !== pk.code);
+    const mine = [{ ...pk, opt: o }];
+    const brings = [];
+    let clash = clashWith(o, rest);
+    for (const comp of course.kinds.slice(1)) {
+      const fits = course.opts[comp].filter((x) => goes(o, x));
+      if (!fits.length) continue;
+      const now = others.find((x) => x.code === pk.code && x.comp === comp);
+      const kept = now && fits.includes(now.opt) && !clashWith(now.opt, [...rest, ...mine]);
+      const next = kept ? now.opt : fits.find((x) => !clashWith(x, [...rest, ...mine]));
+      if (!next) clash ??= clashWith(fits[0], [...rest, ...mine]);
+      else if (!kept) brings.push(next);
+      mine.push({ code: pk.code, comp, opt: next ?? fits[0] });
+    }
+    const at = picks.findIndex((x) => x.code === pk.code);
+    return { opt: o, clash, picks: [...picks.slice(0, at), ...mine, ...picks.slice(at).filter((x) => x.code !== pk.code)], brings };
+  };
   const anchor = course.anchor === pk.comp ? null : others.find((x) => x.code === pk.code && x.comp === course.anchor)?.opt;
-  const deps = course.anchor === pk.comp ? others.filter((x) => x.code === pk.code) : [];
   return course.opts[pk.comp]
-    .filter((o) => (anchor ? compatible(anchor.assoc, o.assoc) : deps.every((d) => compatible(o.assoc, d.opt.assoc))))
-    .map((o) => ({ opt: o, clash: o === pk.opt ? null : (others.find((x) => clashesAny(o.meets, x.opt.meets)) ?? null) }))
+    .filter((o) => !anchor || goes(anchor, o))
+    .map(result)
     .sort((a, b) => (a.opt === pk.opt ? -1 : b.opt === pk.opt ? 1 : (a.clash ? 1 : 0) - (b.clash ? 1 : 0)));
 }

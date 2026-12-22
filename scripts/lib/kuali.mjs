@@ -4,6 +4,7 @@
 //   GET /course/{catalogId}/{pid}         one course: description, credits, requisites, notes…
 // Human pages: https://uwaterloo.ca/academic-calendar/undergraduate-studies/catalog
 //              https://uwaterloo.ca/academic-calendar/graduate-studies/catalog
+import { calendarConsent } from './consent.mjs';
 import { getJson, pool, readCache, refreshDue, SkipError, writeCache } from './http.mjs';
 import { kualiToTree, norm, treeSignature } from './requisites.mjs';
 import { termCode, termFrom, yearCodeFor, yearLabel } from './terms.mjs';
@@ -144,6 +145,7 @@ function normalizeCourse(entry, detail) {
     prereq,
     coreq,
     antireq,
+    consent: calendarConsent(d), // {add, drop}: whose consent it takes to enrol, and to drop
     crossListed: [...new Set((d.crossListedCourses ?? []).map((x) => String(x.__catalogCourseId ?? '').replace(/\s+/g, '').toUpperCase()))].filter(
       (c) => c && c !== code,
     ),

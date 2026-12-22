@@ -2,7 +2,9 @@
 // The searching happens in the browser: site/timetable/solve.js, run by site/timetable/planner.js.
 //
 // /timetable/{term}.json: {term, name, asOf, from, to, c: {CS136: [title, sections]}}
-//   section: [comp, sec, assoc, class, cap, enrolled, meets]
+//   section: [comp, sec, assoc, class, cap, enrolled, meets, more?]
+//     more: {n: ['TUT'], the kinds it doesn't need; r: ['101'], the section numbers that come with it}
+//   a course that takes permission has a third element: 'D' department, 'I' instructor, 'A' an application
 //   meet:    [days, start, end]            weekly, over the term's usual weeks (from–to)
 //            [days, start, end, from, to]  weekly, over other weeks
 //            [days, start, end, date]      one day (a test, say)
@@ -19,7 +21,7 @@ const minutes = (hhmm) => {
 };
 
 /** One term's sections (opendata.loadSections' shape) → the planner's file for that term. */
-export function plannerData(term, sections, { asOf = null, titleOf = () => '', dates = [], exams = {} } = {}) {
+export function plannerData(term, sections, { asOf = null, titleOf = () => '', dates = [], exams = {}, permission = () => '' } = {}) {
   // The term's usual weeks: the commonest date range of weekly meetings. Others are written out.
   const weeks = new Map();
   for (const list of Object.values(sections))
@@ -45,8 +47,10 @@ export function plannerData(term, sections, { asOf = null, titleOf = () => '', d
           return (m.from ?? null) === from && (m.to ?? null) === to ? [mask, st, en] : [mask, st, en, m.from ?? null, m.to ?? null];
         })
         .filter(Boolean),
+      ...(s.no?.length || s.rel?.length ? [{ ...(s.no?.length ? { n: s.no } : {}), ...(s.rel?.length ? { r: s.rel } : {}) }] : []),
     ]);
-    if (rows.length) c[code] = [titleOf(code) ?? '', rows];
+    const ask = permission(code);
+    if (rows.length) c[code] = [titleOf(code) ?? '', rows, ...(ask ? [ask] : [])];
   }
   // The term's dates and its courses' final exams (Open Data), for the calendar file.
   const x = Object.fromEntries(Object.entries(exams).filter(([code]) => c[code]));

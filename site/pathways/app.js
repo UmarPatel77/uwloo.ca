@@ -1376,7 +1376,7 @@ function readCoursePage(html) {
   const subject = [...doc.querySelectorAll('.course-head .facts > div')].find((d) => txt(d.querySelector('dt')) === 'Subject')?.querySelector('a');
   const flow = link([...doc.querySelectorAll('ul.out a')].find((a) => /UW Flow/i.test(txt(a))));
   return {
-    desc: txt(q('article.course > p.desc')),
+    desc: txt(q('article.course p.desc')),
     ran: txt(q('.og-sum')),
     last: ran[0] ? { title: ran[0].title, seats } : null,
     taught,
@@ -1934,6 +1934,8 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
   const seasons = ['Fall', 'Winter', 'Spring'].map((x, k) => `<span class="pw-season${sn[k] ? '' : ' none'}" title="${esc(`${x}: ${plural(sn[k], 'term')} with sections in the last 4 years`)}">${x}<b>${sn[k]}</b></span>`).join('');
   const pre = reqText(c?.[2]);
   const co = reqText(c?.[3]);
+  // Whose consent it takes to enrol (the calendar's rule; one term's own is on its page).
+  const ask = { D: 'Department', I: 'Instructor' }[c?.[11]];
   const anti = (c?.[4] || []).map(fmt).join(', ');
   // A code it used to have, or has now, isn't a listing beside it: that's said under Changed.
   const cross = (c?.[6] || []).filter((x) => !formerOf(code, x)).map(fmt).join(', ');
@@ -1973,7 +1975,7 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
 <p class="pw-dsub">${c ? `${units(c[1])} units · ` : ''}<b>${esc(where)}</b> <span class="pw-seasons" aria-label="Terms with sections in the last 4 years">${seasons}</span> ${acts}${at && liveOn() ? ' <span class="t pw-linkkey">In the grid: <i style="background:var(--d1)"></i>what it needs <i style="background:var(--d2)"></i>what needs it</span>' : ''}</p></div>
 <div class="pw-dcols"><div class="pw-dmain">
 <div id="pw-dpage" data-code="${esc(code)}">${pagePart(code)}</div>
-${pre || co || anti || cross || chgRow ? `<dl class="pw-reqs">${chgRow}${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}
+${ask || pre || co || anti || cross || chgRow ? `<dl class="pw-reqs">${chgRow}${ask ? `<dt>Permission</dt><dd>${ask} consent to enrol: you can’t add it on Quest yourself. <a href="/${code.toLowerCase()}/#perm-h">Who to ask</a></dd>` : ''}${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}
 ${status}${at ? clearPart(code, at) : ''}${at ? overridePart(code, f) : ''}${at && !(failed(g) && !f?.o?.x) ? awayPart(code, f) : ''}${gradeBox}</div>
 <div class="pw-dside">${c ? countsPart(code, key) : ''}${c ? leadsPart(code) : ''}</div></div></div>`;
 }

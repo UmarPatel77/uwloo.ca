@@ -33,8 +33,11 @@ async function writeJson(path, value) {
   await rename(`${path}.part`, path);
 }
 
-/** Fetching: robots.txt per host, a pause between requests to one host. → get(url) → {status, url, html} */
-export function fetcher({ fetchImpl = fetch, pause = PAUSE_MS, log = console } = {}) {
+/**
+ * Fetching: robots.txt per host, a pause between requests to one host. → get(url) → {status, url, html}
+ * ua: the reader's own name; decode: (bytes, content type) → text, for a site that isn't UTF-8 (scripts/classes.mjs).
+ */
+export function fetcher({ fetchImpl = fetch, pause = PAUSE_MS, log = console, ua = UA, decode = null } = {}) {
   const robots = new Map();
   const last = new Map();
   const allowed = async (url) => {
@@ -42,7 +45,7 @@ export function fetcher({ fetchImpl = fetch, pause = PAUSE_MS, log = console } =
     if (!robots.has(origin)) {
       let groups = [];
       try {
-        const r = await fetchImpl(`${origin}/robots.txt`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(30_000) });
+        const r = await fetchImpl(`${origin}/robots.txt`, { headers: { 'user-agent': ua }, signal: AbortSignal.timeout(30_000) });
         // No robots.txt (a 404) allows everything; any other failure allows nothing, to be safe.
         if (r.ok) groups = parseRobots(await r.text());
         else if (r.status !== 404 && r.status !== 410) groups = [{ agents: ['*'], rules: [{ path: '/', allow: false }], delay: null }];
@@ -53,7 +56,7 @@ export function fetcher({ fetchImpl = fetch, pause = PAUSE_MS, log = console } =
       robots.set(origin, groups);
     }
     const groups = robots.get(origin);
-    return { ok: robotsAllows(groups, pathname + search, UA), delay: (robotsDelay(groups, UA) ?? 0) * 1000 };
+    return { ok: robotsAllows(groups, pathname + search, ua), delay: (robotsDelay(groups, ua) ?? 0) * 1000 };
   };
   return async (url) => {
     const rule = await allowed(url);
@@ -63,8 +66,9 @@ export function fetcher({ fetchImpl = fetch, pause = PAUSE_MS, log = console } =
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     last.set(origin, Date.now());
     try {
-      const r = await fetchImpl(url, { headers: { 'user-agent': UA, accept: 'text/html' }, redirect: 'follow', signal: AbortSignal.timeout(45_000) });
-      return { status: r.status, url: r.url || url, html: r.ok ? await r.text() : '' };
+      const r = await fetchImpl(url, { headers: { 'user-agent': ua, accept: 'text/html' }, redirect: 'follow', signal: AbortSignal.timeout(45_000) });
+      const body = !r.ok ? '' : decode ? decode(Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') ?? '') : await r.text();
+      return { status: r.status, url: r.url || url, html: body };
     } catch (err) {
       return { status: `error: ${err.message}`, url, html: '' };
     }

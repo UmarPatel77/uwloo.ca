@@ -41,10 +41,10 @@ function caveat(d) {
   if (from === 'opendata' && to === 'opendata') return `Both years are Waterloo’s course catalog from UW Open Data, standing in for calendars uwloo can’t read: it has no units, so unit changes can’t show.`;
   if (from === 'opendata') return `${od(d.from)}. It lists courses the calendar didn’t print and has no units, so this year shows only what’s sure: codes that changed (the registrar’s course ID says so) and titles.`;
   if (to === 'opendata') return `${od(d.to)}.`;
-  if (from !== to) return `${esc(d.from.label)} is the old calendar and ${esc(d.to.label)} the new one, which write requisites differently, so requisite changes can’t show for this year. Units, codes, titles and cross-listings can.`;
+  if (from !== to) return `${esc(d.from.label)} is the old calendar and ${esc(d.to.label)} the new one, which write requisites differently, so requisite changes can’t show for this year. Units, codes, titles, cross-listings and consent to enrol can.`;
   return '';
 }
-const SKIPPED = { units: 'units', listings: 'cross-listings', titles: 'titles', requisites: 'requisites', courses: 'which courses are new or gone' };
+const SKIPPED = { units: 'units', consent: 'consent to enrol', listings: 'cross-listings', titles: 'titles', requisites: 'requisites', courses: 'which courses are new or gone' };
 /** The kinds of change a year leaves out because the two years' data didn't line up (changes.mjs's skipped). */
 const skippedNote = (d) => (d.skipped?.length ? `Not compared for this year: ${and(d.skipped.map((s) => SKIPPED[s.kind]))}. The two calendars’ data didn’t line up there (far more differences than a calendar changes in a year), so uwloo doesn’t show them as changes.` : '');
 
@@ -57,6 +57,7 @@ export function statWords(d) {
     s.renumbered && `${plural(s.renumbered, 'code')} renumbered`,
     s.gone && `${plural(s.gone, 'course')} gone`,
     s.new && `${plural(s.new, 'new course')}`,
+    s.consent && `consent to enrol added or dropped for ${plural(s.consent, 'course')}`,
     s.named && `${plural(s.named, 'course')} renamed`,
     s.reqs && `${plural(s.reqs, 'course')} with requisites changed`,
   ].filter(Boolean);
@@ -75,7 +76,7 @@ function line(e, known, { id = true } = {}) {
 }
 
 /** A course whose requisites changed and nothing else: these share one line in a subject's list. */
-const reqsOnly = (e) => e.state === 'same' && e.reqs && !e.units && !e.gained && !e.lost && !e.named;
+const reqsOnly = (e) => e.state === 'same' && e.reqs && !e.units && !e.gained && !e.lost && !e.named && !e.consent;
 /**
  * A subject's changes as list items: a line for each course with something to say, then the courses whose
  * requisites changed and nothing else on one line (a calendar that adds a plan to "Enrolled in…" touches every
@@ -191,7 +192,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
   const body = split(
     `<header class="cal-head">
   <h1>Calendar Changes</h1>
-  <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles and requisites.</p>
+  <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles, requisites and consent to enrol.</p>
   ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
 <ul class="plinks chg-years">${rows}</ul>`,
@@ -210,7 +211,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <li>A new code: <code>was</code>, the codes the course had before; <code>listing_of</code>, the course it’s another listing of</li>
 <li>A code that’s gone: <code>now</code>, the codes it carries on under; <code>how</code>, <code>renumbered</code> or <code>listing</code> (its other listing stays)</li>
 <li><code>basis</code>, how uwloo knows a renumbered course is the same one: <code>course id</code>, <code>formerly</code> (the new course says so) or <code>title</code> (the same title, and the same number or subject: an inference, so check it)</li>
-<li><code>units</code>: before and after; <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
+<li><code>units</code>: before and after; <code>consent</code>: whose consent it took to enrol, before and after (<code>department</code>, <code>instructor</code> or <code>null</code>); <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
 </ul>
 <p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t. Unofficial, like the page.</p>
 </section>`,

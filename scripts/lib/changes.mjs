@@ -2,14 +2,15 @@
 // course page's list of calendar versions, and what Pathways flags for someone following an older calendar.
 //
 // Calendars come in three kinds, and only some things compare across them:
-//   kuali      2024–25 on: units, cross-listings, requisite trees, and an ID of its own for each listing (pid)
+//   kuali      2024–25 on: units, cross-listings, requisite trees, whose consent it takes, and an ID of its own for each listing (pid)
 //   calendar   2022–23 and 2023–24 (ucalendar): units, cross-listings (notes, and the registrar's course ID),
-//              requisites as the calendar's notes
+//              consent and requisites as the calendar's notes
 //   opendata   2020–21 and 2021–22 (UW Open Data's course catalog standing in): no units, cross-listings by
 //              course ID, requisites as Open Data's text; it lists courses the calendar didn't print
 // Units, titles and cross-listings compare across all of them (units only where both years give them). Requisites
 // compare only like with like. Which courses are new or gone compares only between two real calendars, or two
 // Open Data years: across the two, the lists differ for reasons that aren't changes.
+import { notesConsent } from './consent.mjs';
 import { CODE_RE, norm } from './requisites.mjs';
 
 const REQ_NOTE = /^[([]?\s*(pre|co|anti)[-\s]?req/i;
@@ -20,6 +21,9 @@ const sortCodes = (list) => uniq(list).sort(byCode);
 
 /** How a calendar's course records were made, for what compares with what. */
 export const kindOf = (cat) => (cat.kind === 'oldug' || cat.kind === 'old' ? (cat.source === 'opendata' ? 'opendata' : 'calendar') : 'kuali');
+
+/** Whose consent a course takes to enrol, in any kind of calendar that says: 'D', 'I', '' (none), or null (it can't say). */
+export const consentOf = (c, kind) => (kind === 'opendata' ? null : ((kind === 'kuali' ? c.consent : notesConsent(c.notes))?.add ?? null));
 
 /** A title as it compares: case, punctuation and "&" aside. */
 export const titleKey = (t) =>
@@ -137,6 +141,7 @@ function idGroups(cat) {
  *     of: [codes]      new: the course it's another listing of (a cross-listing added)
  *     to: [codes]      gone: the codes it carries on under; how: 'renumbered' | 'listing' (its other listing stays)
  *     units: [a, b], gained: [codes], lost: [codes] (cross-listings), named: [old title, new title],
+ *     consent: ['D' | 'I' | '', …] (whose consent it took to enrol, and takes),
  *     reqs: ['pre', 'co', 'anti'] (the parts that changed)}
  */
 export function diffCatalogs(prev, next) {
@@ -223,6 +228,11 @@ export function diffCatalogs(prev, next) {
   // (A course whose units vary, "0.5 to 2.5", has no one number to compare; nor one a calendar prints as 0.00,
   // which Kuali leaves blank.)
   const unitsOf = (a, b) => (a.units > 0 && b.units > 0 && !a.unitsVary && !b.unitsVary && Math.abs(a.units - b.units) > 1e-9 ? [a.units, b.units] : null);
+  const consentsOf = (a, b) => {
+    const x = consentOf(a, kp);
+    const y = consentOf(b, kn);
+    return x != null && y != null && x !== y ? [x, y] : null;
+  };
   const titlesOf = (a, b) => (titleKey(a.title) && titleKey(b.title) && titleKey(a.title) !== titleKey(b.title) ? [a.title, b.title] : null);
   for (const code of fresh) {
     const more = {};
@@ -233,6 +243,7 @@ export function diffCatalogs(prev, next) {
       const b = B.get(code);
       if (a && !a.detailMissing && !b.detailMissing) {
         if (unitsOf(a, b)) more.units = unitsOf(a, b);
+        if (consentsOf(a, b)) more.consent = consentsOf(a, b);
         if (titlesOf(a, b)) more.named = titlesOf(a, b);
       }
     } else if (!listing) continue;
@@ -254,6 +265,7 @@ export function diffCatalogs(prev, next) {
       continue;
     }
     if (unitsOf(a, b)) more.units = unitsOf(a, b);
+    if (consentsOf(a, b)) more.consent = consentsOf(a, b);
     // Cross-listings, a renumbered partner read as the same partner. Without a full list on both sides (an Open
     // Data year against a calendar), a partner missing from the other list isn't one that left.
     const before = sortCodes(xA.get(code).map(map));
@@ -282,11 +294,12 @@ export function diffCatalogs(prev, next) {
     skipped.push({ kind, n });
     for (const [code, e] of [...items]) {
       strip(e);
-      if (e.state === 'same' && !e.units && !e.gained && !e.lost && !e.named && !e.reqs) items.delete(code);
+      if (e.state === 'same' && !e.units && !e.gained && !e.lost && !e.named && !e.reqs && !e.consent) items.delete(code);
     }
   };
   drop('units', count((e) => e.units), Math.max(25, both * 0.02), (e) => delete e.units);
   drop('listings', count((e) => e.state === 'same' && (e.gained || e.lost)), Math.max(60, both * 0.06), (e) => (delete e.gained, delete e.lost));
+  drop('consent', count((e) => e.consent), Math.max(60, both * 0.03), (e) => delete e.consent);
   drop('titles', count((e) => e.named), Math.max(150, both * 0.12), (e) => delete e.named);
   drop('requisites', count((e) => e.reqs), Math.max(300, both * 0.35), (e) => delete e.reqs);
   // Courses new and gone: then only a code that changed (the course ID says so) is news.
@@ -307,6 +320,7 @@ export function diffCatalogs(prev, next) {
     units: all.filter((x) => x.units).length,
     listings: all.filter((x) => x.gained || x.lost || x.of || x.how === 'listing').length,
     named: all.filter((x) => x.named).length,
+    consent: all.filter((x) => x.consent).length,
     reqs: all.filter((x) => x.reqs).length,
     courses: all.length,
   };
@@ -319,6 +333,7 @@ export const diffAll = (catalogs) => catalogs.slice(1).map((next, i) => diffCata
 // ---------------- in words ----------------
 
 const units = (u) => Number(u).toFixed(2);
+const CONSENT_WORD = { D: 'department', I: 'instructor' };
 const REQ_WORD = { pre: 'prerequisites', co: 'corequisites', anti: 'antirequisites' };
 const and = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 
@@ -336,6 +351,7 @@ export function phrases(e, fmt = (c) => c) {
   }
   if (e.state === 'new') out.push(e.was ? `was ${and(e.was.map(fmt))}` : e.of ? `a new listing of ${and(e.of.map(fmt))}` : 'new');
   if (e.units) out.push(`${units(e.units[1])} units (was ${units(e.units[0])})`);
+  if (e.consent) out.push(e.consent[1] ? `now takes ${CONSENT_WORD[e.consent[1]]} consent${e.consent[0] ? ` (was ${CONSENT_WORD[e.consent[0]]})` : ''}` : `no longer takes ${CONSENT_WORD[e.consent[0]]} consent`);
   if (e.lost) out.push(`no longer also ${and(e.lost.map(fmt))}`);
   if (e.gained) out.push(`now also ${and(e.gained.map(fmt))}`);
   if (e.named) out.push(`renamed from “${e.named[0]}”`);
@@ -352,7 +368,7 @@ export function phrases(e, fmt = (c) => c) {
  *                                   stays); and how uwloo knows it's the same course: 'course id' (the registrar's
  *                                   or the calendar's own ID), 'formerly' (the new course says "Formerly …") or
  *                                   'title' (same title, and the same number or subject: an inference)
- *   units: [before, after], title_was, listings_gained, listings_lost, requisites_changed: ['pre', 'co', 'anti']
+ *   units: [before, after], consent: [before, after] ('department', 'instructor' or null), title_was, listings_gained, listings_lost, requisites_changed: ['pre', 'co', 'anti']
  */
 export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {}) {
   const A = d.from.courses;
@@ -378,6 +394,7 @@ export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {})
         if (how.length) out.basis = how.includes('title') ? 'title' : how.includes('formerly') ? 'formerly' : 'course id';
       }
       if (e.units) out.units = e.units;
+      if (e.consent) out.consent = e.consent.map((x) => CONSENT_WORD[x] ?? null);
       if (e.named) out.title_was = e.named[0];
       if (e.gained) out.listings_gained = e.gained;
       if (e.lost) out.listings_lost = e.lost;

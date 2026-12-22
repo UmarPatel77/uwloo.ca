@@ -75,13 +75,14 @@ uwloo./[2627≥YYyy≥5758]/[subj] uses new course index uwaterloo.ca/academic-c
 | --- | --- | --- |
 | Kuali catalog API (`uwaterloocm.kuali.co/api/v1/catalog`), the JSON behind `uwaterloo.ca/academic-calendar/undergraduate-studies/catalog` | Every undergraduate and graduate course, description, requisite, note, and cross-listing, for each calendar year (undergrad) and term (grad) | None |
 | UW Open Data API v3 (`openapi.data.uwaterloo.ca/v3`) | Which terms a course ran in, faculty, sections and seats for the current and next term | Free, optional |
+| Schedule of Classes (`classes.uwaterloo.ca`; no `robots.txt`, checked December 2026) | Class notes, "Held With", reserved seats, section topics, which tutorial goes with which lecture, and a term's classes before Open Data has them: see [Class notes and permission to enrol](#class-notes-and-permission-to-enrol). Waterloo says it will be retired one day; pages keep the last copy | None |
 | UW Flow's GraphQL API (`uwflow.com/graphql`) | Ratings and the most helpful comments on course pages | None |
 
 "When it runs" (the term strip and "Ran in N of the last 7 terms") comes from `ClassSchedules/{term}`, the terms a course had sections scheduled. It doesn't use the terms field in the course catalog, which lists the terms a course could be offered, not the ones it ran: AMATH 343 is listed for Fall 2025 through Fall 2026 but ran only in Fall 2025. A term with no class schedule counts as unknown, never as "not offered": ahead, it says the schedule isn't out yet, and a past term whose schedule came back empty is asked for again on later builds.
 
-Pages link out to the Schedule of Classes, Quest Class Search, acal, the official calendar entry, course outlines on outline.uwaterloo.ca, and WClasses (wclasses.vercel.app: every section back to 2004, with instructors up to about 2022; it stopped updating in early 2026). Those sites are linked, not scraped: the Schedule of Classes disallows automated access and is being retired, Quest needs a session, and outline.uwaterloo.ca needs a UW login and disallows automated access.
+Pages link out to Quest Class Search, acal, the official calendar entry, course outlines on outline.uwaterloo.ca, and WClasses (wclasses.vercel.app: every section back to 2004, with instructors up to about 2022; it stopped updating in early 2026). Those sites are linked, not read: Quest needs a session, and outline.uwaterloo.ca needs a UW login.
 
-Open Data withholds instructor names and rooms and can trail Quest by up to two days, so the sections table says so and links to the Schedule of Classes for the live view.
+Open Data withholds instructor names and rooms and can trail Quest by up to two days, so the sections table says so, links to the Schedule of Classes for the live view, and to Quest for instructors and rooms (the Schedule of Classes dropped both).
 
 ## Setup
 
@@ -203,23 +204,46 @@ It was at `/calendar/` until November 2026. That address is still a page (`plann
 
 Add up to 8 courses and uwloo tries every combination of their sections, then shows the timetables that fit, best first. It covers the terms Open Data has sections for (this term, and next term once it's published). It opens on next term, unless this term started under three weeks ago.
 
-- **What counts as a timetable:** one section of each kind a course has (lecture, tutorial, lab, test…). A tutorial or lab goes with the lecture that has the same associated-class number, or with any lecture when its number is 99, the same rule Quest uses. Open Data gives 0 for every section (checked for Winter 2027), so for now any tutorial goes with any lecture; Quest has the final say. Classes can't overlap; ones in different weeks (a lab in the first half of the term, or labs on given dates) can. A test that overlaps a class or another test is allowed but ranked lower and flagged, since instructors arrange another sitting.
+- **What counts as a timetable:** one section of each kind a course has (lecture, tutorial, lab, test…). A tutorial or lab goes with the lecture that has the same associated-class number, or with any lecture when its number is 99, the same rule Quest uses. Open Data gives 0 for every section, so the numbers come from the Schedule of Classes (see [Class notes and permission to enrol](#class-notes-and-permission-to-enrol)); before they did, 41 Winter 2027 courses could be given a tutorial from the wrong lecture. A lecture whose note says it needs none ("LEC 081 does not require a TUT nor a TST") has none, one that brings its own tutorial takes only that, and one whose own tutorials are all full isn't offered without. Quest has the final say. Classes can't overlap; ones in different weeks (a lab in the first half of the term, or labs on given dates) can. A test that overlaps a class or another test is allowed but ranked lower and flagged, since instructors arrange another sitting.
 - **Best first:** fewer early and late classes (or none before/after the times you pick), the days you want off, short gaps, a free 45 minutes for lunch if you ask, fewer days on campus if you ask, and sections with seats left. Full sections are skipped unless a kind has nothing else.
 - **Busy times:** "Block off time", then drag down a day on the timetable, or pick a day and times. No section that meets in a busy time is used.
-- **Swap and lock:** each section in the table has a menu of the others that fit (ones that would clash say what with). "Lock" keeps a section in every timetable.
+- **Swap and lock:** each section in the table has a menu of the others that fit (ones that would clash say what with); another lecture brings its own tutorial along. "Lock" keeps a section in every timetable.
 - **Out:** "Copy class numbers" for Quest's shopping cart, an `.ics` file for Google, Apple or Outlook calendars, and a link. In the calendar file, weekly classes repeat over their weeks, skipping the term's days off (holidays, closures, reading week, study days, from Open Data's important dates); on a make-up day ("Tuesday April 6 follows a Friday schedule") the Friday classes meet and the Tuesday ones don't. With "with the term's dates" ticked, every date the University lists for undergraduates that term is an all-day event: classes begin and end, the add and drop deadlines (WD, WF), fee and refund deadlines, the exam schedule's release, the exam period and grades. Final exams for the courses picked (the lecture's section when the exam names sections) come in as events once Open Data has the term's exam schedule; they're listed under the timetable too, and the term's dates are in a list below the buttons. Everything you pick is in the address (`/timetable/?t=1271&c=CS136,MATH138&off=16`), so the link opens the same timetables.
 
 - **Finding it:** "Timetable" in every page's header, with how many courses are in your plan. Each course page with sections has "+ Add to Winter 2027 timetable" under its title, which adds it without leaving the page (or says it isn't scheduled that term, and offers the term it is in). The home page links it too.
 - **Saved in your browser:** one plan per term (`site/timetable/plans.js`, localStorage `uwloo.plans`). A link to someone else's timetable is shown as it is, and only replaces your plan for that term once you change something.
 
 The build writes one file per term, `/timetable/{term}.json`, from the same Open Data sections the course pages show, so seats are as of the last build. The search runs in the browser (`site/timetable/solve.js`, in a worker), so nothing about anyone's plan is sent anywhere. 
+
+## Class notes and permission to enrol
+
+Which courses need the department's or the instructor's consent, and everything else about getting in that's true for one term only. Four sources, each for what only it knows:
+
+| Source | What it gives | How often |
+| --- | --- | --- |
+| Academic Calendar (Kuali, 2024–25 on; the older calendars' "Department Consent Required" line) | The course's own rule, to enrol and to drop | With the calendars |
+| UW Open Data | Each section's own setting, which overrides the course's | Daily |
+| Schedule of Classes (`classes.uwaterloo.ca`) | Class notes, "Held With", reserved seats, each section's topic, campus, and associated classes | Daily, `classes.yml` → `data/classes/{term}.json` |
+| Each faculty's page on overrides | Who to ask: the office's address for each subject | A table in `scripts/lib/consent.mjs`; each address checked weekly against its page |
+
+**On a course page**, rules that always hold and rules for one term share a heading but never a line. "Permission to enrol" comes first, since it's what stops you first; then prerequisites, corequisites and antirequisites. Under each, the calendar's rule, then anything only one term asks for, tagged "Winter 2027 only": PHYS 391's note asks for a corequisite, AFM 415's asks for AFM 416 when the calendar has none, BIOL 302 adds consent on January 18. A note that only repeats the calendar isn't tagged as the term's. These show while people can still get into the term; the note itself, whole, stays with that term's sections, where "Taught together with GA 400" (its "Held With" line), reserved seats and unreserved seats left (The Centre's formula) are too.
+
+- **Who to ask:** the class note's own address if it has one, then the office the faculty's page gives for the subject, then the page. Offices only: where a page names a person, uwloo links the page. An address that's gone from its page isn't shown (`data/classes/contacts.json`).
+- **Reading the listing:** `scripts/classes.mjs`, one request at a time with a second between, under its own name. The site has no `robots.txt`. A subject with no classes is asked again weekly, a term past its add period weekly. A page that fails keeps its last copy, eight failures in a row stop the run, and a term that lost 40% of its courses overnight isn't saved. Times are written without am or pm, so an 8 pm class can't be told from an 8 am one: Open Data's times are used wherever it has them.
+- **Certificates:** the site leaves out part of its certificate chain, like `ucalendar`. The workflow fetches the missing piece from the address the certificate itself names; checking stays on.
+- **By hand:** Actions → Class notes → Run workflow, or `node scripts/classes.mjs --terms 1271`.
+
+Consent added or dropped between calendars is in [Calendar changes](#calendar-changes-changes), and Pathways says on a course's card when it takes consent, and doesn't pick such a course when another would do.
+
 ## A term's courses (`/2627w/`)
 
 One page a term, for every term since Fall 2001: every course with a class that term, by subject, with how many lectures (or seminars, labs…) and how many of their seats were filled. The address is the academic year and the term's letter: `/2627f/` Fall 2026, `/2627w/` Winter 2027, `/2627s/` Spring 2027. `/f26/` and the other ways a term gets written (`/W27`, `/winter-2027`) lead there, and so does typing `w27` in the header's box. The list of every term is at the end of `/timetable/`, a year a line, and the two newest are linked under its heading.
 
 - **Where the classes come from:** the term in progress and the next, from UW Open Data at build time (seats as of that day, and an "Open seats only" box); Fall 2025 on, the weekly saved copy (`data/terms-od`); before that, WClasses (`data/schedules`). Only a course's main sections count (its lectures, or its seminars where it has no lectures), as on its page. A course offered only by individual arrangement (one seat) isn't listed; the page says how many.
 - **A short term says so:** a term with under half the courses its season usually has (the median of every fall, say) is marked incomplete. That's Fall 2001 to Winter 2004, which WClasses has little of, and Fall 2024, which it mostly missed.
-- **Not out yet:** the rest of the newest term's academic year gets a page that says its classes aren't out yet, and links what ran a year before. It fills in on the first build after Open Data has them.
+- **Preliminary:** a term Open Data doesn't have yet but the Schedule of Classes already lists (Spring 2027 in December) shows from there, marked preliminary, with seats but no enrolment.
+- **Permission:** a course that takes the department's or instructor's consent that term, or an application, says so, and "No permission needed" leaves those out.
+- **Not out yet:** a term neither has gets a page that says its classes aren't out yet, and links what ran a year before.
 - **Finding a course:** letters then a number ("cs 2", "math13") is the start of a code; anything else matches words in the code and title from their start ("linear algebra", "psych"). Levels: 100s to 400s, and 500 and up. Without a script, the whole list shows.
 - Each course links to its page at that term (`/cs135/#t1269`, or `#sec-1271` for a term with today's sections), and each subject to that year's calendar page for it.
 
@@ -350,7 +374,7 @@ Some of these pages no longer show their older terms: Religion, Culture, and Spi
 
 **Where it shows:** a course's page has "Topics": this term's and next term's offerings first (section, topic linked to its course site, who teaches it, what it's about), earlier terms folded, and the numbered list folded, with the pages it came from. Its sections table gets a Topic column when the department says which section has which (or there's one section and one topic). `/topics/` has every course this term and the next few, by faculty. Topic titles go into the search, so `learning theory` finds CS 886. Linked from the home page and every page's footer.
 
-**Gaps:** departments that don't post their topics aren't here: most of Health (Kinesiology's and Recreation's pages say which courses run when, not on what); Renison, whose departments (Social Development Studies, Culture and Language Studies, Social Work) list courses but not which term or topic, so its R courses show only where another page names them (Psychology's outlines, History's list); and United College, which lists none. Religion, Culture, and Spirituality's term pages (Winter, Spring and Fall) all answer "Access denied" to everyone (checked December 2026); they're read again if they reopen, and the reader counts a page like that as closed, not as failing. Waterloo's Course Selection Offerings List and the Schedule of Classes do list every section's topic, but `classes.uwaterloo.ca` asks programs to stay out, so uwloo links to it rather than reading it. The numbered lists stop in 2024. Pages show only their current terms, so a term before uwloo began reading a page is missing unless the page kept it — the Wayback backfill above recovers some of these (Religion/Culture/Spirituality, ARTS 160, Systems Design, new courses) where web.archive.org saved a copy.
+**Gaps:** since December 2026 the Schedule of Classes fills in every section's topic, cut at 30 letters, for the terms it lists (`addClassTopics`); a department's own wording is kept where there is any. For earlier terms, departments that don't post their topics aren't here: most of Health (Kinesiology's and Recreation's pages say which courses run when, not on what); Renison, whose departments (Social Development Studies, Culture and Language Studies, Social Work) list courses but not which term or topic, so its R courses show only where another page names them (Psychology's outlines, History's list); and United College, which lists none. Religion, Culture, and Spirituality's term pages (Winter, Spring and Fall) all answer "Access denied" to everyone (checked December 2026); they're read again if they reopen, and the reader counts a page like that as closed, not as failing. The numbered lists stop in 2024. Pages show only their current terms, so a term before uwloo began reading a page is missing unless the page kept it — the Wayback backfill above recovers some of these (Religion/Culture/Spirituality, ARTS 160, Systems Design, new courses) where web.archive.org saved a copy.
 
 ## Courses at other universities (`/exchange/`, `/cpa/`)
 
@@ -521,6 +545,9 @@ scripts/lib/retired.mjs        pages for courses no longer offered (/msci452/)
 scripts/lib/changes.mjs        what changed between one calendar and the next, course by course
 scripts/lib/changelog.mjs      its pages (/changes/, /changes/2627/) and the notes on course and subject pages
 scripts/schedules.mjs          reads past class schedules from WClasses into data/schedules/
+scripts/classes.mjs            reads the Schedule of Classes into data/classes/ (.github/workflows/classes.yml, daily)
+scripts/lib/classes.mjs        how a listing is read, what its notes mean, and what's kept
+scripts/lib/consent.mjs        whose consent a course takes, who to ask, and "Permission to enrol"
 scripts/term-archive.mjs       keeps each term's sections from Open Data in data/terms-od/ (weekly)
 scripts/grad-archive.mjs       reads the older calendars uwloo hosts (.github/workflows/grad-archive.yml)
 scripts/lib/gradarchive.mjs    where they are, how a course page is read and stored, their pages (/1109/co/)

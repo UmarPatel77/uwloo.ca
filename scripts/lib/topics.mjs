@@ -896,8 +896,61 @@ export function topicsByCourse(files, { titleOf, official = new Map() }) {
   return out;
 }
 
+/** The listing's topics fit 30 letters, sometimes by dropping the spaces: "BusinessValueCreationConsumers". */
+const spaced = (t) => t.replace(/\S{18,}/g, (w) => w.replace(/([a-z])([A-Z])/g, '$1 $2'));
+/** Whether two topics are one: the listing cuts titles at 30 letters and shortens words ("Intro to Quantum Biology"). */
+function sameTopic(short, long) {
+  const words = (s) => s.toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !['the', 'and', 'for', 'with', 'topics', 'special'].includes(w));
+  const a = words(short);
+  const b = words(long);
+  if (!a.length || !b.length) return false;
+  const hit = a.filter((x) => b.some((y) => x.startsWith(y.slice(0, 4)) && y.startsWith(x.slice(0, 4)))).length;
+  return hit / a.length >= 0.6;
+}
+/**
+ * Adds the topics the Schedule of Classes names (data/classes: s[4].p) to topicsByCourse's map, for one term. A topic a
+ * department posted stays as the department wrote it, and gains its section number when it had none; a section the
+ * department left out, or a department that posts nothing, gets the listing's own. → how many were added.
+ */
+export function addClassTopics(topics, term, doc, { titleOf }) {
+  let added = 0;
+  for (const [code, c] of Object.entries(doc.courses)) {
+    const title = titleOf(code);
+    if (!title) continue;
+    for (const [sec, , , , more] of c.s) {
+      const t = more?.p && more.o !== 'cancelled' && topicOf([`Topic: ${spaced(more.p)}`], title);
+      if (!t) continue;
+      const list = topics.get(code)?.get(term) ?? [];
+      if (list.some((x) => x.sec === sec || x.sec === sec.slice(4))) continue;
+      const twin = list.find((x) => !x.sec && sameTopic(t, x.t));
+      if (twin) {
+        twin.sec = sec;
+        continue;
+      }
+      // (The same topic in a second section: one line is enough when the first had no number to tell them apart.)
+      if (list.some((x) => x.src === 'classes' && x.t === t && x.sec?.slice(0, 3) !== sec.slice(0, 3))) continue;
+      if (!topics.has(code)) topics.set(code, new Map());
+      if (!topics.get(code).has(term)) topics.get(code).set(term, list);
+      list.push({ sec, num: null, t, u: null, p: null, d: null, src: 'classes' });
+      added++;
+    }
+    topics.get(code)?.get(term)?.sort((a, b) => String(a.sec ?? '~').localeCompare(String(b.sec ?? '~')) || a.t.localeCompare(b.t));
+  }
+  return added;
+}
+
 // ---------------- on the site ----------------
 
+/** Sections with the very same topic as one offering: AFM 415's six, "LEC 001 to LEC 006". */
+function merged(list) {
+  const out = [];
+  for (const x of list) {
+    const same = x.sec && out.find((y) => y.sec && y.t === x.t && y.u === x.u && y.p === x.p && y.d === x.d && y.num === x.num);
+    if (same) same.secs.push(x.sec);
+    else out.push({ ...x, secs: x.sec ? [x.sec] : [] });
+  }
+  return out.map((x) => (x.secs.length > 1 ? { ...x, sec: x.secs.length > 3 ? `${x.secs[0]} to ${x.secs.at(-1)}` : x.secs.join(', ') } : x));
+}
 const secLabel = (x) => [x.sec && (/^\d{3}$/.test(x.sec) ? `Section ${x.sec}` : x.sec), x.num != null && `Topic ${x.num}`].filter(Boolean).join(' · ');
 const topicText = (x) => (x.u ? `<a href="${esc(x.u)}">${esc(x.t)}</a>` : esc(x.t));
 const sourceLinks = (ids) =>
@@ -918,7 +971,7 @@ function splitTerms(terms, curTerm) {
 function termRows(byTerm, terms, who, secs) {
   return terms
     .map((term) => {
-      const list = byTerm.get(term);
+      const list = merged(byTerm.get(term));
       return `<tbody>${list
         .map(
           (x, i) =>
@@ -977,7 +1030,7 @@ export function topicsPage({ topics, curTerm, titleOf, facultyOf, subjectName = 
     for (const [term, list] of terms) {
       if (Number(term) < Number(curTerm) || Number(term) > Number(last)) continue;
       if (!byTerm.has(term)) byTerm.set(term, []);
-      for (const x of list) byTerm.get(term).push({ code, x });
+      for (const x of merged(list)) byTerm.get(term).push({ code, x });
     }
   }
   const terms = [...byTerm.keys()].sort((a, b) => Number(a) - Number(b));
@@ -1029,7 +1082,7 @@ ${terms.length > 1 ? `<p class="plinks tp-jump">${terms.map((t) => `<a href="#t$
 <section aria-labelledby="src-h"><h2 id="src-h">Where these come from</h2>
 <p>Departments’ own pages of term-by-term offerings, read weekly. Each course’s page keeps every term they’ve shown, and the Graduate Calendar’s numbered topic list (${official.size} courses, to Winter 2024).</p>
 <ul class="tp-srcs">${srcList}</ul>
-<p class="t">Departments that don’t post their topics aren’t here; for those, the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> (<a href="https://classes.uwaterloo.ca/grad.html">graduate</a>) shows each section’s topic. Quest has the final word.</p>
+<p class="t">Sections a department doesn’t post, and departments that post none, come from the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> (<a href="https://classes.uwaterloo.ca/grad.html">graduate</a>), which cuts a topic’s name at 30 letters. Quest has the final word.</p>
 </section>`,
   );
   return shell({

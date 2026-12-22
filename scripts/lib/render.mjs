@@ -1,9 +1,11 @@
-import { esc, fmtCode, hrefFor, linkCodes, renderTree, sanitize, slug } from './requisites.mjs';
+import { esc, fmtCode, hrefFor, linkCodes, renderTree, sanitize, slug, treeCodes } from './requisites.mjs';
 import { CALENDAR_PAGE, GRAD_CALENDAR_PAGE, calendarCourseUrl } from './kuali.mjs';
 import { ugArchiveUrl } from '../../site/route.js';
 import { FACULTY_NAMES } from './opendata.mjs';
 import { parseTerm, SEASONS, shiftTerm, termFrom, termName, termShort, yearLabel } from './terms.mjs';
 import { dateFmt } from './fmt.mjs';
+import { linkNote, noteEmails, noteRules } from './classes.mjs';
+import { consentLine, contactFor, permissionSection, termConsent, termConsentWords, termLine, WHO } from './consent.mjs';
 import { split, stacks } from './layout.mjs';
 
 export const SITE = 'https://uwloo.ca';
@@ -81,7 +83,7 @@ function stripHtml(strip, hint, sectionsByTerm, linked = new Set()) {
     const cells = strip
       .map((s, i) => {
         // tbd: no class schedule from Open Data. Ahead, it isn't out yet; for a past term, the read came back empty.
-        const label = s.state === 'on' ? 'ran' : s.state === 'tbd' ? (s.future || s.now ? 'schedule not published yet' : 'no schedule data') : 'not offered';
+        const label = s.state === 'on' ? (s.prelim ? 'on the preliminary schedule' : 'ran') : s.state === 'tbd' ? (s.prelim ? 'not on the preliminary schedule' : s.future || s.now ? 'schedule not published yet' : 'no schedule data') : 'not offered';
         // A term with saved sections (data/schedules) links down to them in "Every term since 2001".
         const abbr = `<abbr title="${esc(termName(s.term))}: ${label}">${esc(termShort(s.term))}</abbr>`;
         return `<li class="${s.state}${s.now ? ' now' : ''}" style="--i:${i}">${linked.has(s.term) ? `<a href="#t${s.term}">${abbr}</a>` : abbr}</li>`;
@@ -92,8 +94,8 @@ function stripHtml(strip, hint, sectionsByTerm, linked = new Set()) {
     const ahead = strip.filter((s) => s.future);
     const nextBits = ahead.map((s) => {
       const n = sectionsByTerm.find((x) => x.term === s.term)?.list.filter((x) => x.comp === 'LEC').length;
-      if (s.state === 'on') return `${termName(s.term)}: scheduled${n ? `, ${n} lecture section${n === 1 ? '' : 's'}` : ''}.`;
-      if (s.state === 'tbd') return `${termName(s.term)}: schedule not out yet.`;
+      if (s.state === 'on') return `${termName(s.term)}: ${s.prelim ? 'on the preliminary schedule' : 'scheduled'}${n ? `, ${n} lecture section${n === 1 ? '' : 's'}` : ''}.`;
+      if (s.state === 'tbd') return `${termName(s.term)}: ${s.prelim ? 'not on the preliminary schedule' : 'schedule not out yet'}.`;
       return `${termName(s.term)}: not on the schedule.`;
     });
     return `<section class="terms" aria-labelledby="terms-h">
@@ -132,30 +134,78 @@ function sectionTopics(list, topics = []) {
   return { bySec, free };
 }
 
-function sectionsHtml(term, list, course, topics = []) {
+const AT = { G: 'Conrad Grebel', J: 'St. Jerome’s', R: 'Renison', L: 'Laurier', UTD: 'United College', CAMBRIDGE: 'Cambridge campus', STRATFORD: 'Stratford campus', KITCHENER: 'Kitchener campus' };
+/**
+ * Where a class is taught, from the listing's campus and location ("STJ U"): the first says who offers it, the second
+ * where it meets. '' for main campus, or when there's no word.
+ */
+export function placeOf(loc) {
+  const [camp = '', at = ''] = String(loc ?? '').split(' ');
+  if (/^BLND/.test(camp)) return `Part online, part ${AT[at] ? `at ${AT[at]}` : 'on campus'}`;
+  if (at === 'ONLINE' || /^ONLN/.test(camp)) return 'Online';
+  if (camp === 'OFF') return 'Off campus';
+  return AT[at] ?? '';
+}
+/**
+ * The other courses a term's class is taught with ("Held With"), when the calendar doesn't list them as the same
+ * course: {all: [code]} when every main section has the same ones, else {by: Map section → [code]}.
+ */
+function heldWith(list, course) {
+  const main = list.filter((s) => s.comp === list[0].comp);
+  const others = (s) => [...new Set((s.held ?? []).map((h) => h.split(' ')[0]))].filter((c) => c !== course.code && !course.crossListed.includes(c));
+  const sets = main.map(others);
+  if (!sets.some((x) => x.length)) return null;
+  return sets.every((x) => x.join() === sets[0].join()) ? { all: sets[0] } : { by: new Map(main.map((s, i) => [s, sets[i]])) };
+}
+
+/** One term's sections, with what's true for that term alone: its class note, and the courses it's taught with. */
+function sectionsHtml({ term, list, topics = [], notes = [], read = null, prelim = false }, course, known) {
   const { bySec, free } = sectionTopics(list, topics);
   const tcell = (s) => {
     if (!bySec.size) return '';
     const x = bySec.get(s);
     return `<td class="tp">${x ? (x.u ? `<a href="${esc(x.u)}">${esc(x.t)}</a>` : esc(x.t)) : ''}</td>`;
   };
+  const code = (c) => (known.has(c) ? `<a class="cc" href="${hrefFor(known, c)}">${esc(fmtCode(c))}</a>` : `<span class="cc">${esc(fmtCode(c))}</span>`);
+  const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const held = heldWith(list, course);
+  // Sections whose consent differs from each other's say so, each on its row.
+  const main = list.filter((s) => s.comp === list[0].comp && s.con);
+  const mixed = new Set(main.map((s) => s.con)).size > 1;
+  const reserved = list.some((s) => s.reserves?.length);
   const rows = list
     .map((s) => {
       const pct = s.cap ? Math.min(100, Math.round((100 * (s.enrl ?? 0)) / s.cap)) : 0;
-      const seats =
-        s.cap != null
+      const seats = prelim
+        ? (s.cap ?? '')
+        : s.cap != null
           ? `<span class="seats">${s.enrl ?? 0} / ${s.cap}<span class="meter${pct >= 100 ? ' full' : ''}" aria-hidden="true"><i style="width:${pct}%"></i></span></span>`
           : '<span class="t">n/a</span>';
-      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}</td>${tcell(s)}<td>${s.cls ?? ''}</td><td>${seats}</td><td>${s.meets.map(meetText).join('<br>') || '<span class="t">Online or by arrangement</span>'}</td></tr>`;
+      const holds = (s.reserves ?? []).map(([who, cap, got]) => `<small class="rsv">${esc(who)}: ${prelim || got == null ? cap : `${got} of ${cap}`}</small>`).join('');
+      const under = [mixed && WHO[s.con] ? `${WHO[s.con]} consent` : '', held?.by?.get(s)?.length ? `with ${and(held.by.get(s).map(code))}` : ''].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
+      const place = placeOf(s.loc);
+      const when = s.meets.map(meetText).join('<br>');
+      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}${under}</td>${tcell(s)}<td>${s.cls ?? ''}</td><td>${seats}${holds}${prelim || s.free == null ? '' : `<small class="rsv">Unreserved: ${s.free} left</small>`}</td><td>${when ? `${when}${place ? `<small>${esc(place)}</small>` : ''}` : `<span class="t">${prelim ? [place && esc(place), 'time not posted yet'].filter(Boolean).join(', ').replace(/^t/, 'T') : place ? `${esc(place)}, no set time` : s.loc ? 'By arrangement' : 'Online or by arrangement'}</span>`}</td></tr>`;
     })
     .join('');
-  const level = Number.parseInt(course.number, 10) >= 600 ? 'grad' : 'under';
-  const soc = `https://classes.uwaterloo.ca/cgi-bin/cgiwrap/infocour/salook.pl?level=${level}&sess=${term}&subject=${course.subject}&cournum=${course.number}`;
+  const grad = Number.parseInt(course.number, 10) >= 600;
+  const name = esc(termName(term));
+  const from = `<a href="${esc(socUrl(term, course.subject, course.number, grad))}">Schedule of Classes</a>${read ? `, read ${esc(shortDay(new Date(read)))}` : ''}`;
+  const caption = [
+    prelim ? `Preliminary: Waterloo’s ${from}. It can change until enrolment opens.` : `Enrolment from UW Open Data, which can trail Quest by up to two days.${read ? ` Notes and reserved seats from the ${from}.` : ''}`,
+    reserved ? `Under a section’s seats: the ones held for a group${prelim ? '' : ', how many of those are taken, and how many seats are left that no group holds'}.` : '',
+    `Instructors and rooms: <a href="${QUEST}">Quest</a>.`,
+    free.length ? `Topics this term: ${free.map((x) => esc(x.t)).join('; ')} (<a href="#topics-h">which section</a> isn’t posted).` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return `<section aria-labelledby="sec-${term}">
-  <h2 id="sec-${term}">${esc(termName(term))} sections</h2>
+  <h2 id="sec-${term}">${name} sections${prelim ? ' <span class="t">preliminary</span>' : ''}</h2>
+  ${notes.length ? `<div class="cnote"><p class="cnote-h">${name} class note</p>${notes.map((n) => `<p>${linkNote(n, known)}</p>`).join('')}${notes.some((n) => /\bRel(?:ated|\.)? ?[12]\b/i.test(n)) ? '<p class="t">“Related 1” and “Related 2” are the parts Quest asks for after the main one: usually a tutorial, lab or test (sections numbered from 101, then from 201).</p>' : ''}</div>` : ''}
+  ${held?.all ? `<p class="held"><b>Taught together with ${and(held.all.map(code))}</b> in ${name}: one class, though the calendar has them as separate courses.</p>` : ''}
   <div class="scroll"><table class="sec">
-    <caption>Enrolment from UW Open Data, which can trail Quest by up to two days. Instructors and rooms: <a href="${esc(soc)}">Schedule of Classes</a>.${free.length ? ` Topics this term: ${free.map((x) => esc(x.t)).join('; ')} (<a href="#topics-h">which section</a> isn’t posted).` : ''}</caption>
-    <thead><tr><th scope="col">Section</th>${bySec.size ? '<th scope="col">Topic</th>' : ''}<th scope="col">Class</th><th scope="col">Enrolled</th><th scope="col">Meets</th></tr></thead>
+    <caption>${caption}</caption>
+    <thead><tr><th scope="col">Section</th>${bySec.size ? '<th scope="col">Topic</th>' : ''}<th scope="col">Class</th><th scope="col">${prelim ? 'Seats' : 'Enrolled'}</th><th scope="col">Meets</th></tr></thead>
     <tbody>${rows}</tbody>
   </table></div>
 </section>`;
@@ -178,8 +228,8 @@ function elsewhereLinks(c, cat, term, curTerm) {
   return [
     [calendarCourseUrl(cat, c.pid), `${calendarName}, ${cat.label}`, cat.status === 'past' ? 'The archived entry' : 'The official entry'],
     [acalUrl(term, c.subject, c.number), `Requirements for ${termName(term)}`, 'Waterloo’s requisite checker'],
-    recent && [socUrl(term, c.subject, c.number, grad), `Schedule of Classes, ${termName(term)}`, 'Instructors, rooms, live seats'],
-    recent && [QUEST, 'Quest Class Search', 'Where you enrol'],
+    recent && [socUrl(term, c.subject, c.number, grad), `Schedule of Classes, ${termName(term)}`, 'Live seats, reserved seats and class notes'],
+    recent && [QUEST, 'Quest Class Search', 'Instructors and rooms, and where you enrol'],
     [outlineUrl(c.subject, c.number), 'Course outlines', 'Syllabi from past terms (UW login)'],
     [`https://uwflow.com/course/${slug(c.code)}`, 'UW Flow', 'Student ratings and reviews'],
     [`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(c.subject.toLowerCase())}&catalogNumber=${encodeURIComponent(c.number)}`, 'WClasses', 'Past sections back to 2004, and who taught them'],
@@ -295,15 +345,50 @@ export function coursePage(ctx) {
     c.crossListed.length && ['Cross-listed', c.crossListed.map((x) => linkCodes(fmtCode(x), known)).join(', ')],
   ].filter(Boolean);
 
-  const block = (id, heading, tree) =>
-    `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${tree ? renderTree(tree, known, cat.pageUrl) : '<p class="none">None listed.</p>'}</section>`;
+  // What only one term asks for: its class note's sentences about getting in, and its sections' own consent, for the
+  // terms people can still get into. Each goes under the heading it belongs to, after the calendar's rule and tagged
+  // with its term; the note itself is with that term's sections.
+  const openTerms = version ? [] : sectionsByTerm.filter((t) => t.open && t.list.length);
+  const rules = openTerms.flatMap((t) => (t.notes ?? []).flatMap(noteRules).map((r) => ({ ...r, term: t.term })));
+  // (Not what the calendar says already: PHYS 391's note asks for PHYS 391L, and so do its corequisites.)
+  const treeOf = { pre: c.prereq, co: c.coreq, anti: c.antireq };
+  const said = (r) => {
+    const codes = [...r.text.matchAll(/\b(?!(?:LEC|TUT|LAB|TST|SEM)\b)([A-Z]{2,8}) ?(\d{1,3}[A-Z]{0,2})\b/g)].map((m) => m[1] + m[2]).filter((x) => x !== c.code);
+    const has = new Set(treeCodes(treeOf[r.kind] ?? []));
+    return codes.length > 0 && codes.every((x) => has.has(x));
+  };
+  const termOnly = (kind) => rules.filter((r) => r.kind === kind && !said(r)).map((r) => termLine(r.term, linkNote(r.text, known))).join('');
+  const block = (id, heading, tree, kind) => {
+    const extra = termOnly(kind);
+    return `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${tree ? renderTree(tree, known, cat.pageUrl) : `<p class="none">${extra ? 'None in the calendar.' : 'None listed.'}</p>`}${extra}</section>`;
+  };
+  const consent = c.consent ?? { add: '', drop: '' };
+  // (A note that only repeats the calendar's rule adds its address, not another line.)
+  const repeats = (text) => new RegExp(`^${WHO[consent.add] ?? '-'} consent (?:is )?required\\.?(?: (?:please )?email \\S+(?: for more information)?\\.?)?$`, 'i').test(text);
+  const permission = permissionSection({
+    consent,
+    status: cat.status,
+    contact: contactFor(S, { grad: isGrad, gone: ctx.gone }),
+    terms: openTerms.map((t) => {
+      const mine = rules.filter((r) => r.term === t.term);
+      const asks = mine.filter((r) => r.kind === 'perm');
+      const differs = termConsent(t.list, consent.add);
+      return {
+        term: t.term,
+        words: termConsentWords(differs, consent.add),
+        needs: asks.length > 0 || Boolean(differs && differs.all !== 'N'),
+        notes: [...new Set(mine.filter((r) => (r.kind === 'drop' && !(consent.drop && !/\d{3}/.test(r.text)) && !asks.some((x) => x.text === r.text)) || (r.kind === 'perm' && !repeats(r.text))).map((r) => r.text))].map((x) => linkNote(x, known)),
+        emails: noteEmails(asks.map((r) => r.text)),
+      };
+    }),
+  });
 
   const leads = leadsTo.length
     ? `<ul class="leads">${leadsTo.map((x) => `<li><a class="cc" href="${hrefFor(known, x.code)}" title="${esc(x.title)}">${esc(fmtCode(x.code))}</a></li>`).join('')}</ul>`
     : '<p class="none">No course lists it as a requisite.</p>';
 
   const notes = sanitize(c.notesHtml, known);
-  const sectionBlocks = version ? '' : sectionsByTerm.filter((s) => s.list.length).map((s) => sectionsHtml(s.term, s.list, c, s.topics)).join('\n');
+  const sectionBlocks = version ? '' : sectionsByTerm.filter((s) => s.list.length).map((s) => sectionsHtml(s, c, known)).join('\n');
   const out = elsewhereLinks(c, cat, linkTerm, curTerm);
 
   const verItems = (items) =>
@@ -354,9 +439,10 @@ ${sectionBlocks}`;
   const sheet = `<div class="reqs">
   <div>
     ${desc ? `<p class="desc">${linkCodes(desc, known)}</p>` : ''}
-    ${block('pre-h', 'Prerequisites', c.prereq)}
-    ${c.coreq ? block('co-h', 'Corequisites', c.coreq) : ''}
-    ${block('anti-h', 'Antirequisites', c.antireq)}
+    ${permission}
+    ${block('pre-h', 'Prerequisites', c.prereq, 'pre')}
+    ${c.coreq || termOnly('co') ? block('co-h', 'Corequisites', c.coreq, 'co') : ''}
+    ${block('anti-h', 'Antirequisites', c.antireq, 'anti')}
     ${notes ? `<section aria-labelledby="notes-h"><h2 id="notes-h">Notes</h2><div class="notes">${notes}</div></section>` : ''}
   </div>
   <section aria-labelledby="leads-h"><h2 id="leads-h">Leads to</h2>${leads}</section>
@@ -502,7 +588,9 @@ export function numsNav(label, courses) {
 function entryHtml(c, known, cat, opts) {
   const calendarBase = cat.pageUrl;
   const notes = sanitize(c.notesHtml, known);
+  const consent = consentLine(c.consent);
   const dl = [
+    consent && ['Consent', `<p>${esc(consent)}</p>`],
     c.prereq && ['Prerequisites', renderTree(c.prereq, known, calendarBase)],
     c.coreq && ['Corequisites', renderTree(c.coreq, known, calendarBase)],
     c.antireq && ['Antirequisites', renderTree(c.antireq, known, calendarBase)],

@@ -812,7 +812,7 @@ test('open data: sections daily while a term enrolls, weekly after, and a read c
     process.stdout.write(JSON.stringify(Object.keys(data)) + '\\n');`;
   try {
     await md(`${dir}/.cache/opendata`, { recursive: true });
-    const old = (term, days) => wf(`${dir}/.cache/opendata/sections2-${term}.json`, JSON.stringify({ fetchedAt: new Date(now - days * 86_400_000).toISOString(), data: Object.fromEntries(rows(term).map((r) => [`CS${r.number}`, [{ old: true }]])) }));
+    const old = (term, days) => wf(`${dir}/.cache/opendata/sections3-${term}.json`, JSON.stringify({ fetchedAt: new Date(now - days * 86_400_000).toISOString(), data: Object.fromEntries(rows(term).map((r) => [`CS${r.number}`, [{ old: true }]])) }));
 
     // A settled term read three days ago is still good; an enrolling one read a day ago is read again.
     await old('1269', 3);
@@ -827,14 +827,14 @@ test('open data: sections daily while a term enrolls, weekly after, and a read c
     // Out of network time partway: the courses not reached keep their previous sections, and it's marked to be read in full next build.
     await old('1271', 1);
     await run(call('1271', 'setNetBudget(0);'));
-    const kept = JSON.parse(await rf(`${dir}/.cache/opendata/sections2-1271.json`, 'utf8'));
+    const kept = JSON.parse(await rf(`${dir}/.cache/opendata/sections3-1271.json`, 'utf8'));
     assert.equal(kept.partial, true);
     assert.equal(Object.keys(kept.data).length, 30, 'every course still has sections');
     assert.ok(Object.values(kept.data).every((v) => v[0].old), 'the previous ones, since none was reached');
     asked.length = 0;
     await run(call('1271'));
     assert.equal(asked.length, 30, 'a partial copy is read in full next build');
-    assert.equal(JSON.parse(await rf(`${dir}/.cache/opendata/sections2-1271.json`, 'utf8')).partial, undefined);
+    assert.equal(JSON.parse(await rf(`${dir}/.cache/opendata/sections3-1271.json`, 'utf8')).partial, undefined);
   } finally {
     server.close();
     await rmr(dir, { recursive: true, force: true });
@@ -4795,7 +4795,7 @@ test('changes: a course worth fewer units that lost one of its codes (AVIA 416 a
   const geog = d.items.get('GEOG416');
   assert.deepEqual([geog.state, geog.how, geog.to], ['gone', 'listing', ['AVIA416']]);
   assert.deepEqual(phrases(geog), ['this listing dropped; the course carries on as AVIA416']);
-  assert.deepEqual(d.stats, { new: 0, renumbered: 0, gone: 0, units: 2, listings: 2, named: 0, reqs: 0, courses: 3 });
+  assert.deepEqual(d.stats, { new: 0, renumbered: 0, gone: 0, units: 2, listings: 2, named: 0, consent: 0, reqs: 0, courses: 3 });
   assert.deepEqual(statWords(d), ['2 courses worth different units', '2 cross-listings added or dropped']);
   assert.deepEqual(d.skipped, []);
   // The listing that stayed saying "Formerly" of the one that went doesn't make it a new code.
@@ -4850,7 +4850,7 @@ test('changes: a code that changed is the same course, by its title, a "Formerly
   assert.equal(entryText(e('CS136')), 'prerequisites and antirequisites changed');
   assert.deepEqual(e('PSYCH101').named, ['Introductory Psychology', 'Introduction to Psychology']);
   assert.equal(entryText(e('AVIA470')), 'new');
-  assert.deepEqual(d.stats, { new: 2, renumbered: 2, gone: 2, units: 1, listings: 0, named: 2, reqs: 1, courses: 10 });
+  assert.deepEqual(d.stats, { new: 2, renumbered: 2, gone: 2, units: 1, listings: 0, named: 2, consent: 0, reqs: 1, courses: 10 });
   assert.deepEqual(Object.fromEntries(d.renamed), { GEOG281: 'GDS281', MSCI211: 'MSE211' });
   const c = compactChanges(d);
   assert.deepEqual(c.GEOG281, { t: ['GDS281'], r: 1 });
@@ -5370,14 +5370,14 @@ test('topics archive: reads saved copies, fills gaps, lets live win', async () =
   const many = parseCdx(cdx('https://u/x', Array.from({ length: 50 }, (_, i) => [String(20000101000000 + i), `D${i}`])));
   assert.equal(pickSnapshots(many, { max: 10 }).length, 10, 'capped');
 
-  // An off-limits address is never even looked up on the Wayback Machine.
+  // An address another reader has, or none may read, is never looked up on the Wayback Machine.
   const asked = [];
   const spyGet = async (url) => {
     if (/cdx\/search/.test(url)) asked.push(new URL(url).searchParams.get('url'));
     return { status: 200, url, html: JSON.stringify([['timestamp', 'original', 'statuscode', 'digest']]) };
   };
   await readArchived({ id: 'z', name: 'z', pages: ['https://classes.uwaterloo.ca/foo', 'https://outline.uwaterloo.ca/bar', 'https://uwaterloo.ca/ok'] }, spyGet, { budget: { n: 400 }, log: { warn() {}, log() {} } });
-  assert.deepEqual(asked, ['https://uwaterloo.ca/ok'], 'off-limits hosts skipped');
+  assert.deepEqual(asked, ['https://uwaterloo.ca/ok'], 'those hosts skipped');
 
   // An index source: it follows the term links a saved copy of the index had, then reads those pages.
   const IDX = 'https://dept.ca/idx';
@@ -7348,4 +7348,309 @@ test('layout: every kind of page fits the width it’s given', async () => {
   const w = (code) => Number(/--w:([\d.]+)"/.exec(codeBig(code))[1]);
   assert.match(codeBig('CS135'), /^<span class="code" style="--w:2\.41">CS 135<\/span>$/);
   assert.ok(w('CS135') < w('MATH135') && w('MATH135') < w('COMMST223'));
+});
+
+// ---------------- the Schedule of Classes, and permission to enrol ----------------
+
+const SocLib = await import('./lib/classes.mjs');
+const ConsentLib = await import('./lib/consent.mjs');
+// Rows as classes.uwaterloo.ca writes them.
+const socCourse = (subj, num, title, notes, rows) => `<TR><TD ALIGN="center">${subj}    </TD>
+<TD ALIGN="center">${num}</TD>
+<TD ALIGN="center">0.5   </TD>
+<TD ALIGN="center">${title}       </TD>
+</TR>
+${notes ? `<TR><TD COLSPAN=4><B>Notes:</B> ${notes}</TD></TR>` : ''}
+<TR><TD> </TD><TD COLSPAN=3>
+  <TABLE>
+    <TR>
+     <TH>Class</TH>
+     <TH>Comp Sec</TH>
+   </TR>
+${rows.join('\n')}
+</TABLE>
+</TD></TR>
+<TR><TD COLSPAN = 4></TD></TR>`;
+const socSec = (cls, sec, when, { loc = 'UW    U', assoc = 1, r1 = '&nbsp', r2 = '&nbsp', cap = 100, enrl = 10 } = {}) =>
+  `<TR><TD ALIGN="center">${cls} </TD><TD ALIGN="center">${sec} </TD><TD ALIGN="center">${loc}         </TD><TD ALIGN="center">${assoc}   </TD><TD>${r1}</TD><TD>${r2}</TD><TD ALIGN="center">${cap}  </TD><TD ALIGN="center">${enrl}  </TD><TD ALIGN="center">0   </TD><TD ALIGN="center">0   </TD><TD ALIGN="center">${when}</TD><TD ALIGN="center"></TD></TR>`;
+const socPage = (...courses) => `<HTML lang="en"><BODY>Your selection was:<BR><TABLE BORDER=2><TR>\n <TH>Subject</TH>\n</TR>${courses.join('\n')}</TABLE></BODY></HTML>`;
+const socNone = '<HTML><BODY>Your selection was:<BR><B>Sorry, but your query had no matches.</B></BODY></HTML>';
+const PSCI424 = socCourse('PSCI', '424', 'Experiences in Poli Sci', 'Department consent required. Email psci.ugrad@uwaterloo.ca for more information.', [
+  socSec(4156, 'PRA 001', '08:30-09:50TTh<BR>', { cap: 38, enrl: 29 }),
+  '<TR><TD COLSPAN=10 ALIGN="left" style="font-size: 14px;"><I>Held With: GA  400       LEC   001  \n</I></TD><TD>&nbsp</TD><TD>&nbsp</TD></TR>',
+]);
+
+test('class listings: notes, held with, reserves, topics, and meetings on the rows that follow', () => {
+  const [psci, ae, cs] = SocLib.parseListing(
+    socPage(
+      PSCI424,
+      socCourse('AE', '325', 'Architectural Eng Studio 2', '', [
+        socSec(4922, 'STU 001', '09:30-12:20W<BR>', { loc: 'UW    CAMBRIDGE' }),
+        '<TR><TD COLSPAN=10 ALIGN="left"><I>Held With: AE  601       STU   001  </I></TD><TD ALIGN="center">01:30-02:50W<BR></TD><TD ALIGN="center"></TD></TR>',
+        `<TR>${'<TD>&nbsp</TD>'.repeat(10)}<TD ALIGN="center">11:00-12:20M<BR></TD><TD ALIGN="center"></TD></TR>`,
+      ]),
+      socCourse('CS', '486', 'Topics &amp; More', '', [
+        socSec(6245, 'SEM 001', '', { cap: 24, enrl: 20 }),
+        '<TR><TD COLSPAN=10><I>Topic: Interactive Art</I></TD><TD ALIGN="center">Cancelled Section</TD></TR>',
+        socSec(6246, 'SEM 002', '02:30-04:20M<BR>01/11-04/12', { cap: 60, enrl: 50 }),
+        '<TR><TD COLSPAN=6 ALIGN="left"><I>Reserve: Math students                 </I></TD><TD ALIGN="CENTER">55</TD><TD ALIGN="center">46</TD><TD>&nbsp</TD><TD>&nbsp</TD><TD ALIGN="center"></TD><TD ALIGN="center"></TD></TR>',
+      ]),
+    ),
+  );
+  assert.equal(psci.code, 'PSCI424');
+  assert.deepEqual(psci.notes, ['Department consent required. Email psci.ugrad@uwaterloo.ca for more information.']);
+  assert.deepEqual([psci.sections[0].cls, psci.sections[0].sec, psci.sections[0].held], [4156, 'PRA 001', ['GA400 LEC 001']]);
+  assert.deepEqual(SocLib.meetsOf('1271', ae.sections[0].when).map((m) => `${m.days} ${m.start}-${m.end}`), ['W 09:30-12:20', 'W 13:30-14:50', 'M 11:00-12:20'], 'second and third meetings, afternoon told from morning');
+  assert.equal(cs.title, 'Topics & More');
+  assert.deepEqual([cs.sections[0].topic, cs.sections[0].off], ['Interactive Art', 'cancelled']);
+  assert.deepEqual(SocLib.meetsOf('1271', cs.sections[1].when), [{ days: 'M', start: '14:30', end: '16:20', date: null, from: '2027-01-11', to: '2027-04-12', room: null }]);
+  assert.equal(SocLib.unreserved(cs.sections[1]), 1, '60 seats, 50 in, 9 still held: The Centre’s formula');
+  assert.equal(SocLib.unreserved(cs.sections[0]), null, 'no reserves, nothing to say');
+  assert.ok(SocLib.isEmpty(socNone));
+  assert.deepEqual(SocLib.parseListing(socNone), []);
+});
+
+test('class notes: which sentences are rules for the term, and for which heading', () => {
+  const kinds = (n) => SocLib.noteRules(n).map((r) => `${r.kind}: ${r.text}`);
+  assert.deepEqual(kinds('Students must enroll in the co-requisite lab, PHYS 391L'), ['co: Students must enroll in the co-requisite lab, PHYS 391L']);
+  assert.deepEqual(kinds('Students should also be enrolled in AFM 416.'), ['co: Students should also be enrolled in AFM 416.']);
+  assert.deepEqual(kinds('Choose LAB section for Related 1. No waiting lists. Consent will be added January 18, 2027.'), ['perm: Consent will be added January 18, 2027.']);
+  assert.deepEqual(kinds('Instructor consent after Jan. 8 for 001/002 and Jan. 15 for 003/004. Attendance at the first lab is mandatory.'), ['perm: Instructor consent after Jan. 8 for 001/002 and Jan. 15 for 003/004.'], 'a month cut short isn’t the end of a sentence');
+  assert.deepEqual(kinds('Department consent to drop'), ['drop: Department consent to drop'], 'dropping isn’t getting in');
+  assert.deepEqual(kinds('081 - Department consent to add; department consent to drop.').map((x) => x.split(':')[0]), ['drop', 'perm']);
+  // A rule for one section keeps its section.
+  const lec3 = 'BIOL 400 LEC 003: please see the instructor for a consent override. Pre-req is CHEM 331 or CHEM 333.';
+  assert.deepEqual(kinds(lec3), [`pre: ${lec3}`, `perm: ${lec3}`]);
+  assert.deepEqual(kinds('Reserves inactivated November 25, 2026. Monitor Quest for openings.'), []);
+  const known = { has: (c) => c === 'AFM416', href: (c) => `/${c.toLowerCase()}/` };
+  assert.match(SocLib.linkNote('Also AFM 416. Email a.b@uwaterloo.ca, see https://uwaterloo.ca/x.', known), /<a [^>]*href="\/afm416\/"[^>]*>AFM 416<\/a>\. Email <a href="mailto:a\.b@uwaterloo\.ca">a\.b@uwaterloo\.ca<\/a>, see <a href="https:\/\/uwaterloo\.ca\/x">uwaterloo\.ca\/x<\/a>\./);
+  assert.doesNotMatch(SocLib.linkNote('<img src=x onerror=1>', known), /<img/);
+});
+
+test('class listings: a lecture that needs no tutorial, one that brings its own, and what’s kept', () => {
+  const [math] = SocLib.parseListing(
+    socPage(
+      socCourse('MATH', '138', 'Calculus 2', 'Choose TUT section for Related 1. LEC 081 does not require a TUT nor a TST.', [
+        socSec(1001, 'LEC 001', '08:30-09:20MWF', { r2: '201' }),
+        socSec(1002, 'LEC 010', '09:30-10:20MWF', { assoc: 10, r1: '105', r2: '201' }),
+        socSec(1003, 'LEC 081', '', { loc: 'ONLN  ONLINE', assoc: 81 }),
+        socSec(1004, 'TUT 101', '02:30-03:20T', { assoc: 9999 }),
+        socSec(1005, 'TUT 105', '02:30-03:20Th', { assoc: 10 }),
+        socSec(1006, 'TST 201', '07:00-08:50M<BR>02/22-02/22', { assoc: 9999 }),
+      ]),
+    ),
+  );
+  const saved = SocLib.toSaved(math);
+  assert.deepEqual(saved.s.map((x) => x[3]), [1, 10, 81, 99, 10, 99], '9999 is any lecture');
+  assert.deepEqual(saved.s[2][4].x.sort(), ['TST', 'TUT']);
+  assert.deepEqual(saved.s[1][4].r, ['105', '201']);
+  assert.equal(JSON.stringify(saved).includes('08:30'), false, 'times only when asked for');
+  const doc = { term: '1275', read: '2026-12-22T00:00:00Z', full: true, courses: { MATH138: SocLib.toSaved(math, { full: true }) } };
+  const alone = SocLib.sectionsFrom(doc);
+  assert.equal(alone.MATH138.length, 6);
+  assert.deepEqual(alone.MATH138[0].meets[0], { days: 'MWF', start: '08:30', end: '09:20', date: null, from: null, to: null, room: null });
+  // Onto Open Data's sections, by section and class number.
+  const od = { MATH138: [{ comp: 'LEC', sec: '010', cls: 1002, assoc: 0 }, { comp: 'TUT', sec: '101', cls: 999, assoc: 0 }] };
+  assert.equal(SocLib.addToSections(od, { courses: { MATH138: saved } }), 1);
+  assert.equal(od.MATH138[0].assoc, 10);
+  assert.equal(od.MATH138[1].assoc, 0, 'another class under the same section number is left alone');
+  // "For LEC 001 only: Choose TUT": the others need none.
+  const only = SocLib.notNeeded(['For LEC 001 only - Choose TUT section for Related 1.'], [{ sec: 'LEC 001' }, { sec: 'LEC 081' }, { sec: 'TUT 101' }]);
+  assert.deepEqual([...only], [['081', ['TUT']]]);
+});
+
+test('planner: real pairings, a lecture without a tutorial, and swapping a lecture brings its own', () => {
+  const l = (sec, assoc, cls, mask, s, more, enrl = 10) => ['LEC', sec, assoc, cls, 100, enrl, [[mask, s, s + 50]], ...(more ? [more] : [])];
+  const tt = (sec, assoc, cls, mask, s, enrl = 10) => ['TUT', sec, assoc, cls, 30, enrl, [[mask, s, s + 50]]];
+  const M = { MATH138: ['Calculus 2', [l('001', 1, 1, MWF, 510), l('010', 10, 2, MWF, 570, { r: ['105'] }), l('081', 81, 3, TTh, 570, { n: ['TUT'] }), tt('101', 99, 4, 2, 870), tt('105', 10, 5, 8, 870)]] };
+  const res = plan(M);
+  const all = res.schedules.map((_, i) => picked(res, M, i).join(' + '));
+  assert.ok(all.includes('MATH138 LEC 001 + MATH138 TUT 101'));
+  assert.ok(all.includes('MATH138 LEC 010 + MATH138 TUT 105'), 'its own tutorial');
+  assert.ok(all.includes('MATH138 LEC 081'), 'online: no tutorial');
+  assert.equal(all.length, 3, 'and no other pairing');
+  // The lecture's own tutorial is full: that lecture is out, not offered without a tutorial.
+  const F = { X100: ['', [l('001', 1, 1, MWF, 510), l('002', 2, 2, MWF, 570), tt('101', 1, 3, 2, 870, 30), tt('102', 2, 4, 8, 870)]] };
+  const f = plan(F);
+  assert.deepEqual(f.schedules.map((_, i) => picked(f, F, i).join(' + ')), ['X100 LEC 002 + X100 TUT 102']);
+  const both = { X100: ['', [l('001', 1, 1, MWF, 510), tt('101', 1, 3, 2, 870, 30), tt('102', 2, 4, 8, 870)]] };
+  const b = plan(both);
+  assert.deepEqual(picked(b, both), ['X100 LEC 001', 'X100 TUT 101'], 'nothing else goes with it: the full one is shown');
+  assert.match(b.notes[0][1], /full/);
+  // Swapping LEC 002 for LEC 001 swaps the tutorial; the online one drops it.
+  const G = { X100: ['', [l('001', 1, 1, MWF, 510), l('002', 2, 2, MWF, 570), l('081', 81, 5, TTh, 700, { n: ['TUT'] }), tt('101', 1, 3, 2, 870), tt('102', 2, 4, 8, 870)]] };
+  const course = P.buildCourse('X100', G.X100, TERM, P.DEFAULTS);
+  const start = P.solve([course], P.DEFAULTS).schedules.find((x) => x.picks[0].opt.section.sec === '002');
+  const alts = P.alternatives([course], start.picks, 0);
+  const to = (sec) => alts.find((a) => a.opt.section.sec === sec);
+  assert.deepEqual(to('001').picks.map((p) => p.opt.section.sec), ['001', '101']);
+  assert.deepEqual(to('001').brings.map((o) => o.section.sec), ['101']);
+  assert.deepEqual(to('081').picks.map((p) => p.opt.section.sec), ['081']);
+  // The term file carries both, and whose consent a course takes.
+  const file = plannerData('1271', { X100: [{ comp: 'LEC', sec: '081', assoc: 81, cls: 5, cap: 9, enrl: 1, no: ['TUT'], meets: [] }] }, { permission: () => 'D' });
+  assert.deepEqual(file.c.X100, ['', [['LEC', '081', 81, 5, 9, 1, [], { n: ['TUT'] }]], 'D']);
+});
+
+test('consent: the calendar’s, each section’s, and how a term differs', () => {
+  const C = ConsentLib;
+  assert.deepEqual(C.calendarConsent({ specialConsentRequiredToAdd: 'departmentConsent' }), { add: 'D', drop: '' });
+  assert.deepEqual(C.calendarConsent({ specialConsentRequiredToAdd: 'instructorConsent', specialConsentRequiredToDrop: 'departmentConsent' }), { add: 'I', drop: 'D' });
+  assert.deepEqual(C.calendarConsent(undefined), { add: '', drop: '' });
+  assert.deepEqual(C.notesConsent(['Prereq: Level at least 3A', 'Department Consent Required']), { add: 'D', drop: '' });
+  assert.deepEqual(C.notesConsent(['Prereq: PHYS 701 or consent of instructor']), { add: '', drop: '' }, 'a way round a prerequisite isn’t the rule');
+  assert.deepEqual(['D', 'i', 'N', '', null].map((x) => C.sectionConsent(x, '')), ['D', 'I', 'N', null, null]);
+  assert.deepEqual(['No Special Consent Required', 'Department Consent Required', 'Instructor Consent Required'].map((x) => C.sectionConsent('', x)), ['N', 'D', 'I']);
+  const s = (sec, con, comp = 'LEC') => ({ comp, sec, con });
+  assert.equal(C.termConsent([s('001', 'D'), s('002', 'D'), s('101', 'N', 'TUT')], 'D'), null, 'the same as the calendar: nothing to add');
+  assert.equal(C.termConsent([s('001', null)], 'D'), null, 'Open Data didn’t say');
+  assert.deepEqual(C.termConsent([s('001', 'I')], ''), { all: 'I' });
+  assert.match(C.termConsentWords(C.termConsent([s('001', 'N')], 'D'), 'D'), /^No section asks for it this term/);
+  assert.equal(C.termConsentWords(C.termConsent([s('001', 'D'), s('002', 'N'), s('003', 'N')], ''), ''), 'It depends on the section: department consent for LEC 001; the others don’t need any.');
+  assert.equal(C.needsPermission([s('001', 'D'), s('002', 'N')], 'D'), '', 'a section anyone can add');
+  assert.equal(C.needsPermission([], 'I'), 'I');
+  assert.equal(C.consentLine({ add: 'D', drop: 'D' }), 'Department consent required; department consent to drop');
+  // Who to ask: offices, each with the page it came from; an address gone from its page isn't given.
+  assert.equal(C.contactFor('PSCI').ask, 'psci.ugrad@uwaterloo.ca');
+  assert.equal(C.contactFor('PSCI', { gone: new Set(['psci.ugrad@uwaterloo.ca']) }).ask, '');
+  assert.equal(C.contactFor('ZZZ').page.name, 'The Centre');
+  assert.ok(C.contactFor('PSCI', { grad: true }).grad);
+  for (const [address, url] of C.contactsToCheck()) assert.ok(/^[a-z][a-z.-]*@uwaterloo\.ca$/.test(address) && /^https:\/\/(?:cs\.)?uwaterloo\.ca\//.test(url), address);
+});
+
+test('course page: permission first; one term’s own rules under their headings; courses taught together', async () => {
+  const R = await import('./lib/render.mjs');
+  const kuali = (code) => ({ code, title: '', units: null });
+  const base = {
+    cat: { level: 'ug', label: '2026–27', status: 'current', pageUrl: 'https://x/', start: 2026 },
+    known: { has: (c) => ['GA400', 'AFM416', 'PHYS391L'].includes(c), href: (c) => `/${c.toLowerCase()}/` },
+    leadsTo: [], history: { ug: [], grad: [], old: [] }, strip: null, hint: null, curTerm: '1269', subjectHref: '/x/', builtAt: new Date('2026-12-22T12:00:00Z'), version: 'v',
+  };
+  const course = (over) => ({ code: 'PSCI424', subject: 'PSCI', number: '424', subjectName: 'Political Science', title: 'Experiences', units: 0.5, crossListed: [], prereq: null, coreq: null, antireq: null, consent: { add: 'D', drop: '' }, description: 'D.', notesHtml: '', pid: 'p', ...over });
+  const term = (over) => ({ term: '1271', open: true, read: '2026-12-22T12:00:00Z', topics: [], notes: [], list: [{ comp: 'PRA', sec: '001', cls: 4156, cap: 38, enrl: 29, con: 'D', loc: 'UW U', held: ['GA400 LEC 001'], meets: [] }], ...over });
+  const page = R.coursePage({ ...base, course: course(), sectionsByTerm: [term({ notes: ['Department consent required. Email psci.ugrad@uwaterloo.ca for more information.'] })] });
+  assert.ok(page.indexOf('id="perm-h"') > 0 && page.indexOf('id="perm-h"') < page.indexOf('id="pre-h"'), 'permission comes before prerequisites');
+  const perm = /<section class="perm"[\s\S]*?<\/section>/.exec(page)[0];
+  assert.match(perm, /<b>Department consent required\.<\/b> You can’t add it on Quest yourself until the department gives you a permission number\./);
+  assert.match(perm, /mailto:psci\.ugrad@uwaterloo\.ca[\s\S]*from the Winter 2027 class note/);
+  assert.doesNotMatch(perm, /class="tt"/, 'the note only repeats the calendar: no "Winter 2027 only"');
+  assert.match(page, /Winter 2027 class note<\/p><p>Department consent required\. Email/);
+  assert.match(page, /<b>Taught together with <a class="cc" href="\/ga400\/">GA 400<\/a><\/b> in Winter 2027/);
+  // A corequisite only the term asks for, and one the calendar has too.
+  const afm = R.coursePage({ ...base, course: course({ code: 'AFM415', subject: 'AFM', number: '415', consent: { add: '', drop: '' } }), sectionsByTerm: [term({ notes: ['Students should also be enrolled in AFM 416.'], list: [{ comp: 'LEC', sec: '001', con: 'N', meets: [] }] })] });
+  assert.match(afm, /<h2 id="co-h">Corequisites<\/h2><p class="none">None in the calendar\.<\/p><p class="tonly"><span class="tt">Winter 2027 only<\/span> Students should also be enrolled in <a[^>]*>AFM 416<\/a>\./);
+  assert.doesNotMatch(afm, /id="perm-h"/, 'no permission needed, no section for it');
+  const phys = R.coursePage({ ...base, course: course({ code: 'PHYS391', subject: 'PHYS', number: '391', consent: { add: '', drop: '' }, coreq: [{ type: 'rule', lead: 'Completed or concurrently enrolled in:', courses: [kuali('PHYS391L')] }] }), sectionsByTerm: [term({ notes: ['Students must enroll in the co-requisite lab, PHYS 391L'], list: [{ comp: 'LEC', sec: '001', meets: [] }] })] });
+  assert.doesNotMatch(phys, /class="tonly"/, 'the calendar says it already');
+  // Over: a finished term's rules stay with its sections.
+  const past = R.coursePage({ ...base, course: course({ consent: { add: '', drop: '' } }), sectionsByTerm: [term({ open: false, notes: ['Instructor consent after Jan 15.'] })] });
+  assert.doesNotMatch(past, /id="perm-h"/);
+  assert.match(past, /Instructor consent after Jan 15\./);
+  // Sections that differ say so on their rows; reserves and the seats no one holds.
+  const mixed = R.coursePage({ ...base, course: course({ consent: { add: '', drop: 'D' } }), sectionsByTerm: [term({ list: [{ comp: 'LEC', sec: '001', con: 'I', cap: 60, enrl: 50, reserves: [['Math students', 55, 46]], free: 1, loc: 'STJ J', meets: [] }, { comp: 'LEC', sec: '002', con: 'N', cap: 60, enrl: 50, loc: 'STJ U', meets: [] }, { comp: 'LEC', sec: '003', con: 'N', cap: 60, enrl: 50, meets: [] }] })] });
+  assert.match(mixed, /Winter 2027 only<\/span> It depends on the section: instructor consent for LEC 001; the others don’t need any\./);
+  assert.match(mixed, /<td>LEC 001<small>Instructor consent<\/small><\/td>/);
+  assert.match(mixed, /Math students: 46 of 55<\/small><small class="rsv">Unreserved: 1 left/);
+  assert.match(mixed, /Dropping it takes the department’s consent\./);
+  assert.match(mixed, /St\. Jerome’s, no set time/);
+  assert.equal(R.placeOf('STJ U'), '', 'a St. Jerome’s course taught on main campus');
+  assert.equal(R.placeOf('BLNDR R'), 'Part online, part at Renison');
+  // A preliminary term: seats, no enrolment, and times that aren't posted.
+  const early = R.coursePage({ ...base, course: course(), sectionsByTerm: [term({ term: '1275', prelim: true, list: [{ comp: 'LEC', sec: '001', cap: 90, enrl: 0, loc: 'UW U', meets: [] }] })] });
+  assert.match(early, /Spring 2027 sections <span class="t">preliminary<\/span>/);
+  assert.match(early, /<td>90<\/td><td><span class="t">Time not posted yet<\/span>/);
+});
+
+test('topics: the listing’s, for sections and departments with none posted', async () => {
+  const { addClassTopics } = await import('./lib/topics.mjs');
+  const topics = new Map([['BIOL400', new Map([['1271', [{ sec: null, num: null, t: 'Introduction to Quantum Biology', u: null, p: 'A', d: null, src: 'x' }]]])]]);
+  const doc = { courses: { BIOL400: { t: '', s: [['LEC 001', 1, 'UW U', 1, { p: 'Intro to Quantum Biology' }], ['LEC 002', 2, 'UW U', 2, { p: 'Antibiotics' }]] }, ARCH500: { t: '', s: [['STU 001', 3, 'UW U', 1, { p: 'Drawing', o: 'cancelled' }]] } } };
+  assert.equal(addClassTopics(topics, '1271', doc, { titleOf: () => 'Special Topics' }), 1);
+  assert.deepEqual(topics.get('BIOL400').get('1271').map((x) => [x.sec, x.t]), [['LEC 001', 'Introduction to Quantum Biology'], ['LEC 002', 'Antibiotics']], 'the department’s words, now with their section');
+  assert.equal(topics.has('ARCH500'), false, 'a cancelled section has no topic');
+});
+
+test('term pages: who needs permission, and a preliminary term', async () => {
+  const T = await import('./lib/termpages.mjs');
+  const have = new Map([['1271', { soon: false }], ['1275', { soon: false }]]);
+  const args = { courses: [{ code: 'PSCI424', rows: [['PRA 001', 38, 0, '', '', '']] }, { code: 'PSCI101', rows: [['LEC 001', 100, 0, '', '', '']] }], have, titleOf: () => 't', hrefOf: () => null, subjectName: () => null, permission: (c) => (c === 'PSCI424' ? 'D' : ''), builtAt: new Date('2026-12-22T15:00:00Z'), version: 'v' };
+  const page = T.termPage({ term: '1275', source: { kind: 'prelim', asOf: '2026-12-22T15:00:00Z' }, ...args });
+  assert.match(page, /Preliminary, from Waterloo’s Schedule of Classes, read Dec/);
+  assert.match(page, /data-p="1">[\s\S]*?38 seats · <b>department consent<\/b>/);
+  assert.match(page, /id="tm-free"> No permission needed/);
+  assert.doesNotMatch(page, /seats filled|id="tm-open"/);
+  assert.doesNotMatch(T.termPage({ term: '1271', source: { kind: 'live' }, ...args, permission: () => '' }), /tm-free/);
+});
+
+test('calendar changes: consent added, dropped, and never against a year that can’t say', async () => {
+  const { diffCatalogs, phrases, exportChanges } = await import('./lib/changes.mjs');
+  const c = (code, over) => [code, { code, subject: code.replace(/\d.*/, ''), number: code.replace(/^\D+/, ''), title: 'T', units: 0.5, crossListed: [], prereq: null, coreq: null, antireq: null, pid: code, consent: { add: '', drop: '' }, ...over }];
+  const cat = (label, list, over = {}) => ({ label, yearCode: label, start: 2025, courses: new Map(list), ...over });
+  const old = cat('a', [c('KIN390'), c('KIN472', { consent: { add: 'D', drop: '' } }), c('GENE415', { consent: { add: 'D', drop: '' } })]);
+  const now = cat('b', [c('KIN390', { consent: { add: 'D', drop: 'D' } }), c('KIN472'), c('GENE415', { consent: { add: 'I', drop: '' } })]);
+  const d = diffCatalogs(old, now);
+  assert.equal(d.stats.consent, 3);
+  assert.deepEqual([...d.items.values()].map((e) => phrases(e)[0]), ['now takes department consent', 'no longer takes department consent', 'now takes instructor consent (was department)']);
+  assert.deepEqual(exportChanges(d).courses.map((x) => x.consent), [['department', 'instructor'], [null, 'department'], ['department', null]]);
+  const od = cat('o', [c('KIN390', { notes: [] })], { kind: 'oldug', source: 'opendata' });
+  assert.equal(diffCatalogs(od, now).stats.consent, 0);
+  const book = cat('p', [c('KIN472', { notes: ['Department Consent Required'], consent: undefined })], { kind: 'oldug', source: 'calendar' });
+  assert.equal(diffCatalogs(book, now).stats.consent, 1, 'the older calendars’ line counts');
+});
+
+test('class listings reader: a subject at a time, empty ones weekly, and a bad day keeps the last copy', async () => {
+  const { readTerm, fileText, checkContacts } = await import('./classes.mjs');
+  const log = { log() {}, warn() {} };
+  const asked = [];
+  const site = (pages) => async (url) => {
+    const u = new URL(url);
+    const key = `${u.searchParams.get('subject')}/${u.searchParams.get('level')}`;
+    asked.push(key);
+    return pages[key] ? { status: 200, url, html: pages[key] } : { status: 200, url, html: socNone };
+  };
+  const now = new Date('2026-12-22T08:00:00Z');
+  const one = await readTerm('1271', ['GA', 'PSCI'], site({ 'PSCI/under': socPage(PSCI424) }), { now, log });
+  assert.deepEqual(Object.keys(one.doc.courses), ['PSCI424']);
+  assert.deepEqual(one.doc.none, ['GA/grad', 'GA/under', 'PSCI/grad']);
+  assert.equal(asked.length, 4);
+  // The next days: the one with classes every day, each empty one once a week.
+  asked.length = 0;
+  for (let k = 1; k <= 7; k++) await readTerm('1271', ['GA', 'PSCI'], site({ 'PSCI/under': socPage(PSCI424) }), { old: one.doc, now: new Date(now.getTime() + k * 86_400_000), log });
+  assert.equal(asked.filter((x) => x === 'PSCI/under').length, 7);
+  for (const k of one.doc.none) assert.equal(asked.filter((x) => x === k).length, 1, k);
+  // A page that fails, or a site that's gone: what's there stays.
+  const broken = await readTerm('1271', ['PSCI'], async () => ({ status: 503, html: '' }), { old: one.doc, now, all: true, log });
+  assert.deepEqual(broken.doc.courses, one.doc.courses);
+  assert.ok(broken.failed > 0);
+  const wiped = await readTerm('1271', ['PSCI'], site({}), { old: { ...one.doc, courses: { ...one.doc.courses } }, now, all: true, log });
+  assert.equal(wiped.doc, null, 'a term that lost most of its courses overnight isn’t believed');
+  assert.deepEqual(JSON.parse(fileText(one.doc)).courses, one.doc.courses);
+  assert.equal(fileText(one.doc).split('\n').length, 4, 'a line a course');
+  const gone = await checkContacts(async (url) => ({ status: 200, url, html: 'psci.ugrad@uwaterloo.ca' }), { log });
+  assert.ok(!gone.includes('psci.ugrad@uwaterloo.ca') && gone.includes('hist.ugrad@uwaterloo.ca'));
+  assert.equal(await checkContacts(async (url) => ({ status: 503, url, html: '' }), { log }), null, 'pages down: nothing is called gone');
+});
+
+test('data/classes: well-formed, a line a course, nobody’s keys or names in it', async () => {
+  const { readdir: ls, readFile: rf } = await import('node:fs/promises');
+  const files = (await ls('data/classes').catch(() => [])).filter((f) => /^\d{4}\.json$/.test(f));
+  assert.ok(files.length);
+  for (const f of files) {
+    const doc = JSON.parse(await rf(`data/classes/${f}`, 'utf8'));
+    assert.equal(doc.term, f.slice(0, 4));
+    for (const [code, c] of Object.entries(doc.courses)) {
+      assert.match(code, /^[A-Z]{2,8}\d{1,3}[A-Z]{0,2}$/);
+      for (const x of c.s) assert.ok(/^[A-Z]{3} \w{3}$/.test(x[0]) && Number.isInteger(x[1]) && (doc.full ? x[4]?.e : !x[4]?.e), `${f} ${code} ${x[0]}`);
+    }
+  }
+});
+
+test('topics: run-together names get their spaces, and sections on one topic share a line', async () => {
+  const { addClassTopics, topicsSection } = await import('./lib/topics.mjs');
+  const topics = new Map();
+  const s = ['001', '002', '003', '004'].map((n, i) => [`LEC ${n}`, i + 1, 'UW U', i + 1, { p: 'BusinessValueCreationConsumers' }]);
+  addClassTopics(topics, '1271', { courses: { AFM415: { t: '', s } } }, { titleOf: () => 'Special Topics' });
+  assert.equal(topics.get('AFM415').get('1271')[0].t, 'Business Value Creation Consumers');
+  const html = topicsSection('AFM415', topics.get('AFM415'), { curTerm: '1271' });
+  assert.match(html, /<td>LEC 001 to LEC 004<\/td><td class="tp">Business Value Creation Consumers/);
+  assert.equal(html.match(/Business Value Creation Consumers/g).length, 1);
 });

@@ -1,0 +1,78 @@
+name: Class notes
+
+# Reads Waterloo's public Schedule of Classes (scripts/classes.mjs) into data/classes/: each term's class notes
+# ("Department consent required. Email …"), "Held With", reserved seats, section topics, and which tutorial goes with
+# which lecture. Daily, before the site's own build, and by hand any time.
+on:
+  workflow_dispatch:
+    inputs:
+      terms:
+        description: Only these terms, e.g. 1271,1275 (blank for this term and the next two)
+        default: ""
+      all:
+        description: Every subject again, the empty ones too
+        type: boolean
+        default: false
+  schedule:
+    - cron: "7 8 * * *" # daily, ~3 a.m. in Waterloo; the build is at 9:17
+
+permissions:
+  contents: write # commit data/classes
+  actions: write # start the site rebuild, when run by hand
+
+concurrency:
+  group: classes
+  cancel-in-progress: false
+
+jobs:
+  classes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # classes.uwaterloo.ca, like ucalendar, doesn't send the intermediate certificate between its own and the root.
+      # Browsers fetch it themselves; Node doesn't. This fetches the missing one from the address the certificate names
+      # ("CA Issuers") and adds it to what Node trusts. Checking stays on: the chain must still end at a root Node
+      # already trusts, and a root fetched this way is never added.
+      - name: Complete the site's certificate chain
+        run: |
+          out="$RUNNER_TEMP/extra-ca.pem"; : > "$out"
+          cert=$(echo | openssl s_client -connect classes.uwaterloo.ca:443 -servername classes.uwaterloo.ca 2>/dev/null | openssl x509 2>/dev/null || true)
+          [ -n "$cert" ] || { echo "No certificate from classes.uwaterloo.ca; leaving it."; exit 0; }
+          for i in 1 2 3; do
+            url=$(echo "$cert" | openssl x509 -noout -text 2>/dev/null | grep -o 'CA Issuers - URI:[^ ,]*' | head -1 | sed 's/^CA Issuers - URI://' || true)
+            [ -n "$url" ] || break
+            curl -fsSL "$url" -o "$RUNNER_TEMP/issuer.crt" || break
+            next=$(openssl x509 -inform DER -in "$RUNNER_TEMP/issuer.crt" 2>/dev/null || openssl x509 -in "$RUNNER_TEMP/issuer.crt" 2>/dev/null || true)
+            [ -n "$next" ] || break
+            subject=$(echo "$next" | openssl x509 -noout -subject | sed 's/^subject= *//')
+            issuer=$(echo "$next" | openssl x509 -noout -issuer | sed 's/^issuer= *//')
+            [ "$subject" = "$issuer" ] && break # a root: never added
+            echo "$next" >> "$out"
+            echo "Added intermediate: $subject"
+            cert="$next"
+          done
+          if [ -s "$out" ]; then echo "NODE_EXTRA_CA_CERTS=$out" >> "$GITHUB_ENV"; else echo "Nothing to add."; fi
+
+      - name: Read the listings
+        run: node scripts/classes.mjs --minutes 45 ${{ inputs.terms && format('--terms {0}', inputs.terms) || '' }} ${{ inputs.all && '--all' || '' }}
+        env:
+          UW_API_KEY: ${{ secrets.UW_API_KEY }} # only to ask whether Open Data has a term's classes yet
+
+      - name: Commit
+        run: |
+          if [ -n "$(git status --porcelain -- data/classes)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/classes
+            git commit -m "Class notes: $(git diff --cached --name-only -- data/classes | sed 's#data/classes/##; s#\.json##' | tr '\n' ' ')"
+            for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
+            # The daily build picks a scheduled run's changes up an hour later; a run by hand rebuilds now.
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then gh workflow run deploy.yml --ref main; fi
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

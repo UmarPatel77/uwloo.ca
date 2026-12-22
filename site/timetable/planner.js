@@ -310,6 +310,9 @@ list.addEventListener('mousedown', (e) => {
 box.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 100));
 box.addEventListener('focus', suggest);
 
+// What it takes to get in, besides room (the term file's third element for a course).
+const ASKS = { D: 'Needs the department’s consent first.', I: 'Needs the instructor’s consent first.', A: 'Needs an application or audition first.' };
+
 function renderChips() {
   const data = state.data;
   const probs = new Map(state.result?.problems ?? []);
@@ -319,7 +322,7 @@ function renderChips() {
     .map((c) => {
       const entry = data?.c[c];
       const other = !entry && TERMS.find((t) => t.term !== state.term && files.get(t.term)?.done?.c[c]);
-      const warn = !data ? '' : !entry ? `Not scheduled in ${termName(state.term)}${other ? `; it is in ${other.name}` : ''}` : probs.get(c)?.startsWith('blocked') ? `Every ${probs.get(c).split(':')[1]} is in a time you blocked off` : notes.get(c) ?? '';
+      const warn = !data ? '' : !entry ? `Not scheduled in ${termName(state.term)}${other ? `; it is in ${other.name}` : ''}` : probs.get(c)?.startsWith('blocked') ? `Every ${probs.get(c).split(':')[1]} is in a time you blocked off` : [notes.get(c), ASKS[entry[2]]].filter(Boolean).join(' ');
       return `<li class="pl-chip c${colour(c)}${entry ? '' : ' off'}"><a href="/${slug(c)}/"><b>${esc(fmtCode(c))}</b>${entry ? ` <span>${esc(entry[0])}</span>` : ''}</a>${warn ? `<small>${esc(warn)}</small>` : ''}<button type="button" data-remove="${c}" aria-label="Remove ${esc(fmtCode(c))}">×</button></li>`;
     })
     .join('');
@@ -477,7 +480,7 @@ function tableHtml(picks) {
         alts.length > 1
           ? `<label class="vh" for="pl-sw${k}">Swap ${esc(fmtCode(pk.code))} ${esc(pk.comp)}</label><select id="pl-sw${k}" data-swap="${k}">${alts
               .map((a, j) => {
-                const label = `${a.opt.section.comp} ${a.opt.section.sec} · ${optText(a.opt)}${a.clash ? ` · clashes with ${fmtCode(a.clash.code)} ${a.clash.comp}` : a.opt.full ? ' · full' : ''}`;
+                const label = `${a.opt.section.comp} ${a.opt.section.sec} · ${optText(a.opt)}${a.clash ? ` · clashes with ${fmtCode(a.clash.code)} ${a.clash.comp}` : a.opt.full ? ' · full' : ''}${a.brings.length ? ` · brings ${a.brings.map((o) => `${o.section.comp} ${o.section.sec}`).join(', ')}` : ''}`;
                 return `<option value="${j}"${a.opt === pk.opt ? ' selected' : ''}${a.clash ? ' disabled' : ''}>${esc(label)}</option>`;
               })
               .join('')}</select>`
@@ -594,7 +597,7 @@ $('pl-out').addEventListener('change', (e) => {
   const k = Number(sel.dataset.swap);
   const alt = S.alternatives(state.built, picks, k)[Number(sel.value)];
   if (!alt || alt.clash) return;
-  state.edit = picks.map((p, i) => (i === k ? { ...p, opt: alt.opt } : p));
+  state.edit = alt.picks;
   renderOut();
   $(`pl-sw${k}`)?.focus();
 });

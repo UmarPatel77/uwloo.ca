@@ -22,7 +22,8 @@ import { mergeTerm, readPage, SOURCES, sourceById, termLinks, toKept } from './l
 export const DIR = 'data/topics';
 // The live sources whose own pages no longer show their older terms.
 export const DEFAULT_ARCHIVE = ['arts160', 'rcs-ug', 'syde-grad', 'centre-new'];
-// The same hosts the live run keeps out of (classes/outline are off-limits to programs; ucalendar is years-gated).
+// Hosts with nothing for this run: classes.uwaterloo.ca has its own reader (scripts/classes.mjs), outline.uwaterloo.ca
+// needs a login, and ucalendar's robots.txt leaves only some years open.
 const OFF_LIMITS = /classes\.uwaterloo|outline\.uwaterloo|ucalendar\.uwaterloo/i;
 const MAX_SNAPSHOTS = 24; // distinct saved copies read per page
 const MAX_PAGES = 400; // total requests to the Wayback Machine per run

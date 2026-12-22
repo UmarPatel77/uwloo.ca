@@ -98,15 +98,17 @@ export function shortNote(term, counts) {
   return n < usual / 2 ? `This term’s record is incomplete: ${plural(n, 'course')}, where a ${season.toLowerCase()} term usually has about ${(Math.round(usual / 100) * 100).toLocaleString('en-CA')}. Many courses that ran are missing.` : '';
 }
 
+const PERMISSION = { D: 'department consent', I: 'instructor consent', A: 'by application' };
 const KIND = { LEC: 'lecture', SEM: 'seminar', LAB: 'lab', STU: 'studio', CLN: 'clinical', PRJ: 'project', RDG: 'reading', TST: 'test' };
 /** "4 lectures · 412 of 450 seats filled", and with seats as of today "· 38 open" or "· full". */
-function stats(rows, live) {
+function stats(rows, live, prelim = false) {
   const kind = KIND[/^[A-Z]+/.exec(rows[0][0])?.[0]] ?? 'section';
   const n = new Set(rows.map((r) => r[0])).size;
   const cap = rows.reduce((t, r) => t + (Number(r[1]) || 0), 0);
   const tot = rows.reduce((t, r) => t + (Number(r[2]) || 0), 0);
   const open = rows.reduce((t, r) => t + Math.max(0, (Number(r[1]) || 0) - (Number(r[2]) || 0)), 0);
-  const seats = cap ? `${tot.toLocaleString('en-CA')} of ${cap.toLocaleString('en-CA')} seats filled` : '';
+  // (Before enrolment opens there's nobody in them.)
+  const seats = cap ? (prelim ? plural(cap, 'seat') : `${tot.toLocaleString('en-CA')} of ${cap.toLocaleString('en-CA')} seats filled`) : '';
   const left = live && cap ? (open ? `${open.toLocaleString('en-CA')} open` : 'full') : '';
   return { text: [plural(n, kind), seats, left].filter(Boolean).join(' · '), open: open > 0 };
 }
@@ -125,23 +127,27 @@ function yearLine(start, have, current) {
 
 /**
  * The page for one term. `have` is Map(term → {soon}) of every term with a page; `courses` termCourses' list;
- * `source` says where the classes came from and when ({kind: 'live'|'od'|'wclasses', asOf?, final?}).
+ * `source` says where the classes came from and when ({kind: 'live'|'prelim'|'od'|'wclasses', asOf?, final?}).
+ * `permission(code)`: 'D', 'I' or 'A' for a course that takes consent, or an application or audition, that term.
  */
-export function termPage({ term, courses, solo = 0, have, source, note = '', titleOf, hrefOf, subjectName, subjectHref = () => null, builtAt, version }) {
+export function termPage({ term, courses, solo = 0, have, source, note = '', titleOf, hrefOf, subjectName, subjectHref = () => null, permission = () => '', builtAt, version }) {
   const name = termName(term);
   const start = yearStartOf(term);
   const live = source?.kind === 'live';
+  const prelim = source?.kind === 'prelim';
   const prev = [...have.keys()].filter((t) => Number(t) < Number(term)).sort().at(-1);
   const next = [...have.keys()].filter((t) => Number(t) > Number(term)).sort()[0];
   const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' }) : '');
   const from =
     source?.kind === 'live'
       ? `Seats as of ${day(source.asOf ?? builtAt)}, from UW Open Data. Rebuilt daily.`
-      : source?.kind === 'od'
-        ? source.final
-          ? 'Final enrolment, from UW Open Data, read after the term ended.'
-          : `From UW Open Data, last read ${day(source.asOf)}.`
-        : 'Final enrolment, from WClasses’ copy of Quest. A course that came and went between the calendars uwloo has may be missing.';
+      : prelim
+        ? `Preliminary, from Waterloo’s Schedule of Classes, read ${day(source.asOf)}. Classes and times can change until enrolment opens.`
+        : source?.kind === 'od'
+          ? source.final
+            ? 'Final enrolment, from UW Open Data, read after the term ended.'
+            : `From UW Open Data, last read ${day(source.asOf)}.`
+          : 'Final enrolment, from WClasses’ copy of Quest. A course that came and went between the calendars uwloo has may be missing.';
   const subjects = [...new Set(courses.map((c) => /^[A-Z]+/.exec(c.code)[0]))];
   const nav = `<nav class="tm-nav" aria-label="Terms">
   <p>${prev ? `<a href="/${termSlug(prev)}/" rel="prev">← ${esc(termName(prev))}</a>` : ''}${next ? `<a href="/${termSlug(next)}/" rel="next">${esc(termName(next))} →</a>` : ''}</p>
@@ -158,6 +164,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   ${nav}
 </header>`;
   } else {
+    let asked = 0;
     const groups = subjects
       .map((s) => {
         const list = courses.filter((c) => c.code.startsWith(s) && /^\d/.test(c.code.slice(s.length)));
@@ -165,12 +172,14 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
         const head = href ? `<a href="${href}">${esc(s)}</a>` : esc(s);
         const items = list
           .map((c) => {
-            const st = stats(c.rows, live);
+            const st = stats(c.rows, live, prelim);
+            const ask = PERMISSION[permission(c.code)] ?? '';
+            if (ask) asked++;
             const lvl = /\d/.exec(c.code.slice(s.length))?.[0] ?? '';
             const href = hrefOf(c.code, term);
             const title = titleOf(c.code) ?? '';
             const code = href ? `<a class="cc" href="${href}">${esc(fmtCode(c.code))}</a>` : `<span class="cc">${esc(fmtCode(c.code))}</span>`;
-            return `<li data-l="${Number(lvl) >= 5 ? 5 : lvl}"${live ? ` data-o="${st.open ? 1 : 0}"` : ''}>${code} <span class="tm-t">${esc(title)}</span> <span class="tm-s">${esc(st.text)}</span></li>`;
+            return `<li data-l="${Number(lvl) >= 5 ? 5 : lvl}"${live ? ` data-o="${st.open ? 1 : 0}"` : ''}${ask ? ' data-p="1"' : ''}>${code} <span class="tm-t">${esc(title)}</span> <span class="tm-s">${esc(st.text)}${ask ? ` · <b>${ask}</b>` : ''}</span></li>`;
           })
           .join('');
         return `<section class="tm-g" id="${esc(s)}" aria-labelledby="h-${esc(s)}"><h2 id="h-${esc(s)}">${head} <span class="tm-sn">${esc(subjectName(s) ?? '')}</span> <span class="t">${list.length}</span></h2><ul class="tm-l">${items}</ul></section>`;
@@ -196,7 +205,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
 <div class="tm-find" data-tm hidden>
   <label for="tm-q">Find a course</label>
   <input id="tm-q" type="search" placeholder="cs 2, linear algebra, …" autocomplete="off" autocapitalize="none" spellcheck="false">
-  <div class="tm-lv" role="group" aria-label="Level">${levels.map(([v, l]) => `<button type="button" data-lv="${v}" aria-pressed="${v === ''}">${l}</button>`).join('')}${live ? '<label class="tm-open"><input type="checkbox" id="tm-open"> Open seats only</label>' : ''}</div>
+  <div class="tm-lv" role="group" aria-label="Level">${levels.map(([v, l]) => `<button type="button" data-lv="${v}" aria-pressed="${v === ''}">${l}</button>`).join('')}${live ? '<label class="tm-open"><input type="checkbox" id="tm-open"> Open seats only</label>' : ''}${asked ? '<label class="tm-open"><input type="checkbox" id="tm-free"> No permission needed</label>' : ''}</div>
   <p class="t" id="tm-n" aria-live="polite"></p>
 </div>
 <p class="tm-jump">${subjects.map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</p>`,

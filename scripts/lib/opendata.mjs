@@ -6,6 +6,7 @@
 //   GET /ImportantDates                          every term's dates: classes begin, drop deadlines, holidays, exams
 //   GET /ExamSchedules/{term}                    final exams, once the Registrar publishes them
 // Quest data reaches Open Data within ~48 hours. Instructor names and rooms are withheld for privacy.
+import { sectionConsent } from './consent.mjs';
 import { ageDays, getJson, HttpError, pool, readCache, SkipError, writeCache } from './http.mjs';
 
 export const OPENDATA_BASE = process.env.OPENDATA_BASE ?? 'https://openapi.data.uwaterloo.ca/v3';
@@ -133,6 +134,9 @@ export function toSection(c) {
     enrl: Number.isFinite(Number(c.enrolledStudents)) ? Number(c.enrolledStudents) : null,
     // Which lecture a tutorial or lab goes with: the same number, or 99 for any.
     assoc: Number.isFinite(assoc) ? assoc : null,
+    // This section's own setting ('D' department, 'I' instructor, 'N' none), which overrides the course's.
+    con: sectionConsent(c.enrollConsentCode, c.enrollConsentDescription),
+    dropCon: sectionConsent(c.dropConsentCode, c.dropConsentDescription),
     meets: meets.filter((m) => m.start || m.days || m.date),
   };
 }
@@ -168,8 +172,11 @@ export async function loadSections(term, offerings, known, now = new Date()) {
     seen.add(code);
     return true;
   });
-  const path = `${CACHE}/sections2-${term}.json`; // 2: with assoc and meeting dates
-  const hit = await readCache(path);
+  const path = `${CACHE}/sections3-${term}.json`; // 3: with each section's consent (2: assoc and meeting dates)
+  // The first build after a change like that reads every course again; the last copy still stands in for any it
+  // doesn't reach.
+  const before = (await readCache(path)) ? null : await readCache(`${CACHE}/sections2-${term}.json`);
+  const hit = before ? { ...before, partial: true } : await readCache(path);
   const maxAge = enrolling(term, now) ? 0.8 : 7;
   // (Age by the same clock that says whether the term is enrolling, not by the machine's.)
   if (hit && !hit.partial && ageDays(hit.fetchedAt, now.getTime()) < maxAge) {
