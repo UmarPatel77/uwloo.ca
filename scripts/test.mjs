@@ -7331,6 +7331,7 @@ test('a course at a glance: what it needs, when it meets, how often it runs, wha
   assert.equal(F.rarity('1271', new Set(['1271']), known.slice(-4)), null, 'too few terms to say');
   const ran = new Map([['CS1', new Set(['1231', '1241', '1251', '1261'])], ['CS2', new Set(['1231', '1241', '1251', '1261', '1271'])], ['CS3', new Set(['1241', '1261'])], ['CS4', new Set(['1231', '1241', '1251'])], ['CS5', new Set(['1231', '1241', '1251'])]]);
   assert.deepEqual(F.missing('1271', ran, known, (c) => c !== 'CS5'), ['CS1', 'CS4'], 'most Winters, not this one, and still in the calendar');
+  assert.deepEqual(F.missing('1271', ran, known, (c) => c !== 'CS5', new Set(['CS4'])), ['CS1'], 'nor one that’s running for one student: PSCI 391');
 });
 
 test('term pages: addresses, courses, short terms, the page and the index on /timetable/', async () => {
@@ -7361,6 +7362,16 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   // Pages: every term with courses, and the rest of the latest one's year, not out yet.
   const have = T.termsWithPages(['1265', '1269']);
   assert.deepEqual([...have].map(([t, x]) => [t, x.soon]), [['1265', false], ['1269', false], ['1271', true], ['1275', true]]);
+  // One seat by itself is a student's own arrangement. One seat held with another course's bigger class is that class.
+  const seat = (comp, held) => [{ comp, sec: '001', cap: 1, enrl: 1, meets: [], ...(held ? { held } : {}) }];
+  const seats = T.termCourses('1269', new Map(), {
+    HLTH352: [{ comp: 'LEC', sec: '001', cap: 120, enrl: 90, meets: [], held: ['GERON352 LEC 001'] }],
+    GERON352: seat('LEC', ['HLTH352 LEC 001', 'KIN352 LEC 001']),
+    PSCI391: seat('RDG'),
+    FINE694: seat('RDG', ['VCULT305 LEC 001']),
+    VCULT305: seat('LEC', ['FINE694 RDG 001']),
+  });
+  assert.deepEqual([seats.courses.map((c) => c.code), seats.solo], [['GERON352', 'HLTH352'], 3]);
   const names = { CS135: 'Designing Functional Programs', MATH135: 'Algebra for Honours Mathematics' };
   const facts = (c) =>
     c === 'CS135'

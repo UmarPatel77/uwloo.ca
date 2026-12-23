@@ -337,11 +337,12 @@ export function rarity(term, ran, known, { was = false } = {}) {
 /**
  * Courses a season usually has that this term doesn't: ones that ran in three or more of its last four, and are in
  * the term's own calendar still. ranIn: Map code → Set of terms; known: the terms with a good record; still(code):
- * whether the calendar has it (under this code). → codes in order; [] without four years to go by.
+ * whether the calendar has it (under this code). here: every code with any class this term, one student's arrangement
+ * included: that's running too. → codes in order; [] without four years to go by.
  */
-export function missing(term, ranIn, known, still) {
+export function missing(term, ranIn, known, still, here = new Set()) {
   const season = parseTerm(term).season;
   const past = known.filter((t) => Number(t) < Number(term) && parseTerm(t).season === season).slice(-4);
   if (past.length < 4) return [];
-  return [...ranIn].filter(([code, ran]) => !ran.has(term) && past.filter((t) => ran.has(t)).length >= 3 && still(code)).map(([code]) => code).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  return [...ranIn].filter(([code, ran]) => !ran.has(term) && !here.has(code) && past.filter((t) => ran.has(t)).length >= 3 && still(code)).map(([code]) => code).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }

@@ -12,7 +12,7 @@ import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from
 import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
 import { archiveParts, auditAll, kualiParts } from './lib/calendarview.mjs';
 import { finishYear } from './lib/breadth.mjs';
-import { addToSections, listedIn, loadClasses, noteRules, sectionsFrom } from './lib/classes.mjs';
+import { addToSections, arranged, listedIn, loadClasses, noteRules, sectionsFrom } from './lib/classes.mjs';
 import { needsPermission } from './lib/consent.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
 import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
@@ -963,7 +963,9 @@ async function main() {
   // Usually on in a season, and not this time (undergraduate courses, by the term's own calendar).
   const missingIn = (term) => {
     const year = ug.find((k) => k.start === yearStartOf(term));
-    return year && goodTerms.includes(term) ? missing(term, ranIn, goodTerms, (c) => year.courses.has(c)) : [];
+    if (!year || !goodTerms.includes(term)) return [];
+    const here = new Set([...Object.keys(sections[term] ?? prelim[term] ?? {}), ...listedIn(listings.get(term)), ...[...schedules].filter(([, e]) => e.terms?.[term]?.length).map(([c]) => c)]);
+    return missing(term, ranIn, goodTerms, (c) => year.courses.has(c), new Set([...here].flatMap((c) => [c, today(c)])));
   };
   const needsKept = new Map();
   const factsFor = (term) => {
@@ -981,7 +983,7 @@ async function main() {
         }
         needs = needsKept.get(course);
       }
-      const now = (live_?.[code] ?? []).filter((x) => x.cap !== 1);
+      const now = (live_?.[code] ?? []).filter((x) => !arranged(x, live_));
       const meets = now.length ? meetings(now) : meetingsOfRows(rows);
       const known_ = course ?? primary.get(code)?.course ?? null;
       const names = [...new Set((topics.get(code)?.get(term) ?? []).map((x) => x.t).filter(Boolean))];

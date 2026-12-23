@@ -263,6 +263,17 @@ export async function loadClasses(dir = CLASSES_DIR) {
   return out;
 }
 
+/**
+ * Whether a section is one student's own arrangement: a single seat. Not when that seat is in a bigger class held with
+ * another course's (GERON 352's one seat is in HLTH 352's lecture). all: the term's sections, {CODE: [section]}.
+ */
+export const arranged = (s, all = {}) =>
+  s.cap === 1 &&
+  !(s.held ?? []).some((h) => {
+    const [code, ...sec] = String(h).split(' ');
+    return all[code]?.some((x) => `${x.comp} ${x.sec}` === sec.join(' ') && x.cap !== 1);
+  });
+
 /** The codes a term's listing has a class for that isn't cancelled. */
 export const listedIn = (doc) => new Set(Object.entries(doc?.courses ?? {}).filter(([, c]) => c.s.some((x) => x[4]?.o !== 'cancelled')).map(([code]) => code));
 

@@ -9,6 +9,7 @@
 import { esc, slug } from './requisites.mjs';
 import { parseTerm, shiftTerm, termFrom, termName, termRange, termShort, yearLabel } from './terms.mjs';
 import { split } from './layout.mjs';
+import { arranged } from './classes.mjs';
 import { shell } from './render.mjs';
 import { ENOUGH, FLAG, LINE } from '../../site/terms/filter.js';
 
@@ -43,11 +44,12 @@ export const shortSlug = (term) => termShort(term).toLowerCase();
 /** The three terms of an academic year, in the order they run: Fall, Winter, Spring. */
 export const yearTerms = (start) => [termFrom(start, 9), termFrom(start + 1, 1), termFrom(start + 1, 5)];
 
-/** Main-section rows of one course's Open Data sections (toSection's shape), as data/schedules keeps them. */
-function liveRows(sections) {
+/** Main-section rows of one course's Open Data sections (toSection's shape), as data/schedules keeps them, leaving out
+ *  one student's own arrangements. all: the term's sections, to tell those from a seat in a bigger class. */
+function liveRows(sections, all) {
   const MAIN = ['LEC', 'SEM', 'LAB', 'STU', 'CLN', 'PRJ', 'RDG', 'TST'];
   const kind = MAIN.find((k) => sections.some((s) => s.comp === k)) ?? sections[0]?.comp;
-  return sections.filter((s) => s.comp === kind).map((s) => [`${s.comp} ${s.sec}`, s.cap ?? null, s.enrl ?? null, '', '', '']);
+  return sections.filter((s) => s.comp === kind && !arranged(s, all)).map((s) => [`${s.comp} ${s.sec}`, s.cap ?? null, s.enrl ?? null, '', '', '']);
 }
 
 /**
@@ -68,7 +70,12 @@ export function termCourses(term, schedules, live = null) {
     const rows = e.terms?.[term];
     if (rows?.length) add(code, rows);
   }
-  for (const [code, list] of Object.entries(live ?? {})) if (list.length) add(code, liveRows(list));
+  for (const [code, list] of Object.entries(live ?? {})) {
+    if (!list.length) continue;
+    const rows = liveRows(list, live);
+    if (rows.length) out.set(code, rows);
+    else solo++;
+  }
   const courses = [...out]
     .map(([code, rows]) => ({ code, rows }))
     .sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true }));
