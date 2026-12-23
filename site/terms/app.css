@@ -1,0 +1,124 @@
+/* A term's courses (/2627w/): the panel of filters, the subjects, and the rows. Loaded on those pages only. */
+.tm-dates { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; margin: 0.7rem 0 0; font-size: 0.92rem; font-stretch: 87.5%; color: var(--muted); max-width: none; }
+.tm-dates b { color: var(--ink); font-weight: 650; }
+.tm-go { margin: 0.7rem 0 0; }
+
+/* The panel. A chip is a filter that's on or off; the number in it is how many courses it would leave. */
+.tm-find { margin: 1.2rem 0 0; }
+.tm-find label { display: block; color: var(--muted); font-size: 0.95rem; margin-bottom: 0.3rem; }
+.tm-find input[type="search"] { width: 100%; font: inherit; font-size: 1.05rem; padding: 0.55rem 0.7rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--soft); color: var(--ink); }
+.tf-row { margin-top: 0.85rem; }
+.tf-n { display: block; font-size: 0.86rem; font-weight: 700; font-stretch: 87.5%; margin-bottom: 0.3rem; }
+.tf-n .t { font-weight: 400; }
+.tf-c { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.tf-c button, .tf-now button, #tm-more { font: inherit; font-size: 0.9rem; line-height: 1.3; padding: 0.3rem 0.7rem; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.tf-c button:hover, .tf-now button:hover, #tm-more:hover { border-color: var(--ink); }
+.tf-c button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.tf-c small { margin-left: 0.4rem; font-size: 0.82em; font-variant-numeric: tabular-nums; color: var(--muted); }
+.tf-c small:empty { display: none; }
+.tf-c button[aria-pressed="true"] small { color: inherit; }
+.tf-c button.none { border-style: dashed; color: var(--muted); }
+.tf-more { margin-top: 0.9rem; border-top: 1px solid var(--rule); }
+.tf-more > summary { cursor: pointer; padding: 0.6rem 0 0; font-weight: 700; font-stretch: 87.5%; }
+.tf-more > summary small { font-weight: 400; color: var(--muted); margin-left: 0.3rem; }
+.tf-more > p { margin: 0.7rem 0 0; font-size: 0.92rem; line-height: 1.45; }
+.tf-hint { margin: 0.9rem 0 0; font-size: 0.92rem; line-height: 1.45; }
+.tf-busy { display: block; font-size: 0.88rem; color: var(--muted); }
+.tf-busy:not(:empty) { margin-top: 0.35rem; }
+.tf-c i { font-style: normal; font-size: 0.9em; color: var(--muted); }
+.tf-c button[aria-pressed="true"] i { color: inherit; }
+/* Your program: a search, then the plans picked and what each asks for. */
+.tf-prog { margin-top: 1.1rem; padding: 0.8rem 0 0.9rem; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.tm-find .tf-prog label { font-size: 0.86rem; font-weight: 700; font-stretch: 87.5%; color: var(--ink); }
+.tm-find .tf-prog label .t { font-weight: 400; }
+.tf-prog .tf-c:not(:empty) { margin-top: 0.4rem; }
+.tf-prog .tf-row .tf-c { margin-top: 0; }
+.tf-prog p { margin: 0.8rem 0 0; font-size: 0.88rem; line-height: 1.45; }
+.tf-plan { font-weight: 600; }
+.tm-c { display: block; color: var(--ink); }
+.tm-px + i + .tm-c { margin-top: 0; }
+.tf-now { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; font-size: 0.92rem; position: sticky; bottom: 0; z-index: 2; max-width: none; margin: 1rem 0 0; padding: 0.55rem 0; background: var(--paper); border-top: 1px solid var(--rule); }
+
+/* Above the list: how many, and in what order. */
+.tm-top { margin-top: 1.4rem; scroll-margin-top: 0.6rem; }
+.tm-topline { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; }
+.tm-top h2 { font-size: 1.3rem; font-stretch: 87.5%; margin: 0; }
+.tm-top h2:focus { outline: none; }
+.tm-top .tf-row { margin: 0.5rem 0 0.9rem; }
+
+/* Subjects, by faculty: a contents list, each one opening into its courses. */
+.tm-f > h2 { color: var(--ink); }
+.tm-f.f-mat { --fac: var(--f-mat); }
+.tm-f.f-eng { --fac: var(--f-eng); }
+.tm-f.f-art { --fac: var(--f-art); }
+.tm-f.f-sci { --fac: var(--f-sci); }
+.tm-f.f-env { --fac: var(--f-env); }
+.tm-f.f-hea { --fac: var(--f-hea); }
+.tm-f { margin-top: 1.6rem; }
+.tm-f > h2 { font-size: 1.15rem; font-stretch: 87.5%; margin: 0 0 0.3rem; }
+.tm-f > h2 .t { font-weight: 400; }
+.tm-gs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0 2.5rem; align-items: start; }
+.tm-g { border-top: 1px solid var(--rule); min-width: 0; }
+.tm-g > summary { cursor: pointer; display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) auto; gap: 0 0.6rem; align-items: baseline; padding: 0.42rem 0; list-style: none; }
+.tm-g > summary::-webkit-details-marker { display: none; }
+.tm-g > summary .cc { color: var(--fac); }
+.tm-g > summary .t { font-variant-numeric: tabular-nums; }
+.tm-g > summary .t::after { content: " +"; }
+.tm-g[open] > summary .t::after { content: " –"; }
+.tm-g > summary:hover .tm-sn { text-decoration: underline; }
+/* Open, it takes the whole width: its courses are lines, not a column. */
+.tm-g[open] { grid-column: 1 / -1; padding-bottom: 1.2rem; }
+.tm-g[open] > summary { font-weight: 650; }
+.tm-g > p { margin: 0.6rem 0 0; }
+.tm-abs { margin-top: 1.8rem; border-bottom: 1px solid var(--rule); }
+.tm-abs > summary { grid-template-columns: minmax(0, 1fr) auto; font-weight: 700; font-stretch: 87.5%; }
+.tm-al { list-style: none; margin: 0.7rem 0 0; padding: 0; columns: 20rem; column-gap: 2.5rem; }
+.tm-al li { break-inside: avoid; max-width: none; padding: 0.25rem 0; }
+.tm-al .cc { margin-right: 0.35rem; }
+
+/* A course: on a phone its code, then its lines under its title; where there's room, a line with columns. */
+.tm-l { list-style: none; margin: 0; padding: 0; }
+.tm-l > li { position: relative; max-width: none; margin: 0; padding: 0.5rem 2.6rem 0.55rem 5.4rem; border-top: 1px solid var(--rule); line-height: 1.35; }
+.tm-l > li > .cc { display: inline-block; min-width: 5.4rem; margin-left: -5.4rem; padding-right: 0.6rem; }
+.tm-w, .tm-s, .tm-m { display: block; }
+.tm-t { font-weight: 550; }
+.tm-w { font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+.tm-w:empty, .tm-s:empty { display: none; }
+.tm-s, .tm-m { font-size: 0.86rem; color: var(--muted); }
+.tm-m b { font-weight: 600; color: var(--gold-ink); }
+.tm-px { display: none; }
+.tm-p i { font-style: normal; }
+.tm-res.q .tm-px { display: inline; }
+.tm-res.q .tm-p i { display: none; }
+.tm-add { position: absolute; right: 0; top: 0.4rem; min-width: 2rem; height: 2rem; padding: 0 0.4rem; font: inherit; line-height: 1; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; }
+.tm-add::before { content: ""; position: absolute; inset: -0.4rem; }
+.tm-add:hover { border-color: var(--ink); }
+.tm-add[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+@container sheet (min-width: 50rem) {
+  .tm-l > li { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr) minmax(0, 13.8rem) minmax(0, 12.5rem); grid-template-rows: auto 1fr; gap: 0 1.1rem; align-items: baseline; padding-left: 0; }
+  .tm-l > li > .cc { min-width: 0; margin: 0; padding: 0; white-space: nowrap; }
+  .tm-t { grid-column: 2; }
+  .tm-m { grid-column: 2; grid-row: 2; }
+  .tm-w, .tm-w:empty { display: block; grid-column: 3; grid-row: 1 / span 2; }
+  .tm-s, .tm-s:empty { display: block; grid-column: 4; grid-row: 1 / span 2; }
+}
+@container sheet (min-width: 80rem) {
+  .tm-l > li { grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 17rem) minmax(0, 14.5rem); }
+  .tm-m { grid-column: 3; grid-row: 1 / span 2; }
+  .tm-w, .tm-w:empty { grid-column: 4; }
+  .tm-s, .tm-s:empty { grid-column: 5; }
+}
+/* Beside the list, the count is above it already, and the order goes on the same line. */
+@supports (container-type: inline-size) {
+  @media (min-width: 68rem) {
+    #tm-now { display: none; }
+    .sheet > .tm-top { margin-top: 0; }
+  }
+}
+@container sheet (min-width: 50rem) {
+  .tm-top .tf-row { display: flex; gap: 0.7rem; align-items: baseline; }
+  .tm-top .tf-n { margin: 0; }
+}
+.tm-res > p { margin: 1rem 0 0; }
+.tm-foot { margin-top: 2.2rem; padding-top: 0.8rem; border-top: 1px solid var(--rule); }
+[data-tm][hidden], .tf-prog input[hidden], .tm-res[hidden], #tm-all[hidden], .tm-top[hidden], .tm-acts[hidden], .tf-now[hidden], .tf-now [hidden], #tm-more[hidden] { display: none; }

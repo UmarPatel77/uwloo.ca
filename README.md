@@ -31,7 +31,7 @@ Waterloo course pages at short URLs. A GitHub Action pulls the university's own 
 | `uwloo.ca/cpa` | The 15 courses CPA Ontario asks for before its Professional Program: the seven it names, the Waterloo courses for each, Athabasca University's, and Carleton's course-by-course reading of both (below) |
 | `uwloo.ca/support` | The two ways to chip in, GitHub Sponsors and Buy Me a Coffee; the prompt uwloo began with, word for word; and where to open an issue. `/sponsor`, `/donate`, `/coffee` and `/bmac` go there too |
 | `uwloo.ca/timetable` | The timetable planner: add up to 8 courses for this term or next, and see the timetables that fit, best first (below) |
-| `uwloo.ca/2627w`, `/2627f`, `/2627s`, any term from Fall 2001 (`/0102f`) | Every course with a class in Winter 2027 (Fall 2026, Spring 2027), by subject, with sections and seats: find one by code or title, a level, open seats (below). `/w27`, `/W27`, `/winter-2027` and `w27` in the header's box go there too; `/terms` and `/explore` go to the list on `/timetable` |
+| `uwloo.ca/2627w`, `/2627f`, `/2627s`, any term from Fall 2001 (`/0102f`) | Every course with a class in Winter 2027 (Fall 2026, Spring 2027), by subject: when each meets, its seats, UW Flow's ratings and what it needs first, with filters for what people choose courses by, from easy and online to breadth, depth and days off (below). `/w27`, `/W27`, `/winter-2027` and `w27` in the header's box go there too; `/terms` and `/explore` go to the list on `/timetable` |
 | `uwloo.ca/courses.csv` | Every course: title, level, whether it's in the current calendars, the last term it ran (looking back 7 years), and its outline.uwaterloo.ca search link. Opens in Excel |
 | `uwloo.ca/1269/cs135` | Redirects to `acal.fast.uwaterloo.ca/course/1269/CS/135` whenever uwloo has no page for it (undergrad codes, and terms uwloo doesn't have) |
 | `uwloo.ca/1065` and earlier terms | Says the online Graduate Calendars start at Fall 2006 |
@@ -81,6 +81,8 @@ uwloo./[2627≥YYyy≥5758]/[subj] uses new course index uwaterloo.ca/academic-c
 "When it runs" (the term strip and "Ran in N of the last 7 terms") comes from `ClassSchedules/{term}`, the terms a course had sections scheduled. It doesn't use the terms field in the course catalog, which lists the terms a course could be offered, not the ones it ran: AMATH 343 is listed for Fall 2025 through Fall 2026 but ran only in Fall 2025. A term with no class schedule counts as unknown, never as "not offered": ahead, it says the schedule isn't out yet, and a past term whose schedule came back empty is asked for again on later builds.
 
 Pages link out to Quest Class Search, acal, the official calendar entry, course outlines on outline.uwaterloo.ca, and WClasses (wclasses.vercel.app: every section back to 2004, with instructors up to about 2022; it stopped updating in early 2026). Those sites are linked, not read: Quest needs a session, and outline.uwaterloo.ca needs a UW login.
+
+Open Data also turns away about one request in twenty-five for a moment, neighbours together. A course that gets no answer, or "no classes" when the Schedule of Classes lists some, is asked for twice more after a rest; one that still has none keeps its last copy, and the next build asks for just those (`classesOf` in `scripts/lib/opendata.mjs`). The build's log says how many.
 
 Open Data withholds instructor names and rooms and can trail Quest by up to two days, so the sections table says so, links to the Schedule of Classes for the live view, and to Quest for instructors and rooms (the Schedule of Classes dropped both).
 
@@ -237,17 +239,31 @@ Consent added or dropped between calendars is in [Calendar changes](#calendar-ch
 
 ## A term's courses (`/2627w/`)
 
-One page a term, for every term since Fall 2001: every course with a class that term, by subject, with how many lectures (or seminars, labs…) and how many of their seats were filled. The address is the academic year and the term's letter: `/2627f/` Fall 2026, `/2627w/` Winter 2027, `/2627s/` Spring 2027. `/f26/` and the other ways a term gets written (`/W27`, `/winter-2027`) lead there, and so does typing `w27` in the header's box. The list of every term is at the end of `/timetable/`, a year a line, and the two newest are linked under its heading.
+One page a term, for every term since Fall 2001: every course with a class that term. The address is the academic year and the term's letter: `/2627f/` Fall 2026, `/2627w/` Winter 2027, `/2627s/` Spring 2027. `/f26/` and the other ways a term gets written (`/W27`, `/winter-2027`) lead there, and so does typing `w27` in the header's box. The list of every term is at the end of `/timetable/`, a year a line, and the two newest are linked under its heading.
 
-- **Where the classes come from:** the term in progress and the next, from UW Open Data at build time (seats as of that day, and an "Open seats only" box); Fall 2025 on, the weekly saved copy (`data/terms-od`); before that, WClasses (`data/schedules`). Only a course's main sections count (its lectures, or its seminars where it has no lectures), as on its page. A course offered only by individual arrangement (one seat) isn't listed; the page says how many.
+It opens as a contents list, subjects by faculty, each one folded. Asking for anything (a filter, an order, a search) turns it into one list of what matches, 60 at a time.
+
+- **The filters**, in the order r/uwaterloo asks for them (2,968 posts choosing a course, 2010 to 2024: half want an easy one, 28% ask when something runs, 15% want it online, 22% since 2022; prerequisites, seats, a requirement to fill and a day off follow):
+  - *Most asked for:* easy (70% on UW Flow), well liked and useful (75%), each from 10 ratings or more; online; no prerequisites (or only a year of study); open seats; no permission needed. Then level.
+  - *Your program:* search for a major, minor or option (up to four together) and the year you started, and what its own rules leave you to choose become the filters: an Economics major gets Humanities, Languages and Cultures, and "Social Sciences, not ECON"; Public Health its two; an engineer Complementary Studies List C; Knowledge Integration its breadth lists. It covers every program in the 2021–22 to 2026–27 calendars, with the degree's rules added, read by the code Pathways checks plans with (`site/terms/program.js`). Without a Pathways grid it goes as if the courses the program requires by name are done, which is why the major's own subject has had its share of a breadth area; with one, it's what's left. Each result says what it counts as. A program's page links to it (`/2627w/?p=h-economics`).
+  - *Breadth and other lists, by faculty:* Arts' five breadth areas; Computer Science's breadth and depth (started by Fall 2025) and its faculty electives (from Fall 2026); Engineering's complementary studies Lists A to D and natural science; Public Health's two breadth areas; each faculty's communication requirement; non-math; Knowledge Integration's breadth list. They're read from the calendars' own rules by the code Pathways checks plans with, and each says whose it is.
+  - *Days and times:* a day off, start at 10 or 11:30 or later, done by 2:30 or 5, evening or online (for a work term). By a course's lectures: one section has to suit all of it, and be the open or online one if that's asked too.
+  - *Faculty, units, how often:* courses that have only run in this season for four years, and ones back after two years or more.
+  - *Yours*, shown when this browser has a Pathways grid or a timetable: what you have the prerequisites for before that term, what still counts toward your plans, what fits around your timetable, and without what's in your grid. Nothing is sent anywhere.
+- Each chip has the number of courses it would leave. The order can be easiest, best liked, most useful, most seats open or earliest; a rating is weighed by how many people it's from, so one 100% doesn't come first.
+- **An address for any view:** `/2627w/?easy&online&l=1,2&as=eng-c&off=F&from=1000&sort=easy`. `as` takes the lists' ids (`scripts/lib/coursefacts.mjs`).
+- **A row** has the course's lecture times, whether it's online, seats open (and when every open one is reserved for some group), ratings, what it needs in a few words, permission, units that aren't 0.50, how rarely it runs, and its sections' topics, which the search finds too. `+` puts it in that term's timetable.
+- **What this season usually has and this term doesn't** is listed at the end: courses that ran in three or four of the last four, and are still in the calendar.
+- **What isn't here:** which courses have no final exam. Waterloo's exam schedule needs a UW login now, and Open Data has none to give.
+- **Where the classes come from:** the term in progress and the next, from UW Open Data at build time (seats as of that day); Fall 2025 on, the weekly saved copy (`data/terms-od`); before that, WClasses (`data/schedules`). Only a course's main sections count (its lectures, or its seminars where it has no lectures), as on its page. A course offered only by individual arrangement (one seat) isn't listed; the page says how many.
 - **A short term says so:** a term with under half the courses its season usually has (the median of every fall, say) is marked incomplete. That's Fall 2001 to Winter 2004, which WClasses has little of, and Fall 2024, which it mostly missed.
 - **Preliminary:** a term Open Data doesn't have yet but the Schedule of Classes already lists (Spring 2027 in December) shows from there, marked preliminary, with seats but no enrolment.
-- **Permission:** a course that takes the department's or instructor's consent that term, or an application, says so, and "No permission needed" leaves those out.
+- **Permission:** a course that takes the department's or instructor's consent that term, or an application, says so, and "No permission needed" leaves those out. What a course needs first comes from the calendar of that term's year, so terms before Fall 2024 don't say.
 - **Not out yet:** a term neither has gets a page that says its classes aren't out yet, and links what ran a year before.
-- **Finding a course:** letters then a number ("cs 2", "math13") is the start of a code; anything else matches words in the code and title from their start ("linear algebra", "psych"). Levels: 100s to 400s, and 500 and up. Without a script, the whole list shows.
+- **Finding a course:** letters then a number ("cs 2", "math13") is the start of a code; anything else matches words in the code, title and topics from their start ("linear algebra", "psych"). Without a script, the subjects still open.
 - Each course links to its page at that term (`/cs135/#t1269`, or `#sec-1271` for a term with today's sections), and each subject to that year's calendar page for it.
 
-Built by `scripts/lib/termpages.mjs`; about 78 pages, 24 MB before compression.
+Built by `scripts/lib/termpages.mjs`, with what each row says from `scripts/lib/coursefacts.mjs`; in the browser, `site/terms/` (`filter.js` the rules, `app.js` the page, `program.js` a program's own lists, `yours.js` the saved plan and timetable). 78 pages, 40 MB before compression.
 
 ## Programs (`/programs/`)
 
@@ -563,7 +579,8 @@ scripts/lib/links.mjs          its rules: course codes in pages and addresses, r
 tools/links/                   reddit_links.py (r/uwaterloo dump → data/links/seeds/) and how the finder works
 data/links/                    where the finder looks, what it found, and what's been removed
 scripts/lib/planner.mjs        the timetable planner's page and its per-term data files
-scripts/lib/termpages.mjs      a term's courses (/2627w/), and the list of terms on /timetable/
+scripts/lib/termpages.mjs      a term's courses (/2627w/), and the list of terms on /timetable/; site/terms/ is its filters
+scripts/lib/coursefacts.mjs    a course at a glance there: lists it counts toward, what it needs, when it meets, how often it runs
 scripts/lib/programs.mjs       programs: reading them, combinations, their pages (with the courses that fit their rules in words), "Counts toward"
 scripts/lib/gradprograms.mjs   graduate programs: study options, their pages and index (/programs/grad/), Pathways' grad.json
 scripts/lib/pathways.mjs       Pathways' data file and page; site/pathways/ is the app (engine.js, app.js)

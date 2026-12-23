@@ -781,9 +781,16 @@ test('open data: sections daily while a term enrolls, weekly after, and a read c
   assert.equal(enrolling('1269', new Date('2026-10-07T12:00:00Z')), false);
 
   const asked = [];
+  let odd = {};
   const server = http.createServer((req, res) => {
     asked.push(req.url);
     const m = /ClassSchedules\/(\d+)\/([A-Z]+)\/(\d+)/.exec(req.url);
+    const how = m && odd[m[3]]?.shift();
+    if (how) {
+      res.writeHead(how === 'none' ? 404 : 400);
+      res.end();
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(m ? [{ classNumber: Number(m[3]), courseComponent: 'LEC', classSection: 1, maxEnrollmentCapacity: 90, enrolledStudents: 88, scheduleData: [] }] : []));
   });
@@ -793,7 +800,7 @@ test('open data: sections daily while a term enrolls, weekly after, and a read c
   // A child process, so Open Data's address and key are read from these settings.
   const run = (code) =>
     new Promise((resolve, reject) => {
-      const p = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, env: { ...process.env, OPENDATA_BASE: `http://localhost:${server.address().port}/v3`, UW_API_KEY: 'test', NET_BUDGET_MIN: '' } });
+      const p = spawn(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, env: { ...process.env, OPENDATA_BASE: `http://localhost:${server.address().port}/v3`, OPENDATA_REST_MS: '5', UW_API_KEY: 'test', NET_BUDGET_MIN: '' } });
       let out = '';
       let err = '';
       p.stdout.on('data', (d) => (out += d));
@@ -835,6 +842,33 @@ test('open data: sections daily while a term enrolls, weekly after, and a read c
     await run(call('1271'));
     assert.equal(asked.length, 30, 'a partial copy is read in full next build');
     assert.equal(JSON.parse(await rf(`${dir}/.cache/opendata/sections3-1271.json`, 'utf8')).partial, undefined);
+
+    // Open Data turns some courses away for a moment: they're asked for again. CS 105 answers the second time, CS 106
+    // says "no classes" once though the listing has some, CS 107 never answers, and CS 108 has none and isn't listed.
+    await old('1271', 1);
+    odd = { 105: ['fail'], 106: ['none'], 107: Array(9).fill('fail'), 108: Array(9).fill('none') };
+    const listed = `{ listed: new Set(['CS105', 'CS106', 'CS107', 'CS109']) }`;
+    asked.length = 0;
+    const got = await run(call('1271').replace("Z'));", `Z'), ${listed});`));
+    const saved = JSON.parse(await rf(`${dir}/.cache/opendata/sections3-1271.json`, 'utf8'));
+    assert.deepEqual([got.length, got.includes('CS105'), got.includes('CS106'), got.includes('CS107'), got.includes('CS108')], [29, true, true, true, false]);
+    assert.ok(saved.data.CS107[0].old && !saved.data.CS105[0].old, 'one that never answers keeps its last copy');
+    assert.deepEqual(saved.missing, ['CS107']);
+    assert.equal(asked.filter((x) => x.endsWith('/108')).length, 1, 'no classes, and none listed: that’s an answer');
+    // The next build has a fresh copy, and asks only for the one it lacks.
+    await wf(`${dir}/.cache/opendata/sections3-1271.json`, JSON.stringify({ ...saved, fetchedAt: now.toISOString() }));
+    odd = {};
+    asked.length = 0;
+    await run(call('1271'));
+    assert.deepEqual(asked.map((x) => x.split('/').at(-1)), ['107']);
+    const whole = JSON.parse(await rf(`${dir}/.cache/opendata/sections3-1271.json`, 'utf8'));
+    assert.deepEqual([whole.missing, whole.data.CS107[0].old, Object.keys(whole.data).join()], [undefined, undefined, Object.keys(saved.data).join()]);
+    // So does one whose copy is from before this was kept track of: the listing knows what it lacks.
+    const { CS109: _gone, ...short } = whole.data;
+    await wf(`${dir}/.cache/opendata/sections3-1271.json`, JSON.stringify({ fetchedAt: now.toISOString(), data: short }));
+    asked.length = 0;
+    const back = await run(call('1271').replace("Z'));", `Z'), ${listed});`));
+    assert.deepEqual([asked.map((x) => x.split('/').at(-1)), back], [['109'], Object.keys(whole.data)]);
   } finally {
     server.close();
     await rmr(dir, { recursive: true, force: true });
@@ -2340,6 +2374,7 @@ test('programs and pathways: the calendar’s general rules on combining credent
   const byProgram = PR.addGeneralCombos(new Map(), progs, PW.pathwaysPrograms({ programs: progs, combos: new Map() }), (x, y) => PE.planClash(x, y));
   const minor = progs.list.find((p) => p.code === 'Economics Minor');
   assert.deepEqual(byProgram.get(minor.pid).map((o) => [o.text, o.to.map((q) => q.code).sort(), o.general]), [['A minor in the same subject as a major', ['3G-Economics', 'H-Economics'], true]]);
+  assert.match(PR.programPage({ p: minor, programs: progs, combos: byProgram, on: { name: 'Winter 2027', href: '/2627w/' }, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' }), /<a href="\/2627w\/\?p=[a-z-]+">see what counts toward it in Winter 2027<\/a>/);
   const page = PR.programPage({ p: minor, programs: progs, combos: byProgram, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' });
   assert.match(page, /<li>A minor in the same subject as a major <span class="t">\(<a href="\/programs\/h-economics\/">Economics \(Bachelor of Arts - Honours\)<\/a>, <a href="\/programs\/3g-economics\/">/);
   assert.match(page, /From the calendar’s <a href="\/programs\/combinations\/">general rules on combining credentials<\/a>/);
@@ -3952,6 +3987,11 @@ test('pathways: who a plan is for, options by degree, entry programs, other name
   assert.equal(reqFor([mj('SDS and Social Work Double Degree (Bachelor of Arts - Honours and Bachelor of Social Work - Honours)', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements', 'a double degree: the first with a set');
   assert.equal(reqFor([mj('Arts and Business', 'Faculty of Arts'), mj('Economics (Bachelor of Arts - Honours)', 'Faculty of Arts')]), 'Bachelor of Arts Degree Requirements');
   assert.equal(PE.degreeReqsFor([{ t: 'Degree Requirements', n: 'picked' }], reqs), null, 'one picked already');
+  // Two sets for one degree, as the calendar names them: "Bachelor of Science Degree Requirements (Health)" has the word
+  // Science in it too, and isn't a Science major's.
+  const bsc = [{ s: 'h', n: 'Bachelor of Science Degree Requirements (Health)', t: 'Degree Requirements', f: 'Faculty of Health' }, { s: 's', n: 'Bachelor of Science Degree Requirements (Science)', t: 'Degree Requirements', f: 'Faculty of Science' }];
+  const bscFor = (f) => PE.degreeReqsFor([mj('X (Bachelor of Science - Honours)', f)], bsc)?.s ?? null;
+  assert.deepEqual(['Faculty of Science', 'Faculty of Health', 'Faculty of Environment'].map(bscFor), ['s', 'h', null]);
 
   assert.deepEqual(PE.planQueries('Geomatics minor'), [['geomatics', 'minor'], ['geospatial', 'data', 'science', 'minor']]);
   assert.equal(PE.planQueries('economics').length, 1);
@@ -4213,6 +4253,14 @@ test('pathways: minimum averages, breadth tables and units by level from the cal
 <p>No more than 1.0 unit in the same discipline may count towards the Social Sciences requirement.</p>
 <p>Arts First courses (ARTS160 and ARTS160E) do not fulfil any of the breadth requirements. Professional Development (PD) courses do not fulfil any of the breadth requirements.</p>`;
   const secs = degreeProse(html, 'art');
+  // Each faculty's communication requirement, as its degree says it.
+  const comm = (t) => degreeProse(`<h2>Undergraduate Communication Requirement</h2><p>${t}</p>`, 'art').find((s) => /Communication/.test(s.h))?.r ?? null;
+  assert.deepEqual(comm('All Bachelor of Arts students must meet the Undergraduate Communication Requirement by successfully completing an Arts First course, either ARTS160 or ARTS160E. The Arts First program fosters …'), [{ r: 'n', n: 1, c: ['ARTS160', 'ARTS160E'] }]);
+  assert.deepEqual(comm('All Bachelor of Arts students must meet the Undergraduate Communication Requirement by successfully completing Arts First courses, ARTS130 and ARTS140.'), [{ r: 'all', c: ['ARTS130', 'ARTS140'] }], '2024–25: both');
+  assert.deepEqual(comm('Students are required to complete one course to meet the Undergraduate Communication Requirement: HEALTH107'), [{ r: 'all', c: ['HEALTH107'] }]);
+  assert.deepEqual(comm('Students are required to complete one course to meet the Undergraduate Communication Requirement: COMMST193/ENGL193'), [{ r: 'n', n: 1, c: ['COMMST193', 'ENGL193'] }]);
+  assert.deepEqual(comm('Students working towards a Bachelor of Environmental Studies are required to complete ENVS131, with a grade of 60% or higher.'), [{ r: 'all', c: ['ENVS131'] }]);
+  assert.equal(comm('The Arts Undergraduate Communication Requirement courses (ARTS160 or ARTS160E) do not fulfil any of the breadth requirements.'), null);
   assert.deepEqual(secs.filter((s) => s.only).map((s) => [s.only, s.r[0].u]), [
     [{ type: 'Three-Year General' }, 8],
     [{ type: 'Honours', major: 'Liberal Studies' }, 12.5],
@@ -7108,6 +7156,183 @@ test('archive programs: leads the older calendars put on the line itself', async
   assert.equal(PE.evaluate(opt, new Map()).need, 3, 'not every course on every list');
 });
 
+test('term filters: what matches, all in one section, in what order, and as an address', async () => {
+  const F = await import('../site/terms/filter.js');
+  // [flags, easy, liked, useful, ratings, units × 100, lists, seats left, sections]
+  const row = (key, d, x = {}) => ({ key, code: key.toLowerCase(), text: ` ${key.toLowerCase().replace(/(\d)/, ' $1')} ${x.t ?? ''}`, l: String(Number(/\d+/.exec(key)[0]))[0], f: x.f ?? 'mat', at: x.at ?? 0, d });
+  const cs = row('CS135', [F.FLAG.noPre, 72, 60, 90, 400, 50, 1, 5, [[1, 0, 10, 600, 680], [0, 0, 21, 510, 560], [0, 1]]], { t: 'designing functional programs', at: 0 });
+  const la = row('LAT101', [0, 100, 100, 100, 1, 50, 2 ** 33, 0, [[1, 2]]], { t: 'introductory latin', f: 'art', at: 1 });
+  const go = (r, s, how) => F.matches(r, { ...F.EMPTY, ...s }, how);
+  assert.ok(go(cs, { easy: 1 }) && !go(cs, { liked: 1 }) && !go(la, { easy: 1 }), 'one rating of 100% isn’t easy');
+  // Everything asked of a section has to be true of the same one.
+  assert.ok(go(cs, { open: 1 }) && go(cs, { online: 1 }) && !go(cs, { open: 1, online: 1 }), 'open, and online, but not open online');
+  assert.ok(go(cs, { off: 21 }), 'nothing on Monday, Wednesday or Friday: the TTh one');
+  assert.ok(go(cs, { off: 31 }) && !go(cs, { off: 31, open: 1 }), 'no day at all: only online, and that’s full');
+  assert.ok(go(cs, { from: 600, open: 1 }) && !go(cs, { from: 610, open: 1 }) && !go(cs, { eve: 1, open: 1 }));
+  assert.ok(!go(la, { off: 1 }), 'no set time can’t be promised to miss Mondays');
+  assert.ok(go(la, { as: ['x'] }, { asBits: 2 ** 33 }) && !go(la, {}, { asBits: 2 ** 32 }) && !go(cs, {}, { asBits: 2 ** 33 }), 'lists past the 31st bit');
+  assert.ok(go(cs, { l: ['1', '2'], f: ['mat'], u: [50] }) && !go(la, { f: ['mat', 'sci'] }) && !go(cs, { u: [25] }));
+  assert.ok(go(cs, { ready: 1 }, { mine: { ready: new Set(['CS135']) } }) && !go(la, { ready: 1 }, { mine: { ready: new Set(['CS135']) } }) && !go(cs, { fresh: 1 }, { mine: { taken: new Set(['CS135']) } }));
+  // Searching: a code from its start, words from theirs.
+  const find = (q) => [cs, la].filter((r) => go(r, {}, { find: F.finder(q) })).map((r) => r.key);
+  assert.deepEqual([find('cs 1'), find('cs135'), find('func prog'), find('latin'), find('unctional'), find('la')], [['CS135'], ['CS135'], ['CS135'], ['LAT101'], [], ['LAT101']]);
+  // Order: one rating doesn't beat four hundred.
+  assert.deepEqual(F.ordered([la, cs], 'easy').map((r) => r.key), ['CS135', 'LAT101']);
+  assert.deepEqual(F.ordered([la, cs], 'early').map((r) => r.key), ['CS135', 'LAT101']);
+  assert.deepEqual(F.ordered([la, cs], '').map((r) => r.key), ['LAT101', 'CS135'], 'as it came');
+  // The address, there and back; what it can't read is left out.
+  const s = { ...F.EMPTY, q: 'linear algebra', easy: 1, online: 1, l: ['1', '2'], as: ['eng-c'], off: 1 | 16, from: 600, to: 870, u: [25], f: ['mat'], sort: 'easy' };
+  const q = F.toQuery(s);
+  assert.equal(q, '?q=linear+algebra&easy&online&l=1,2&as=eng-c&off=MF&from=1000&to=1430&u=0.25&f=mat&sort=easy');
+  assert.deepEqual(F.fromQuery(q, ['eng-c']), s);
+  assert.deepEqual(F.fromQuery('?l=9&as=nope&off=X&from=9999&sort=zz&easy=0&u=<b>', ['eng-c']), F.EMPTY);
+  assert.equal(F.toQuery(F.EMPTY), '');
+  assert.ok(!F.active(F.EMPTY) && F.active({ ...F.EMPTY, sort: 'easy' }));
+});
+
+test('pathways: what could still fill "1.0 unit from the Faculty of Arts" is every course of it', async () => {
+  const E = await import('../site/pathways/engine.js');
+  const c = (t, gone = 0) => [t, 0.5, 0, 0, 0, [4, 0, 0], [], gone];
+  const courses = { HIST110: c('a'), HIST120: c('b', 1), PHIL145: c('c'), BET100: c('d'), BIOL110: c('e'), CS115: c('f'), PD1: c('g') };
+  const p = { s: 'x', req: [{ h: 'Electives', r: [{ t: 'Complete 1.0 unit from the Faculty of Arts, or from BET', u: 1, subj: ['BET'], fa: 1, fac: ['art'] }, { t: 'Complete 1.0 unit from the Faculty of Science', u: 1, fa: 1, fac: ['sci'] }], l: [] }] };
+  const faculty = { HIST: 'art', PHIL: 'art', PD: 'art', BIOL: 'sci', CS: 'mat' };
+  const got = (planned, f = faculty) => E.pools(p, new Map(planned.map((x) => [x, { units: 0.5, row: 0 }])), { courses, faculty: f }).map((x) => [x.left, x.codes.sort().join()]);
+  assert.deepEqual(got([]), [[2, 'BET100,HIST110,PHIL145'], [2, 'BIOL110']], 'not one that’s gone, nor work-term courses');
+  assert.deepEqual(got(['HIST110']), [[1, 'BET100,PHIL145'], [2, 'BIOL110']]);
+  assert.deepEqual(got([], {}), [[2, 'BET100']], 'without the faculties, what it names');
+  // "2.0 units of ANTH, ECON, SOC", no more than 1.0 in one: with two ECON courses done, it's not ECON that's left.
+  const more = { ECON101: c('h'), ECON102: c('i'), ECON211: c('j'), SOC101: c('k'), ANTH100: c('l'), REC100: c('m') };
+  const soc = { s: 'y', req: [{ h: 'Breadth', r: [{ t: 'Social Sciences: 2.0 units of ANTH, ECON, SOC', u: 2, subj: ['ANTH', 'ECON', 'SOC'], ms: 1 }, { t: 'Other: 0.5 units of PHIL, or any course from another faculty', u: 0.5, subj: ['PHIL'], of: 'art' }], l: [] }] };
+  const open = (planned) => E.pools(soc, new Map(planned.map((x) => [x, { units: 0.5, row: 0 }])), { courses: { ...courses, ...more }, faculty: { ...faculty, ECON: 'art', SOC: 'art', ANTH: 'art', REC: 'hea' } }).map((x) => [x.left, x.codes.sort().join(), x.full ?? null]);
+  assert.deepEqual(open(['ECON101', 'ECON102'])[0], [2, 'ANTH100,SOC101', ['ECON']]);
+  assert.deepEqual(open(['ECON101'])[0], [3, 'ANTH100,ECON102,ECON211,SOC101', null]);
+  assert.deepEqual(open([])[1], [1, 'BIOL110,CS115,PHIL145,REC100', null], '"or any course from another faculty"');
+  // "Any 2 of: 1 course from …; 1 course from …": every course that fits one, and which fit which.
+  const areas = { s: 'z', req: [{ h: 'Lists', r: [{ g: 'n', n: 2, i: [{ t: 'Complete at least 1 course from: ANTH, SOC', nc: 1, subj: ['ANTH', 'SOC'] }, { t: 'Complete at least 1 course from: BIOL', nc: 1, subj: ['BIOL'] }, { t: 'Complete at least 1 course from: REC', nc: 1, subj: ['REC'] }] }], l: [] }] };
+  const [pool] = E.pools(areas, new Map(), { courses: { ...courses, ...more }, faculty });
+  assert.deepEqual([pool.left, pool.codes.length, pool.parts.map((x) => x.codes.length)], [2, 4, [2, 1, 1]]);
+});
+
+test('term filters: what a saved degree plan says about each course', async () => {
+  const { read } = await import('../site/terms/yours.js');
+  const E = await import('../site/pathways/engine.js');
+  const K = await import('../site/pathways/credits.js');
+  const need = (...c) => [{ r: 'all', c }];
+  const c = (title, pre = 0, co = 0, anti = 0) => [title, 0.5, pre, co, anti, [4, 4, 0], [], 0];
+  const data = {
+    term: '1271',
+    year: 2026,
+    years: [{ year: 2026, file: null }],
+    sf: { CS: 'mat', MATH: 'mat', HIST: 'art', BIOL: 'sci' },
+    ch: {},
+    courses: {
+      CS135: c('One'), CS136: c('Two', need('CS135')), CS240: c('Three', need('CS136')), CS348: c('With 240', 0, need('CS240')), CS349: c('With 136', 0, need('CS136')),
+      CS115: c('One, slowly', 0, 0, ['CS135']), MATH135: c('Algebra'), HIST110: c('Rome'), HIST200: c('Upper', [{ t: 'Students must be in level 2A or higher', lv: '2A' }]), BIOL110: c('Cells'), BIOL120: c('Theirs alone', [{ t: 'Enrolled in H-Biology', en: 'H-Biology' }]),
+    },
+    programs: [
+      { s: 'cs', n: 'Computer Science (BCS)', c: 'H-Computer Science (BCS)', t: 'Major', f: 'Mathematics', req: [{ h: 'Required Courses', r: [{ r: 'all', c: ['CS135', 'CS136', 'CS240'] }, { t: 'Complete 1.0 unit chosen from the Faculty of Arts', u: 1, fa: 1, fac: ['art'] }], l: [] }] },
+      { s: 'bio', n: 'Biology', c: 'H-Biology', t: 'Major', f: 'Science', req: [] },
+    ],
+  };
+  const state = (over) => ({ v: 1, start: '1269', rows: [{ k: 's', c: ['CS135', 'MATH135'] }, { k: 's', c: [] }, { k: 'o', c: [] }], plans: ['cs'], ticked: [], pre: [], ...over });
+  const x = await read(E, K, structuredClone(data), state(), '1271', () => null);
+  assert.deepEqual([...x.taken].sort(), ['CS135', 'MATH135']);
+  assert.deepEqual([...x.ready].sort(), ['BIOL110', 'CS136', 'CS349', 'HIST110'], 'not CS 240 yet, nor what goes with it; not 2A courses in 1B, one CS 135 rules out, or another program’s');
+  assert.deepEqual([...x.counts].sort(), ['CS136', 'CS240', 'HIST110', 'HIST200'], 'what the plan asks for by name, and a whole faculty’s where it says so');
+  // The same courses, read for the term they're in: nothing has been taken before it.
+  assert.ok(!(await read(E, K, structuredClone(data), state(), '1269', () => null)).ready.has('CS136'));
+  // A failed course hasn't been taken; nothing saved says nothing.
+  assert.ok(!(await read(E, K, structuredClone(data), state({ rows: [{ k: 's', c: ['CS135'], g: [40] }, { k: 's', c: [] }] }), '1271', () => null)).ready.has('CS136'));
+  assert.equal((await read(E, K, structuredClone(data), null, '1271', () => null)).ready.size, 0);
+});
+
+test('term filters: "your program" is what its own rules leave to choose', async () => {
+  const T = await import('../site/terms/program.js');
+  const E = await import('../site/pathways/engine.js');
+  const F = await import('../site/terms/filter.js');
+  const c = (t, x = []) => [t, 0.5, 0, 0, 0, [4, 0, 0], x, 0];
+  const courses = { ECON101: c('a'), ECON102: c('b'), ECON401: c('c'), ECON402: c('d'), PSYCH101: c('e'), SOC101: c('f'), PSCI250: c('g', ['ECON250']), ECON250: c('g', ['PSCI250']), HIST232: c('h', ['PACS203']), PACS203: c('h', ['HIST232']), PHIL145: c('i'), ARTS160: c('j'), ARTS161: c('k'), GERON201: c('l', ['HLTH201']), HLTH201: c('l', ['GERON201']) };
+  const programs = [
+    { s: 'h-economics', n: 'Economics (Bachelor of Arts - Honours)', c: 'H-Economics', t: 'Major', f: 'Faculty of Arts', fi: 'Economics', req: [{ h: 'Required Courses', r: [{ r: 'all', c: ['ECON101', 'ECON102'] }, { r: 'n', n: 1, c: ['ECON401', 'ECON402'] }, { r: 'n', n: 1, c: ['GERON201', 'HLTH201'] }], l: [] }] },
+    { s: 'degree-reqs-ba-arts', n: 'Bachelor of Arts Degree Requirements (Arts)', c: 'x', t: 'Degree Requirements', f: 'Faculty of Arts', req: [{ h: 'Undergraduate Communication Requirement', r: [{ r: 'n', n: 1, c: ['ARTS160', 'ARTS161'] }], l: [] }, { h: 'Breadth Requirements', r: [{ t: 'Humanities: 1.0 unit of HIST, PHIL', u: 1, subj: ['HIST', 'PHIL'] }, { t: 'Social Sciences: 2.0 units of ECON, PSCI, PSYCH, SOC', u: 2, subj: ['ECON', 'PSCI', 'PSYCH', 'SOC'], ms: 1 }], l: [] }] },
+    { s: 'economics-minor', n: 'Economics Minor', c: 'y', t: 'Minor', f: 'Faculty of Arts', fi: 'Economics', req: [] },
+  ];
+  const year = { programs, courses, sf: { ECON: 'art' } };
+  assert.deepEqual(T.find(E, programs, 'econ').map((x) => `${x.name}, ${x.kind}`), ['Economics, BA Honours', 'Economics, Minor'], 'majors first, and no degree rules');
+  assert.deepEqual(T.find(E, programs, 'econ minor')[0].s, 'economics-minor');
+  assert.deepEqual(T.find(E, programs, ' '), []);
+  const x = T.listsOf(E, year, ['h-economics']);
+  assert.deepEqual(x.lists.map((l) => [l.label, l.left, [...l.codes].sort().join()]), [
+    ['Communication: ARTS 160 or ARTS 161', 1, 'ARTS160,ARTS161'],
+    ['Humanities', 2, 'HIST232,PACS203,PHIL145'],
+    ['Social Sciences, not ECON', 2, 'PSCI250,PSYCH101,SOC101'],
+    ['ECON 401 or ECON 402', 1, 'ECON401,ECON402'],
+  ], 'the required ECON courses use up ECON’s share; a cross-listed course counts under both its codes');
+  assert.deepEqual([...x.named].sort(), ['ECON101', 'ECON102', 'GERON201', 'HLTH201'], 'one course under two codes is required, not a choice');
+  assert.equal(new Set(x.lists.map((l) => l.id)).size, x.lists.length);
+  // With someone's own courses, what's left after them.
+  const mine = T.listsOf(E, year, ['h-economics'], new Map([['ECON101', { units: 0.5, row: 0 }], ['ARTS160', { units: 0.5, row: 0 }], ['PHIL145', { units: 0.5, row: 0 }]]));
+  assert.deepEqual(mine.lists.map((l) => [l.label, l.left]), [['Humanities', 1], ['Social Sciences', 3], ['ECON 401 or ECON 402', 1]]);
+  assert.ok(!mine.named.has('ECON101') && mine.named.has('ECON102'));
+  assert.deepEqual(T.listsOf(E, year, ['nope']).lists, []);
+  // What the calendar's sentences are called.
+  const says = (label, where = 'Required Courses', codes = Array(9).fill('AA101')) => T.labelOf({ kind: 'words', label, where, codes });
+  assert.equal(says('Complete 1 course from the following subject codes: ANTH, ECON, PSCI, PSYCH, SDS, SRF, SOC'), '1 course from ANTH, ECON, PSCI, PSYCH, SDS, SRF, SOC');
+  assert.equal(says('Complete 1.0 additional unit of ECON courses at the 400-level'), '1.0 unit of ECON courses at the 400-level');
+  assert.equal(says('One course from List C', 'Complementary Studies Electives'), 'One course from Complementary Studies List C');
+  assert.equal(says('Complete 1.0 unit of courses, in any combination, chosen from the Faculty of Arts, or from the following subject codes: BET, BUS, COMM, STV.'), '1.0 unit from the Faculty of Arts, or BET, BUS, COMM, STV');
+  assert.equal(says('Complete 3 additional CS courses chosen from CS340-CS398, CS440-CS489'), '3 CS courses from CS 340–398, CS 440–489');
+  assert.equal(says('Complete 1.5 units from the following list.', 'Approved Courses List'), '1.5 units from Approved Courses');
+  assert.equal(says('Complete 1.25 units from the following list'), '1.25 units: AA 101, AA 101 and 7 more');
+  // The address carries the program with a requirement asked for, and not otherwise.
+  const s = { ...F.EMPTY, p: ['h-economics'], y: 2026, need: ['1.s1.0'] };
+  assert.equal(F.toQuery(s), '?p=h-economics&y=2026&need=1.s1.0');
+  assert.deepEqual(F.fromQuery(F.toQuery(s)), s);
+  assert.equal(F.toQuery({ ...s, need: [] }), '');
+  assert.ok(!F.active({ ...s, need: [] }) && F.active(s), 'a program picked narrows nothing by itself');
+  assert.deepEqual(F.fromQuery('?need=1.s1&p=<b>'), F.EMPTY);
+  const r = { key: 'PHIL145', code: 'phil145', text: '', l: '1', f: 'art', d: [0, -1, -1, -1, 0, 50, 0, 0, []] };
+  assert.ok(F.matches(r, s, { needs: new Set(['PHIL145']) }) && !F.matches(r, s, { needs: new Set(['SOC101']) }));
+});
+
+test('a course at a glance: what it needs, when it meets, how often it runs, what a term is missing', async () => {
+  const F = await import('./lib/coursefacts.mjs');
+  const rule = (lead, ...codes) => ({ type: 'rule', lead, courses: codes.map((code) => ({ code })) });
+  const text = (t) => ({ type: 'text', text: t });
+  const group = (lead, ...items) => ({ type: 'group', lead, items });
+  const says = (tree, co) => F.needsOf(tree, co).text;
+  assert.deepEqual(F.needsOf([]), { kind: 'none', text: 'No prerequisites' });
+  assert.deepEqual(F.needsOf([text('Students must be in level 2A or higher')]), { kind: 'level', text: '2A and up' });
+  assert.deepEqual(F.needsOf([text('Enrolled in H-Planning')]), { kind: 'plans', text: 'Enrolled in H-Planning' });
+  assert.deepEqual(F.needsOf([text('Must have completed the following: 4U Calculus and Vectors')]), { kind: 'words', text: 'Needs 4U Calculus and Vectors' });
+  assert.deepEqual(F.needsOf([rule('Must have completed at least 1 of the following:', 'CS136', 'CS146')]), { kind: 'courses', text: 'Needs CS 136 or CS 146' });
+  assert.equal(says([group('Complete all of the following', rule('Must have completed at least 1 of the following:', 'MATH235', 'MATH245'), rule('Must have completed the following:', 'STAT231'), text('Students must be in level 3A or higher'))]), 'Needs MATH 235 or MATH 245; STAT 231 · 3A and up');
+  assert.equal(says([rule('Must have completed at least 1 of the following:', 'A1', 'A2', 'A3', 'A4')]), 'Needs one of 4 courses');
+  assert.equal(says([rule('Earned a minimum grade of 60% in each of the following:', 'MATH136')]), 'Needs MATH 136 at 60%');
+  assert.deepEqual(F.needsOf([group('Complete 1 of the following', text('Students must be in level 2A or higher'), rule('Must have completed the following:', 'BET100'))]), { kind: 'level', text: '2A and up, or BET 100' });
+  assert.deepEqual(F.needsOf([group('Complete 1 of the following', rule('Must have completed the following:', 'GER102'), text('Must have completed the following: 4U German'))]), { kind: 'courses', text: 'Needs GER 102, or 4U German' });
+  // What's taken with it is asked for too: a lab isn't a course with no prerequisites.
+  assert.deepEqual(F.needsOf([], [rule('Completed or concurrently enrolled in:', 'PHYS121')]), { kind: 'courses', text: 'With PHYS 121' });
+  // Times.
+  const sec = (comp, s, meets, x = {}) => ({ comp, sec: s, cap: 50, enrl: 40, meets, ...x });
+  const m = (days, start, end) => ({ days, start, end });
+  const list = [sec('LEC', '001', [m('TTh', '10:00', '11:20')]), sec('LEC', '002', [m('MW', '11:30', '12:50'), m('F', '13:00', '13:50')]), sec('LEC', '081', [], { loc: 'ONLN ONLINE', enrl: 50, free: 0 }), sec('TUT', '101', [m('M', '08:30', '09:20')])];
+  const meets = F.meetings(list);
+  assert.deepEqual(meets.map((x) => [x.slots.length, x.online, x.room]), [[1, false, 10], [2, false, 10], [0, true, 0]], 'the lectures, not the tutorials');
+  assert.equal(F.whenText(meets), 'TTh 10:00–11:20 am, MW 11:30 am–12:50 pm + F 1:00–1:50 pm or online');
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [], { loc: 'ONLN ONLINE' })])), 'Online');
+  assert.equal(F.whenText(F.meetingsOfRows([['LEC 001', 90, 80, '8:30-9:50 TTh', '', ''], ['LEC 002', 90, 80, '', '', ''], ['LEC 003', 90, 80, '8:30-9:50 TTh', '', '']])), 'TTh 8:30–9:50 am', 'the same time once');
+  // How often.
+  const known = ['1229', '1231', '1235', '1239', '1241', '1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'];
+  assert.deepEqual(F.rarity('1271', new Set(['1231', '1241', '1251', '1261', '1271']), known), { kind: 'only', text: 'Only in Winter lately' });
+  assert.equal(F.rarity('1271', new Set(['1231', '1245', '1261', '1271']), known), null, 'a Spring too');
+  assert.equal(F.rarity('1271', new Set(['1241', '1271']), known).text, 'First time since Winter 2024');
+  assert.equal(F.rarity('1271', new Set(['1271']), known).text, 'First time on record');
+  assert.equal(F.rarity('1271', new Set(['1271']), known.slice(-4)), null, 'too few terms to say');
+  const ran = new Map([['CS1', new Set(['1231', '1241', '1251', '1261'])], ['CS2', new Set(['1231', '1241', '1251', '1261', '1271'])], ['CS3', new Set(['1241', '1261'])], ['CS4', new Set(['1231', '1241', '1251'])], ['CS5', new Set(['1231', '1241', '1251'])]]);
+  assert.deepEqual(F.missing('1271', ran, known, (c) => c !== 'CS5'), ['CS1', 'CS4'], 'most Winters, not this one, and still in the calendar');
+});
+
 test('term pages: addresses, courses, short terms, the page and the index on /timetable/', async () => {
   const T = await import('./lib/termpages.mjs');
   const { termPagePath } = await import('../site/route.js');
@@ -7137,19 +7362,41 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const have = T.termsWithPages(['1265', '1269']);
   assert.deepEqual([...have].map(([t, x]) => [t, x.soon]), [['1265', false], ['1269', false], ['1271', true], ['1275', true]]);
   const names = { CS135: 'Designing Functional Programs', MATH135: 'Algebra for Honours Mathematics' };
-  const page = T.termPage({ term: '1269', courses: fall.courses, solo: fall.solo, have, source: { kind: 'live', asOf: '2026-12-21T15:00:00Z' }, titleOf: (c) => names[c], hrefOf: (c, t) => `/${c.toLowerCase()}/#sec-${t}`, subjectName: (s) => ({ CS: 'Computer Science', MATH: 'Mathematics' })[s], subjectHref: (s, y) => `/${String(y).slice(2)}27/${s.toLowerCase()}/`, builtAt: new Date('2026-12-21T15:00:00Z'), version: 'v1' });
+  const facts = (c) =>
+    c === 'CS135'
+      ? { meets: [{ slots: [[10, 600, 680]], online: false, room: 20, held: true }, { slots: [], online: true, room: 0 }], when: 'TTh 10:00–11:20 am or online', needs: { kind: 'none', text: 'No prerequisites' }, flow: { easy: 0.714, liked: 0.9, useful: 0.8, ratings: 1234 }, units: 0.5, lists: 3, often: null, topics: ['A', 'B', 'C', 'D', 'E'] }
+      : { meets: [{ slots: [[21, 510, 560]], online: false, room: 10 }], when: 'MWF 8:30–9:20 am', needs: { kind: 'courses', text: 'Needs MATH 100' }, flow: null, units: 0.25, lists: 0, often: { kind: 'only', text: 'Only in Fall lately' }, topics: [] };
+  const groups = [{ id: 'arts', name: 'Arts breadth', who: 'Honours Arts', items: [{ id: 'arts-hum', label: 'Humanities', about: '1.0 unit', set: new Set(['CS135']) }, { id: 'arts-soc', label: 'Social Sciences', about: '', set: new Set(['CS135']) }] }];
+  const dates = [['Add Period ends', '', '2026-09-22', '2026-09-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
+  const page = T.termPage({ term: '1269', courses: fall.courses, solo: fall.solo, have, source: { kind: 'live', asOf: '2026-12-21T15:00:00Z' }, facts, groups, dates, absent: ['CS136'], permission: (c) => (c === 'MATH135' ? 'D' : ''), facultyOf: () => 'mat', titleOf: (c) => names[c], hrefOf: (c, t) => `/${c.toLowerCase()}/#sec-${t}`, subjectName: (s) => ({ CS: 'Computer Science', MATH: 'Mathematics' })[s], subjectHref: (s, y) => `/${String(y).slice(2)}${String(y + 1).slice(2)}/${s.toLowerCase()}/`, builtAt: new Date('2026-12-21T15:00:00Z'), version: 'v1' });
   assert.match(page, /<h1>Fall 2026 courses<\/h1>/);
   assert.match(page, /Every course with a class in Fall 2026: 2 courses in 2 subjects\./);
   assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Rebuilt daily\. Not listed: 1 course by individual arrangement only/);
-  assert.match(page, /<li data-l="1" data-o="1"><a class="cc" href="\/cs135\/#sec-1269">CS 135<\/a> <span class="tm-t">Designing Functional Programs<\/span> <span class="tm-s">2 lectures · 430 of 450 seats filled · 20 open<\/span><\/li>/);
-  assert.match(page, /<h2 id="h-CS"><a href="\/2627\/cs\/">CS<\/a> <span class="tm-sn">Computer Science<\/span> <span class="t">1<\/span><\/h2>/);
+  // A row: when it meets (in one piece), its seats and who they're for, ratings, and what it needs.
+  const li = (c) => new RegExp(`<li><a class="cc" href="/${c}/.*?</li>`).exec(page)[0].replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
+  assert.equal(li('cs135'), '<li><a class="cc" href="/cs135/#sec-1269">CS 135</a><span class="tm-t">Designing Functional Programs</span><span class="tm-w">TTh 10:00–11:20 am or online</span><span class="tm-s">20 of 450 open, all reserved<br>Easy 71% · liked 90% <span class="t">(1,234)</span></span><span class="tm-m">No prerequisites · <span class="tm-p">Topics: A; B; C<span class="tm-px">; D; E</span><i> and 2 more</i></span></span></li>');
+  assert.equal(li('math135'), '<li><a class="cc" href="/math135/#sec-1269">MATH 135</a><span class="tm-t">Algebra for Honours Mathematics</span><span class="tm-w">MWF 8:30–9:20 am</span><span class="tm-s">10 of 100 open</span><span class="tm-m">Needs MATH 100 · <b>department consent</b> · 0.25 units · Only in Fall lately</span></li>');
+  assert.match(page, /TTh\u00a010:00–\u206011:20\u00a0am/, 'a time doesn’t break across lines');
+  // Subjects are folded, by faculty; the filters' own data is in the list's order.
+  assert.match(page, /<details class="tm-g" id="CS" data-f="mat"><summary><span class="cc">CS<\/span> <span class="tm-sn">Computer Science<\/span> <span class="t">1<\/span><\/summary>/);
+  assert.match(page, /<a href="\/2627\/cs\/">CS in the 2026–27 calendar<\/a>/);
+  const island = JSON.parse(/<script type="application\/json" id="tm-data">(.*?)<\/script>/.exec(page)[1]);
+  assert.deepEqual(island, { t: '1269', live: 1, as: [['arts-hum', 'Humanities'], ['arts-soc', 'Social Sciences']], r: [[2, 71, 90, 80, 1234, 50, 3, 20, [[1, 0, 10, 600, 680], [0, 1]]], [9, -1, -1, -1, 0, 25, 0, 10, [[1, 0, 21, 510, 560]]]] });
+  for (const k of ['easy', 'liked', 'useful', 'online', 'open', 'nopre', 'noask', 'only', 'eve', 'off', 'from', 'to', 'as', 'u']) assert.ok(page.includes(`data-k="${k}"`), `a filter for ${k}`);
+  assert.ok(!page.includes('data-k="f"'), 'one faculty: nothing to choose');
+  assert.match(page, /<p class="tm-dates"><span>Exams <b>Apr 15 to Apr 29<\/b><\/span><\/p>/, 'the dates still to come');
+  assert.match(page, /Usually in Fall, not this time<\/span> <span class="t">1<\/span>/);
   assert.match(page, /<a href="\/2526s\/" rel="prev">← Spring 2026<\/a><a href="\/2627w\/" rel="next">Winter 2027 →<\/a>/);
   assert.match(page, /<span><a href="\/2627w\/">Winter<\/a> <span class="t">\(not out yet\)<\/span><\/span>/);
-  assert.match(page, /<label class="tm-open"><input type="checkbox" id="tm-open"> Open seats only<\/label>/, 'open seats only where the seats are today’s');
   assert.match(page, /<link rel="canonical" href="https:\/\/uwloo\.ca\/2627f\/">/);
+  assert.match(page, /<script type="module" src="\/terms\/app\.js\?v=v1">/);
   const past = T.termPage({ term: '1265', courses: [{ code: 'MATH135', rows: [['LEC 001', 80, 40, '', '', '']] }], have, source: { kind: 'wclasses' }, note: 'x', titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
-  assert.doesNotMatch(past, /tm-open|data-o=/);
+  for (const no of ['data-k="open"', 'data-k="nopre"', 'data-k="easy"', 'data-k="online"', 'id="tm-yours"', 'id="tm-plan"']) assert.ok(!past.includes(no), `a term that’s over, with nothing known of it: no ${no}`);
+  assert.ok(!page.includes('id="tm-prog"') && T.termPage({ term: '1269', courses: fall.courses, have, source: { kind: 'live' }, rules: true, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' }).includes('id="tm-prog"'), '"Your program" where there are rules to read');
   assert.match(past, /<span class="cc">MATH 135<\/span>/, 'a course uwloo has no page for is not a link');
+  assert.match(past, /<span class="tm-s">40 of 80 filled<\/span>/);
+  const modules = T.termPage({ term: '1269', courses: [{ code: 'ACINTY600', rows: [['OLN 081', 9999, 12, '', '', '']] }], have, source: { kind: 'live' }, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
+  assert.match(modules, /12 in it, no limit on seats/, 'Quest’s 9,999 isn’t a number of seats');
   const soon = T.termPage({ term: '1275', courses: [], have, source: null, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
   assert.match(soon, /Spring 2027’s classes aren’t out yet\./);
   assert.match(soon, /what ran a year before: <a href="\/2526s\/">Spring 2026<\/a>/);
@@ -7408,6 +7655,10 @@ test('class listings: notes, held with, reserves, topics, and meetings on the ro
   assert.equal(SocLib.unreserved(cs.sections[0]), null, 'no reserves, nothing to say');
   assert.ok(SocLib.isEmpty(socNone));
   assert.deepEqual(SocLib.parseListing(socNone), []);
+  // A number that isn't three digits is a course too: taken for a row of the one before, its classes went to that one.
+  const odd = SocLib.parseListing(socPage(socCourse('ECE', '659', 'Sensors', '', [socSec(5126, 'LEC 001', '')]), socCourse('ECE', '6606PD', 'Distribution', '', [socSec(7772, 'LEC 001', '')]), socCourse('TPM', '1X000', 'Presentation', '', [socSec(2788, 'TST 001', '')])));
+  assert.deepEqual(odd.map((c) => [c.code, c.sections.map((x) => x.cls)]), [['ECE659', [5126]], ['ECE6606PD', [7772]], ['TPM1X000', [2788]]]);
+  assert.deepEqual([...SocLib.listedIn({ courses: { A1: { s: [['LEC 001', 1, '', 1]] }, A2: { s: [['LEC 001', 2, '', 1, { o: 'cancelled' }]] }, A3: { s: [['LEC 001', 3, '', 1, { o: 'cancelled' }], ['LEC 002', 4, '', 1]] } } })], ['A1', 'A3']);
 });
 
 test('class notes: which sentences are rules for the term, and for which heading', () => {
@@ -7575,10 +7826,12 @@ test('term pages: who needs permission, and a preliminary term', async () => {
   const args = { courses: [{ code: 'PSCI424', rows: [['PRA 001', 38, 0, '', '', '']] }, { code: 'PSCI101', rows: [['LEC 001', 100, 0, '', '', '']] }], have, titleOf: () => 't', hrefOf: () => null, subjectName: () => null, permission: (c) => (c === 'PSCI424' ? 'D' : ''), builtAt: new Date('2026-12-22T15:00:00Z'), version: 'v' };
   const page = T.termPage({ term: '1275', source: { kind: 'prelim', asOf: '2026-12-22T15:00:00Z' }, ...args });
   assert.match(page, /Preliminary, from Waterloo’s Schedule of Classes, read Dec/);
-  assert.match(page, /data-p="1">[\s\S]*?38 seats · <b>department consent<\/b>/);
-  assert.match(page, /id="tm-free"> No permission needed/);
-  assert.doesNotMatch(page, /seats filled|id="tm-open"/);
-  assert.doesNotMatch(T.termPage({ term: '1271', source: { kind: 'live' }, ...args, permission: () => '' }), /tm-free/);
+  assert.match(page, /<p class="tm-note">Preliminary: courses, seats and times can change until enrolment opens\.<\/p>/);
+  assert.match(page, /PSCI 424<\/span>[^\n]*?38 seats · 1 section<\/span><span class="tm-m"><b>department consent<\/b>/);
+  assert.match(page, /Times not posted yet/);
+  assert.match(page, /data-k="noask">No permission needed|data-k="noask"[^>]*>No permission needed/);
+  assert.doesNotMatch(page, / filled|data-k="open"/);
+  assert.doesNotMatch(T.termPage({ term: '1271', source: { kind: 'live' }, ...args, permission: () => '' }), /data-k="noask"/);
 });
 
 test('calendar changes: consent added, dropped, and never against a year that can’t say', async () => {
@@ -7638,7 +7891,7 @@ test('data/classes: well-formed, a line a course, nobody’s keys or names in it
     const doc = JSON.parse(await rf(`data/classes/${f}`, 'utf8'));
     assert.equal(doc.term, f.slice(0, 4));
     for (const [code, c] of Object.entries(doc.courses)) {
-      assert.match(code, /^[A-Z]{2,8}\d{1,3}[A-Z]{0,2}$/);
+      assert.match(code, /^[A-Z]{2,8}\d[\dA-Z]{0,6}$/);
       for (const x of c.s) assert.ok(/^[A-Z]{3} \w{3}$/.test(x[0]) && Number.isInteger(x[1]) && (doc.full ? x[4]?.e : !x[4]?.e), `${f} ${code} ${x[0]}`);
     }
   }

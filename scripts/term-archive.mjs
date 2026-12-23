@@ -12,7 +12,8 @@
 //   node scripts/term-archive.mjs --terms 1265    just these (read again even if final)
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { enabled, loadOfferings, od, toSection } from './lib/opendata.mjs';
+import { listedIn } from './lib/classes.mjs';
+import { classesOf, enabled, loadOfferings, toSection } from './lib/opendata.mjs';
 import { termCode, termRange } from './lib/terms.mjs';
 
 export const DIR = 'data/terms-od';
@@ -46,7 +47,7 @@ export function toRows(sections) {
     .sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-export async function main(argv = process.argv.slice(2), { now = new Date(), dir = DIR, fetchClasses, offerings: given, log = console } = {}) {
+export async function main(argv = process.argv.slice(2), { now = new Date(), dir = DIR, fetchClasses, rest = 0, offerings: given, log = console } = {}) {
   const want = /--terms[= ](\S+)/.exec(argv.join(' '))?.[1]?.split(',') ?? null;
   if (!enabled() && !given) {
     log.warn('! UW_API_KEY not set: nothing read.');
@@ -56,7 +57,6 @@ export async function main(argv = process.argv.slice(2), { now = new Date(), dir
   const cur = termCode(now);
   const terms = want ?? termRange(FROM, cur);
   const offerings = given ?? (await loadOfferings(terms, cur));
-  fetchClasses ??= (term, r) => od(`ClassSchedules/${term}/${encodeURIComponent(r.subject)}/${encodeURIComponent(r.number)}`);
   let saved = 0;
   const report = [];
   for (const term of terms) {
@@ -70,29 +70,22 @@ export async function main(argv = process.argv.slice(2), { now = new Date(), dir
     }
     const rows = offerings.rows[term];
     const courses = {};
-    let failed = 0;
-    for (let i = 0; i < rows.length; i += 3) {
-      await Promise.all(
-        rows.slice(i, i + 3).map(async (r) => {
-          try {
-            const classes = await fetchClasses(term, r);
-            if (!classes?.length) return;
-            const out = toRows(classes.map(toSection));
-            if (out.length) courses[`${r.subject}${r.number}`.toUpperCase()] = out;
-          } catch {
-            failed++;
-          }
-        }),
-      );
-    }
+    // (A course Open Data won't answer for keeps the rows saved before, and the term isn't called final without it.)
+    const { got, wanting } = await classesOf(term, rows, { listed: listedIn(await readJson(`data/classes/${term}.json`, null)), ...(fetchClasses ? { ask: fetchClasses, rest } : {}) });
+    const codeOf = (r) => `${r.subject}${r.number}`.toUpperCase();
+    rows.forEach((r, i) => {
+      const out = got[i] ? toRows(got[i].map(toSection)) : wanting.has(i) ? (have?.courses?.[codeOf(r)] ?? []) : [];
+      if (out.length) courses[codeOf(r)] = out;
+    });
+    const failed = got.filter((x, i) => x === undefined && wanting.has(i)).length;
     // Too many failures: keep what's saved, ask again next week.
     if (failed > rows.length * 0.05 || !Object.keys(courses).length) {
       report.push(`${term}: ${failed} of ${rows.length} requests failed; not saved`);
       continue;
     }
-    await writeJson(path, { term, read: now.toISOString().slice(0, 10), final, source: 'UW Open Data', courses });
+    await writeJson(path, { term, read: now.toISOString().slice(0, 10), final: final && !failed, source: 'UW Open Data', courses });
     saved++;
-    report.push(`${term}: ${Object.keys(courses).length} courses${final ? ', final' : ', in progress'}${failed ? `, ${failed} failed requests` : ''}`);
+    report.push(`${term}: ${Object.keys(courses).length} courses${final && !failed ? ', final' : final ? ', to finish next time' : ', in progress'}${failed ? `, ${failed} failed requests` : ''}`);
   }
   for (const line of report) log.log(line);
   if (process.env.GITHUB_OUTPUT) await appendFile(process.env.GITHUB_OUTPUT, `saved=${saved}\n`);

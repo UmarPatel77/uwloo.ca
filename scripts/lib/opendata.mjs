@@ -13,6 +13,7 @@ export const OPENDATA_BASE = process.env.OPENDATA_BASE ?? 'https://openapi.data.
 const KEY = process.env.UW_API_KEY ?? '';
 export const CACHE = '.cache/opendata';
 const CONCURRENCY = Number(process.env.OPENDATA_CONCURRENCY ?? 3);
+const REST_MS = Number(process.env.OPENDATA_REST_MS ?? 15_000);
 
 export const enabled = () => Boolean(KEY);
 
@@ -162,9 +163,10 @@ export function enrolling(term, now = new Date()) {
 /**
  * Sections for every undergrad and grad course that's scheduled in `term` and has a page on the site. Read
  * daily (cached ~20 h) while the term is enrolling, weekly after. A read cut short (out of network time, or
- * Open Data down) keeps the previous copy for the courses it didn't reach, and is read in full next build.
+ * Open Data down) keeps the previous copy for the courses it didn't reach, and is read in full next build. listed:
+ * the codes Waterloo's Schedule of Classes has a class for that term, to tell "no classes" from a wrong answer.
  */
-export async function loadSections(term, offerings, known, now = new Date()) {
+export async function loadSections(term, offerings, known, now = new Date(), { listed = new Set() } = {}) {
   const seen = new Set();
   const rows = (offerings.rows[term] ?? []).filter((r) => {
     const code = codeOf({ subjectCode: r.subject, catalogNumber: r.number });
@@ -180,43 +182,47 @@ export async function loadSections(term, offerings, known, now = new Date()) {
   const maxAge = enrolling(term, now) ? 0.8 : 7;
   // (Age by the same clock that says whether the term is enrolling, not by the machine's.)
   if (hit && !hit.partial && ageDays(hit.fetchedAt, now.getTime()) < maxAge) {
-    console.log(`Sections ${term}: cached (${Object.keys(hit.data).length} courses)`);
     sectionsAsOf[term] = hit.fetchedAt;
+    // (Ones that had no answer, and ones the listing has a class for that this copy hasn't.)
+    const still = new Set(rows.map((r) => codeOf({ subjectCode: r.subject, catalogNumber: r.number })).filter((c) => hit.missing?.includes(c) || (listed.has(c) && !hit.data[c])));
+    const lacked = still.size;
+    if (lacked) {
+      const ask = rows.filter((r) => still.has(codeOf({ subjectCode: r.subject, catalogNumber: r.number })));
+      const { got } = await classesOf(term, ask, { listed });
+      ask.forEach((r, i) => {
+        if (!got[i]) return;
+        const code = codeOf({ subjectCode: r.subject, catalogNumber: r.number });
+        hit.data[code] = got[i].map(toSection).sort(inOrder);
+        still.delete(code);
+      });
+      if (still.size < lacked) {
+        // (In row order, as a full read leaves them.)
+        const { missing: _m, ...kept } = hit;
+        kept.data = Object.fromEntries(rows.map((r) => codeOf({ subjectCode: r.subject, catalogNumber: r.number })).filter((c) => hit.data[c]).map((c) => [c, hit.data[c]]));
+        await writeCache(path, { ...kept, ...(still.size ? { missing: [...still] } : {}) });
+        console.log(`Sections ${term}: cached, and ${lacked - still.size} of ${lacked} courses it lacked read now`);
+        return kept.data;
+      }
+    }
+    console.log(`Sections ${term}: cached (${Object.keys(hit.data).length} courses)`);
     return hit.data;
   }
-  // By row, whichever answer comes first: the same term always makes the same file.
-  const got = new Array(rows.length);
-  let failed = 0;
-  let skipped = 0;
-  await pool(
-    rows,
-    CONCURRENCY,
-    async (r, i) => {
-      try {
-        const classes = await od(`ClassSchedules/${term}/${encodeURIComponent(r.subject)}/${encodeURIComponent(r.number)}`);
-        got[i] = classes?.length ? classes.map(toSection).sort((a, b) => compRank(a.comp) - compRank(b.comp) || a.sec.localeCompare(b.sec)) : null;
-      } catch (err) {
-        if (err instanceof SkipError) {
-          skipped++;
-          return;
-        }
-        failed++;
-        if (failed <= 5) console.warn(`  ! sections ${term} ${r.subject} ${r.number}: ${err.message}`);
-      }
-    },
-    `sections ${term}`,
-    500,
-  );
+  const { got, failed, skipped, wanting } = await classesOf(term, rows, { listed });
   if (failed > rows.length * 0.25 && hit) {
     console.warn(`! sections ${term}: ${failed} failures, keeping previous snapshot`);
     sectionsAsOf[term] = hit.fetchedAt;
     return hit.data;
   }
   const data = {};
+  const missing = [];
   rows.forEach((r, i) => {
     const code = codeOf({ subjectCode: r.subject, catalogNumber: r.number });
-    if (got[i]) data[code] = got[i];
-    else if (got[i] === undefined && skipped && hit?.data?.[code]) data[code] = hit.data[code];
+    if (got[i]) data[code] = got[i].map(toSection).sort(inOrder);
+    else if (wanting.has(i)) {
+      // Not reached, turned away, or "no classes" for one Waterloo's own schedule lists: what the last read had.
+      if (hit?.data?.[code]) data[code] = hit.data[code];
+      missing.push(code);
+    }
   });
   if (skipped) {
     // Seats "as of" the older read, since some of them are; and read in full next build.
@@ -226,10 +232,50 @@ export async function loadSections(term, offerings, known, now = new Date()) {
     sectionsAsOf[term] = asOf;
     return data;
   }
+  if (missing.length) console.warn(`! sections ${term}: no answer for ${missing.length} courses after asking three times (${missing.slice(0, 12).join(', ')}${missing.length > 12 ? '…' : ''}); ${missing.filter((c) => data[c]).length} keep their last copy, and the next build asks again`);
   const fetchedAt = new Date().toISOString();
-  await writeCache(path, { fetchedAt, data });
+  await writeCache(path, { fetchedAt, data, ...(missing.length ? { missing } : {}) });
   sectionsAsOf[term] = fetchedAt;
   return data;
+}
+
+const inOrder = (a, b) => compRank(a.comp) - compRank(b.comp) || a.sec.localeCompare(b.sec);
+const SKIPPED = Symbol('not asked');
+/**
+ * Each row's classes in a term, as Open Data has them: {got: by row (a list, null for none, undefined for no answer),
+ * failed, skipped, wanting: the rows still without an answer to trust}.
+ * Open Data turns away about one request in twenty-five for a moment, neighbours together, retries included (Dec 2026:
+ * 86 of Winter 2027's courses in one day's read, and 105, mostly others, in the next). So those are asked for again,
+ * twice, one at a time after a rest; and so is a course it has no classes for though the Schedule of Classes lists
+ * some (listed: those codes).
+ */
+export async function classesOf(term, rows, { listed = new Set(), ask = (t, r) => od(`ClassSchedules/${t}/${encodeURIComponent(r.subject)}/${encodeURIComponent(r.number)}`), rest = REST_MS } = {}) {
+  // By row, whichever answer comes first: the same term always makes the same file.
+  const got = new Array(rows.length);
+  let failed = 0;
+  let said = 0;
+  const one = async (i, last) => {
+    try {
+      const classes = await ask(term, rows[i]);
+      got[i] = classes?.length ? classes : null;
+    } catch (err) {
+      got[i] = err instanceof SkipError ? SKIPPED : undefined;
+      if (last && got[i] === undefined && ++said <= 5) console.warn(`  ! sections ${term} ${rows[i].subject} ${rows[i].number}: ${err.message}`);
+    }
+  };
+  const left = () => rows.map((r, i) => i).filter((i) => got[i] === undefined || (got[i] === null && listed.has(codeOf({ subjectCode: rows[i].subject, catalogNumber: rows[i].number }))));
+  await pool(rows, CONCURRENCY, (r, i) => one(i, false), `sections ${term}`, 500);
+  failed = got.filter((x) => x === undefined).length;
+  const first = left().length;
+  // (Open Data down altogether isn't helped by asking more.)
+  for (let again = 1; again <= 2 && failed <= rows.length * 0.25 && left().length && !got.includes(SKIPPED); again++) {
+    await new Promise((done) => setTimeout(done, rest * again));
+    for (const i of left()) await one(i, again === 2);
+  }
+  if (first) console.log(`Sections ${term}: ${first} of ${rows.length} had no answer the first time; ${first - left().length} did when asked again`);
+  const skipped = got.filter((x) => x === SKIPPED).length;
+  const wanting = new Set([...left(), ...got.flatMap((x, i) => (x === SKIPPED ? [i] : []))]);
+  return { got: got.map((x) => (x === SKIPPED ? undefined : x)), failed, skipped, wanting };
 }
 
 /** Open Data academic group → faculty key used for colour. Affiliated colleges teach Arts subjects. */

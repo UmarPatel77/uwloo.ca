@@ -859,6 +859,7 @@ export function averages(html) {
  *   The BA's breadth table (Requirement | Units Required | Subject Codes) and its notes: no more than 1.0 unit
  *   from one discipline (ms), ARTS160 and PD courses don't count (no, nos), "also any course taken in another
  *   University of Waterloo faculty" (of).
+ *   The communication requirement, for the faculties that name it in a sentence.
  * fac: the degree's own faculty ('art').
  */
 export function degreeProse(html, fac) {
@@ -887,6 +888,17 @@ export function degreeProse(html, fac) {
     }
     out.push({ h: 'Units at the 200-level or above'.replace('200', `${min}00`), only, r: [rule], l: [] });
   }
+  // The communication requirement, where it's one sentence and not a list of courses:
+  //   "must meet the Undergraduate Communication Requirement by successfully completing an Arts First course, either
+  //   ARTS160 or ARTS160E" (2024–25: "… Arts First courses, ARTS130 and ARTS140"); "are required to complete one course
+  //   to meet the Undergraduate Communication Requirement: HEALTH107" ("… COMMST193/ENGL193"); "Students working toward
+  //   a Bachelor of Environmental Studies are required to complete ENVS131, with a grade of 60%".
+  const says =
+    /must meet the Undergraduate Communication Requirement by (?:successfully )?completing ([^.]*)/i.exec(text)?.[1] ??
+    /complete one course to meet the Undergraduate Communication Requirement:?\s*((?:[A-Z]{2,8}\s?\d{3}[A-Z]?(?:\s*\/\s*|,? or )?)+)/.exec(text)?.[1] ??
+    /Undergraduate Communication Requirement\s+Students working towards? an? [A-Za-z ]+? are required to complete ([^.,]*)/.exec(text)?.[1];
+  const taught = [...new Set([...String(says ?? '').matchAll(/\b([A-Z]{2,8})\s?(\d{3}[A-Z]?)\b/g)].map((m) => m[1] + m[2]))];
+  if (taught.length) out.push({ h: 'Undergraduate Communication Requirement', r: [taught.length === 1 || (/ and /.test(says) && !/\bor\b|\//.test(says)) ? { r: 'all', c: taught } : { r: 'n', n: 1, c: taught }], l: [] });
   // Breadth: a table of requirement, units and subject codes.
   for (const table of findAll(parseHtml(String(html ?? '')), (n) => n.tag === 'table')) {
     const rows = findAll(table, (n) => n.tag === 'tr').map((tr) => tr.children.filter((x) => x.tag === 'td' || x.tag === 'th').map((x) => norm(textOf(x))));

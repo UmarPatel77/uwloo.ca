@@ -750,7 +750,7 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
   });
 }
 
-export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, planner = null, programCount = 0, changes = null, topics = null, exchange = null }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, pick = null, planner = null, programCount = 0, changes = null, topics = null, exchange = null }) {
   // The page opens on its search box; the heading is there for screen readers and for anything that reads outlines.
   const body = `<h1 class="vh">uwloo: Waterloo courses, what they need and when they run</h1>
 <form class="go" action="/" role="search">
@@ -761,6 +761,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, courseCount,
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
 <div class="home-links">
 ${planner ? `<p class="plan-link home-plan"><a href="/timetable/">Plan your ${esc(planner)} timetable</a> <span class="t">Add your courses; see every schedule that fits, best first.</span></p>` : ''}
+${pick ? `<p class="plan-link home-plan"><a href="${esc(pick.href)}">Pick a course for ${esc(pick.name)}</a> <span class="t">All ${pick.count.toLocaleString('en-CA')} with a class, by what you’re after: easy, online, open seats, breadth and depth, a day off.</span></p>` : ''}
 ${changes ? `<p class="plan-link home-plan"><a href="${esc(changes.href)}">See what ${changes.upcoming ? 'changes' : 'changed'} in the ${esc(changes.label)} calendar</a> <span class="t">${changes.stats?.length ? `${esc(changes.stats.join(', '))}. ` : ''}Check the courses your plan counts on${changes.upcoming ? ` before it takes effect on September 1` : ''}.</span></p>` : ''}
 ${topics ? `<p class="plan-link home-plan"><a href="/topics/">See what each topics course is about</a> <span class="t">${esc(topics)}</span></p>` : ''}
 <p class="plan-link home-plan"><a href="/search/">Search courses by topic</a> <span class="t">“dynamic programming”, “latin”, “fourier series”: what courses are about, from their descriptions, course websites and r/uwaterloo.</span></p>

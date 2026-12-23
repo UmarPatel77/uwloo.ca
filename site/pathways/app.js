@@ -2529,9 +2529,9 @@ function planPanel(p, key) {
     const label = pl.kind === 'words' ? pl.label.replace(/^Complete /, '') : pl.label;
     return `<div class="pw-pdrule"><p class="pw-pdlab">${esc(label)} <span class="t">${pl.left} more${pl.where && pl.where !== 'Required Courses' ? ` · ${esc(pl.where)}` : ''}${pl.kind === 'words' ? ` · ${plural(pl.codes.length, 'course fits', 'courses fit')}${codes.length < pl.codes.length ? `, ${codes.length} besides the ones above` : ''}` : ''}</span></p><ul class="pw-pdlist" id="pw-pdl${i}">${shown.map(course).join('')}</ul>${codes.length > shown.length || subjects.length ? `<p class="pw-pdmore">${codes.length > shown.length ? `<button type="button" class="pw-linkbtn" data-pdall="${esc(pl.key)}" data-pdi="${i}">All ${codes.length}</button>` : ''}${subjects.length && subjects.length <= 3 ? `${codes.length > shown.length ? ' · ' : ''}${subjects.map((sj) => `<a href="/${esc(sj.toLowerCase())}/">every ${esc(sj)} course</a>`).join(', ')}` : ''}</p>` : ''}</div>`;
   });
-  // Rules in words the grid can't list courses for ("1.0 unit from the Faculty of Arts").
+  // Rules in words the grid can't list courses for. (A faculty's it can, when the build knows each subject's.)
   const words = [];
-  const walk = (nodes) => nodes.forEach((n) => (n.g ? walk(n.i) : !n.r && n.t && !n.info && !n.subj && !n.rg && !n.pl && (n.u || n.nc || n.lv || n.lx || n.en) && words.push(n.t)));
+  const walk = (nodes) => nodes.forEach((n) => (n.g ? walk(n.i) : !n.r && n.t && !n.info && !n.subj && !n.rg && !n.pl && !(n.fac && Object.keys(SF).length) && (n.u || n.nc || n.lv || n.lx || n.en) && words.push(n.t)));
   const sec = (x) => (walk(x.r), x.l.forEach(sec));
   p.req.forEach(sec);
   const progress = ev.need ? `${ev.have} of ${ev.need}${ev.unknown ? '+' : ''} courses it names are in your grid${ev.need > ev.have ? ` · ${ev.need - ev.have} to go` : ' · all planned'}` : 'It names no courses: its rules are in words';

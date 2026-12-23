@@ -2055,7 +2055,9 @@ const sameSubject = (n, row, codes) => {
  * left, codes, kind}]. where: the headings it's under ("Technical Electives List › List 1"); left: courses
  * still needed; codes: courses not planned yet that would count, from the list itself or, for words, every
  * course that fits ("2 ECON courses at the 300-level") or the lists it names ("from List 1"). Courses the
- * program says can't count are left out. kind: 'required', 'choice' or 'words'.
+ * program says can't count are left out. kind: 'required', 'choice' or 'words'. full: the subjects that have given
+ * all they can to a rule that takes only so much from one. parts: where the options are rules in words, each one's
+ * {label, codes}.
  */
 export function pools(program, planned, { courses = {}, equiv, avail = planned, faculty = {}, waive = new Map() } = {}) {
   const ev = evaluate(program, avail, { courses, faculty, waive });
@@ -2074,9 +2076,9 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
   };
   for (const x of program.req ?? []) notSec(x);
   const out = [];
-  const push = (key, where, label, left, codes, kind) => {
+  const push = (key, where, label, left, codes, kind, full = [], parts = []) => {
     const list = [...new Set(codes)].filter((c) => !inPlan(c) && !never.has(c));
-    if (list.length && left > 0) out.push({ key, where, label, left, codes: list, kind });
+    if (list.length && left > 0) out.push({ key, where, label, left, codes: list, kind, ...(full.length ? { full } : {}), ...(parts.length ? { parts } : {}) });
   };
   const leftOf = (r, n) => {
     if (!r) return n.nc ?? Math.round((n.u ?? 0) / UNIT);
@@ -2090,7 +2092,11 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
     if (n.g === 'all') return n.i.forEach((c, j) => node(c, `${key}.${j}`, where, sec));
     if (n.g === 'n') {
       const r = row.get(key);
-      if (!(r && r.need && r.have >= r.need)) push(key, where, `${n.n ?? 1} of these options`, n.n ?? 1, n.i.flatMap(nodeCodes), 'choice');
+      if (r && r.need && r.have >= r.need) return;
+      // Options in words ("4 of: 1 course from ANTH, ECON …; 1 course from BIOL, CHEM …"): every course that fits one,
+      // and which fit which (parts).
+      const parts = n.i.filter((c) => !c.r && !c.g && !c.info && (c.subj || c.rg)).map((c) => ({ label: c.t, codes: fitting(c, courses).filter((x) => !(c.no ?? []).includes(x) && !(c.nos ?? []).includes(numbered(x)?.[0]) && !inPlan(x) && !never.has(x)) }));
+      push(key, where, `${n.n ?? 1} of these options`, n.n ?? 1, [...n.i.flatMap(nodeCodes), ...parts.flatMap((x) => x.codes)], 'choice', [], parts);
       return;
     }
     if (n.r === 'all') {
@@ -2106,8 +2112,17 @@ export function pools(program, planned, { courses = {}, equiv, avail = planned, 
     if (n.r || n.info || n.ov || !(n.u || n.nc)) return;
     const k = leftOf(row.get(key), n);
     // (Its subjects or ranges, and for "the list below or any PHYS course" its lists as well.)
-    const fits = sameSubject(n, row.get(key), [...new Set([...(n.pl ? listPool(program, sec, n.t, courses) : []), ...(n.subj || n.rg ? fitting(n, courses) : [])])]);
-    if (n.subj || n.rg || n.pl) push(key, where, n.t, k, fits.filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0])), 'words');
+    // (And every course of a faculty it names, as evaluate counts them: CS's "chosen from the Faculty of Arts".)
+    const facs = n.fac && Object.keys(faculty).length ? Object.keys(courses).filter((c) => !courses[c][7] && n.fac.includes(faculty[numbered(c)?.[0]]) && !WORK_COURSE.test(c) && !MATH_SUBJECTS.has(numbered(c)[0])) : [];
+    // ("Also any course taken in another University of Waterloo faculty".)
+    const away = n.of && Object.keys(faculty).length ? Object.keys(courses).filter((c) => !courses[c][7] && faculty[numbered(c)?.[0]] && faculty[numbered(c)[0]] !== n.of && !WORK_COURSE.test(c)) : [];
+    const fits = sameSubject(n, row.get(key), [...new Set([...(n.pl ? listPool(program, sec, n.t, courses) : []), ...(n.subj || n.rg ? fitting(n, courses) : []), ...facs, ...away])]);
+    // "No more than 1.0 unit in the same discipline": a subject that's had its share can't add more, so an Economics
+    // major's Social Sciences are the ones that aren't ECON.
+    const share = new Map();
+    if (n.ms) for (const c of row.get(key)?.got ?? []) share.set(numbered(c)?.[0], (share.get(numbered(c)?.[0]) ?? 0) + (avail.get(c)?.units ?? courses[c]?.[1] ?? UNIT));
+    const full = [...share].filter(([x, u]) => x && u + UNIT > n.ms + 1e-9).map(([x]) => x);
+    if (n.subj || n.rg || n.pl || facs.length || away.length) push(key, where, n.t, k, fits.filter((c) => !(n.no ?? []).includes(c) && !(n.nos ?? []).includes(numbered(c)?.[0]) && !full.includes(numbered(c)?.[0])), 'words', full);
   };
   const section = (x, key, path) => {
     if (x.skip) return;
@@ -3898,7 +3913,14 @@ export function degreeReqsFor(plans, programs) {
   if (plans.some((p) => p.t === 'Degree Requirements')) return null;
   const majors = plans.filter((p) => p.t === 'Major');
   const reqs = programs.filter((p) => p.t === 'Degree Requirements');
-  const pick = (hits, major) => hits.find((p) => p.n.includes(String(major.f ?? '').replace('Faculty of ', ''))) ?? hits[0];
+  // "Bachelor of Science Degree Requirements (Health)" and "(Science)": the one with the major's own faculty in its
+  // brackets. (Looking for "Science" anywhere in the name gave every Science major Health's.) A degree whose sets are
+  // all other faculties' has none for it: Environment's one BSc.
+  const pick = (hits, major) => {
+    const own = facultyOf(major).group.split(/, | and /);
+    const of = (p) => /\((Arts|Engineering|Environment|Health|Mathematics|Science)\)/.exec(p.n)?.[1] ?? null;
+    return hits.find((p) => own.includes(of(p))) ?? hits.find((p) => !of(p)) ?? null;
+  };
   for (const major of majors) {
     for (const deg of planParts(major).of.split(/ and (?=Bachelor of |Doctor of )/).filter(Boolean)) {
       const hit = pick(reqs.filter((p) => p.n.startsWith(deg)), major);

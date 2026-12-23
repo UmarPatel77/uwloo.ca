@@ -137,7 +137,7 @@ function normalizeCourse(entry, detail) {
     number: code.slice(subject.length),
     pid: entry.pid,
     title: norm(d.title ?? entry.title ?? ''),
-    subjectName: stripCodeSuffix(d.subjectCode?.description ?? entry.subjectCode?.description ?? '') || subject,
+    subjectName: stripCodeSuffix(d.subjectCode?.description ?? entry.subjectCode?.description ?? '').replace(/\bBusinesss\b/, 'Business') || subject, // (the calendar's own typo, BUS)
     units: parseUnits(d.credits),
     unitsVary: unitsVary(d.credits),
     description: norm(String(d.description ?? '').replace(/<[^>]*>/g, ' ')),

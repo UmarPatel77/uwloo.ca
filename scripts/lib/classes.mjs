@@ -51,7 +51,7 @@ export function parseListing(html) {
     if (!cells.length) continue;
     const c = cells.map(flat);
     const all = c.join(' ').replace(/\s+/g, ' ').trim();
-    if (c.length === 4 && /^[A-Z]{2,8}$/.test(c[0]) && /^\d{1,3}[A-Z]{0,2}$/.test(c[1])) {
+    if (c.length === 4 && /^[A-Z]{2,8}$/.test(c[0]) && /^\d[\dA-Z]{0,6}$/.test(c[1])) {
       course = { code: c[0] + c[1], title: c[3], units: Number.isFinite(Number.parseFloat(c[2])) ? Number.parseFloat(c[2]) : null, notes: [], sections: [] };
       out.push(course);
       sec = null;
@@ -262,6 +262,9 @@ export async function loadClasses(dir = CLASSES_DIR) {
   }
   return out;
 }
+
+/** The codes a term's listing has a class for that isn't cancelled. */
+export const listedIn = (doc) => new Set(Object.entries(doc?.courses ?? {}).filter(([, c]) => c.s.some((x) => x[4]?.o !== 'cancelled')).map(([code]) => code));
 
 /**
  * Adds what the listing knows to a term's sections (opendata.loadSections' shape), by course, section and class

@@ -766,7 +766,7 @@ export function fitsHtml(text, { courses, subjects, yearCode }) {
   return `<details class="fits"><summary>${codes.length === 1 ? '1 course fits' : `${codes.length} courses fit`}</summary><p class="fits-l">${links}</p>${subj.length && yearCode ? `<p class="t">${subj.map((x) => `<a href="/${yearCode}/${slug(x)}/">Every ${esc(x)} course</a>`).join(' · ')}, with descriptions and requisites.</p>` : ''}</details>`;
 }
 
-export function programPage({ p, programs, combos, cat, known, courses = null, subjects = null, changes = '', builtAt, version }) {
+export function programPage({ p, programs, combos, cat, known, courses = null, subjects = null, changes = '', on = null, builtAt, version }) {
   const { byId } = programs;
   const systems = [p.regular && 'Regular', p.coop && 'Co-op'].filter(Boolean).join(', ');
   const open = openTo(p, byId);
@@ -812,7 +812,7 @@ export function programPage({ p, programs, combos, cat, known, courses = null, s
   <p class="kicker"><a href="/programs/">Programs</a> · ${esc(p.type)}</p>
   <h1>${h1}</h1>
   <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-  <p class="plan-link"><a href="/pathways/#add=${esc(p.slug)}">Map it out term by term in Pathways</a>${p.type === 'Degree Requirements' ? '' : ` <span class="t">or</span> <a href="/pathways/#show=${esc(p.slug)}">pick electives from its courses</a>`}</p>
+  <p class="plan-link"><a href="/pathways/#add=${esc(p.slug)}">Map it out term by term in Pathways</a>${p.type === 'Degree Requirements' ? '' : ` <span class="t">or</span> <a href="/pathways/#show=${esc(p.slug)}">pick electives from its courses</a>${on ? ` <span class="t">or</span> <a href="${esc(on.href)}?p=${esc(p.slug)}">see what counts toward it in ${esc(on.name)}</a>` : ''}`}</p>
 </header>
 ${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}
 ${changes}`;
