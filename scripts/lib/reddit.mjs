@@ -5,7 +5,7 @@ import { groupThreads, listHtml } from '../../site/reddit.js';
 import { dateFmt, num } from './fmt.mjs';
 
 const fmtCode = (code) => code.replace(/^([A-Z]+)([0-9])/, '$1 $2');
-export const SHOWN = 12; // threads in the page; the rest load on "Show all"
+export const SHOWN = 4; // threads in the page; the rest load on "Show all"
 
 /**
  * removed.txt, one per line: a Reddit id (abc123, t1_abc123, t3_xyz) or a username (u/name).
@@ -106,7 +106,7 @@ const longMonth = dateFmt({ month: 'long', year: 'numeric', timeZone: 'UTC' });
 const monthYear = (t) => longMonth(new Date(t * 1000));
 
 /** The "Discussed on r/uwaterloo" section for one course page, or '' when nobody mentioned it. */
-export function redditSection(code, entries, meta, { repo, slug, version = '' }) {
+export function redditSection(code, entries, meta, { slug, version = '' }) {
   if (!entries?.length) return '';
   const first = entries.at(-1).t;
   const through = meta?.through ?? entries[0].t;
@@ -116,10 +116,10 @@ export function redditSection(code, entries, meta, { repo, slug, version = '' })
   const s = (k, w) => `${num(k)} ${w}${k === 1 ? '' : 's'}`;
   // Folds away from its heading; app.js remembers whether you last left it open or closed.
   return `<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>
-  <summary><h2 id="reddit-h">Discussed on r/uwaterloo</h2></summary>
-  <p class="t">${n === 1 ? 'One post or comment' : `${n.toLocaleString('en-CA')} posts and comments`} in ${s(threads, 'thread')} ${n === 1 ? 'mentions' : 'mention'} ${fmtCode(code)}, ${monthYear(first)} to ${monthYear(through)}. Quoted word for word, newest first; each reply sits under the post and the comment that started its branch. <a href="${search}">Search r/uwaterloo for newer posts</a>.</p>
-  <div id="reddit-list">${listHtml(entries, code, { repo, limit: SHOWN })}</div>
-  ${threads > SHOWN ? `<button type="button" id="reddit-more" class="more" data-src="/reddit/${slug}.json" data-code="${code}" data-repo="${repo}">Show all ${s(threads, 'thread')}</button>
+  <summary><h2 id="reddit-h">On r/uwaterloo</h2></summary>
+  <p class="t">${n === 1 ? 'One post or comment' : `${n.toLocaleString('en-CA')} posts and comments`} in ${s(threads, 'thread')}, ${monthYear(first)} to ${monthYear(through)}, quoted as written, newest first. <a href="${search}">Search for newer ones</a>.</p>
+  <div id="reddit-list">${listHtml(entries, { limit: SHOWN })}</div>
+  ${threads > SHOWN ? `<button type="button" id="reddit-more" class="more" data-src="/reddit/${slug}.json">Show all ${s(threads, 'thread')}</button>
   <script type="module" src="/reddit.js?v=${version}"></script>` : ''}
 </details></section>`;
 }

@@ -327,6 +327,169 @@ export function renderTree(tree, known, calendarBase, { words } = {}) {
   return tree?.length ? `<ul class="req">${tree.map(node).join('')}</ul>` : '';
 }
 
+// ---------- requisites the way ucalendar and UW Flow print them ----------
+//
+// "One of CS 116, 136, 138, 146", "At least 60% in MATH 135 or 145", "Level at least 2A": the calendar's tree said in
+// as few words as it takes, nothing left out. Kuali writes every rule from a short list of sentences, so each is read
+// by its shape; a sentence that isn't one of them is printed as it is. The tree in the calendar's own words
+// (renderTree) stays a tap away on a course's page.
+
+const COUNT = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+const count = (w) => COUNT[String(w).toLowerCase()] ?? Number(w);
+const NUMBER = ['', 'one', 'two', 'three', 'four', 'five'];
+
+/** A rule's sentence, read: {n: how many of its courses ('all', or a number), grade, same: may be taken together, not}. */
+function ruleShape(lead) {
+  const t = lead.replace(/:$/, '');
+  let m;
+  if (/^Not completed\b/i.test(t) || /^Antireq$/i.test(t)) return { not: true, now: /enrolled/i.test(t) };
+  if ((m = /^Must have completed? (?:at least )?(\d+|one|two|three|four|five) of(?: the)? following$/i.exec(t))) return { n: count(m[1]) };
+  if (/^Must have completed?(?: the following)?$/i.test(t)) return { n: 'all' };
+  if ((m = /^Earned a minimum grade of (\d+(?:\.\d+)?)% in each of the following$/i.exec(t))) return { n: 'all', grade: m[1] };
+  if ((m = /^Earned a minimum grade of (\d+(?:\.\d+)?)% in at least (\d+|one|two|three|four|five) of the following$/i.exec(t))) return { n: count(m[2]), grade: m[1] };
+  if ((m = /^Completed or concurrently enrolled in at least (\d+|one|two|three|four|five) of the following$/i.exec(t))) return { n: count(m[1]), same: true };
+  if (/^Completed or concurrently enrolled in(?: the following)?$/i.test(t)) return { n: 'all', same: true };
+  return null;
+}
+
+/**
+ * The tree with nothing said twice: "all of" inside "all of" and "one of" inside "one of" opened up, a group of one
+ * taken for its item, and courses any one of which will do gathered into one list. →
+ *   {k: 'all', items} · {k: 'n', n, items} · {k: 'c', n, courses, grade, same} · {k: 'not', courses, now} ·
+ *   {k: 't', text, segs} (a sentence of the calendar's, with the courses it goes on to list, if any: courses)
+ */
+export function readNeeds(tree) {
+  // A subject's courses side by side, subjects in the order they came: "CS 115, 116, MATH 135".
+  const together = (list) => [...new Set(list.map((c) => /^[A-Z]+/.exec(c.code)[0]))].flatMap((S) => list.filter((c) => /^[A-Z]+/.exec(c.code)[0] === S));
+  const read = (n) => {
+    if (n.type === 'text') return { k: 't', text: n.text, segs: n.segs };
+    if (n.type === 'rule') {
+      const s = ruleShape(lead(n));
+      if (!s) return { k: 't', text: lead(n), segs: n.segs, courses: n.courses };
+      if (s.not) return { k: 'not', courses: n.courses, now: s.now };
+      const n_ = s.n === 'all' || s.n >= n.courses.length ? 'all' : s.n;
+      return { k: 'c', n: n_, courses: n.courses, grade: s.grade ?? null, same: Boolean(s.same) };
+    }
+    const m = /^Complete (?:at least )?(all|\d+|one|two|three|four|five)(?: of)?(?: the)? following$/i.exec(lead(n).replace(/:$/, ''));
+    if (!m) return { k: 'g', text: lead(n), items: n.items.map(read) };
+    return group(/all/i.test(m[1]) ? 'all' : count(m[1]), n.items.map(read));
+  };
+  const group = (n, items) => {
+    if (items.length === 1) return items[0];
+    if (n === 'all' || n >= items.length) {
+      const flat = items.flatMap((x) => (x.k === 'all' ? x.items : [x]));
+      // Antirequisites come as "not completed nor enrolled in" and "not completed", the second for codes that have
+      // stopped running: one list.
+      const nots = flat.filter((x) => x.k === 'not');
+      if (nots.length < 2) return { k: 'all', items: flat };
+      const one = { k: 'not', courses: nots.flatMap((x) => x.courses).filter((c, i, all) => all.findIndex((y) => y.code === c.code) === i), now: true };
+      const rest = flat.filter((x) => x.k !== 'not');
+      return rest.length ? { k: 'all', items: [one, ...rest] } : one;
+    }
+    if (n !== 1) return { k: 'n', n, items };
+    const out = [];
+    for (const x of items.flatMap((y) => (y.k === 'n' && y.n === 1 ? y.items : [y]))) {
+      const easy = x.k === 'c' && (x.n === 1 || x.courses.length === 1);
+      const like = easy && out.find((y) => y.k === 'c' && y.any && y.grade === x.grade && y.same === x.same);
+      if (like) like.courses = together([...like.courses, ...x.courses.filter((c) => !like.courses.some((y) => y.code === c.code))]);
+      else out.push(easy ? { ...x, any: true, n: x.courses.length > 1 ? 1 : 'all' } : x);
+      if (like) like.n = 1;
+    }
+    return out.length === 1 ? out[0] : { k: 'n', n: 1, items: out };
+  };
+  const all = (tree ?? []).map(read);
+  return all.length ? group('all', all) : null;
+}
+
+/** "CS 116, 136, 138": each code a link, its subject said once in a run of them. last: the word before the last one. */
+export function codeRun(courses, known, last = '') {
+  let was = '';
+  const one = (c) => {
+    const [, S, N] = /^([A-Z]+)(.*)$/.exec(c.code) ?? [null, '', c.code];
+    const href = hrefFor(known, c.code);
+    // (One without a page is said in full: there's no link to carry its whole name.)
+    const text = S === was && href ? N : fmtCode(c.code);
+    was = S;
+    const old = known.retired?.has?.(c.code);
+    const title = [c.title, old && 'no longer offered'].filter(Boolean).join(', ');
+    const name = text === N && S ? ` aria-label="${esc(fmtCode(c.code))}"` : '';
+    return href ? `<a class="cc${old ? ' gone' : ''}" href="${href}"${name}${title ? ` title="${esc(title)}"` : ''}>${esc(text)}</a>` : `<span class="cc gone" title="Not in the current calendar">${esc(text)}</span>`;
+  };
+  const xs = courses.map(one);
+  return !last || xs.length < 2 ? xs.join(', ') : `${xs.slice(0, -1).join(', ')} ${last} ${xs.at(-1)}`;
+}
+
+/**
+ * Kuali's own sentences, shorter: "Students must be in level 3A or higher" → "Level at least 3A". anti: under
+ * "Antirequisites", where "Not completed nor concurrently enrolled in: All 200-level CS courses" is just the courses.
+ */
+function shortText(text, anti) {
+  let m;
+  if (anti && (m = /^Not completed (?:n?or (?:concurrently|currently) enrolled in(?: any of the following)?|any of the following)\s*:\s*(\S.*)$/i.exec(text))) return m[1];
+  if ((m = /^Students must be in level (\d[A-Z]) or higher\.?$/i.exec(text))) return `Level at least ${m[1].toUpperCase()}`;
+  if ((m = /^Students must be in level (\d[A-Z])\.?$/i.exec(text))) return `Level ${m[1].toUpperCase()}`;
+  return null;
+}
+
+const upper = (s) => s.replace(/^((?:<[^>]+>)*)([a-z])/, (m, tags, ch) => tags + ch.toUpperCase());
+/** A sentence of the calendar's in the middle of one of ours: "or enrolled in …". (Never a course's or a plan's name.) */
+const lower = (s) => s.replace(/^(?:Enrolled|Earned|Students|Must|Obtained|Completed|Not|Level)\b/, (w) => w.toLowerCase());
+
+/**
+ * One part in words. deep: inside another part, so an "and" or an "or" of its own goes in brackets. coreq: said under
+ * "Corequisites", where taking it at the same time goes without saying; anti: under "Antirequisites".
+ */
+function phrase(x, known, base, { deep = false, coreq = false, anti = false } = {}) {
+  const opts = { deep: true, coreq, anti };
+  if (x.k === 't') {
+    const text = !x.segs && !x.courses && shortText(x.text, anti);
+    const said = text ? linkCodes(text, known) : `${sentence(x.text, x.segs, known, base)}${x.courses?.length ? ` ${codeRun(x.courses, known)}` : ''}`;
+    return deep ? lower(said) : said;
+  }
+  if (x.k === 'not') return codeRun(x.courses, known);
+  if (x.k === 'c') {
+    const n = x.courses.length;
+    const list = x.n === 'all' ? codeRun(x.courses, known, 'and') : n === 2 ? codeRun(x.courses, known, 'or') : `${NUMBER[x.n] ?? x.n} of ${codeRun(x.courses, known)}`;
+    const graded = x.grade ? `at least ${esc(x.grade)}% in ${x.n === 'all' && n > 1 ? 'each of ' : ''}${list}` : list;
+    const said = x.same && !coreq ? `${graded} (or taken at the same time)` : graded;
+    return deep && x.n === 'all' && n > 1 && !x.grade ? `(${said})` : said;
+  }
+  if (x.k === 'g') return `${esc(x.text)} ${x.items.map((y) => phrase(y, known, base, opts)).join('; ')}`;
+  const parts = x.items.map((y) => phrase(y, known, base, opts));
+  // Parts with an "or" or a comma of their own are kept apart by ", or", not by one more comma.
+  const word = x.k === 'all' ? 'and' : 'or';
+  const bare = parts.map((t) => t.replace(/<[^>]+>/g, ''));
+  const plain = bare.every((t) => !/, | or | and /.test(t.replace(/^[([].*[)\]]$/, '')));
+  const inner = x.k === 'n' && x.n > 1 ? `${NUMBER[x.n] ?? x.n} of these: ${parts.join('; ')}` : plain && parts.length > 2 ? `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1)}` : parts.join(`${plain ? '' : ','} ${word} `);
+  // Brackets in brackets, the way ucalendar had them: [(A or B) and (C or D)].
+  return deep ? (/\((?!or taken)/.test(inner.replace(/<[^>]+>/g, '')) ? `[${inner}]` : `(${inner})`) : inner;
+}
+
+/** Whether a part reads better as a list of its own than in a sentence: three things or more, or groups in a group. */
+const listed = (x) => (x.k === 'n' || x.k === 'all') && (x.items.length > 2 || x.items.some((y) => y.k === 'n' || y.k === 'all'));
+
+/**
+ * What a course needs, a line for each thing you need (a course's page). A choice with parts of its own is a short
+ * list under "One of these:". '' for nothing.
+ */
+export function renderNeeds(tree, known, base, { coreq = false, anti = false } = {}) {
+  const x = readNeeds(tree);
+  if (!x) return '';
+  const line = (y) => {
+    if (!listed(y)) return upper(phrase(y, known, base, { coreq, anti }));
+    return `${y.k === 'all' ? 'All' : upper(NUMBER[y.n] ?? String(y.n))} of these:<ul>${y.items.map((z) => `<li>${line(z)}</li>`).join('')}</ul>`;
+  };
+  const items = x.k === 'all' ? x.items : [x];
+  return items.length === 1 && !listed(items[0]) ? `<p class="need">${line(items[0])}</p>` : `<ul class="need">${items.map((y) => `<li>${line(y)}</li>`).join('')}</ul>`;
+}
+
+/** The same on one line, the way a ucalendar entry ends: "One of CS 116, 136, 138; Level at least 2A". */
+export function needsLine(tree, known, base, { coreq = false, anti = false } = {}) {
+  const x = readNeeds(tree);
+  if (!x) return '';
+  return (x.k === 'all' ? x.items : [x]).map((y) => upper(phrase(y, known, base, { coreq, anti }))).join('; ');
+}
+
 const ALLOWED = new Set(['p', 'ul', 'ol', 'li', 'strong', 'em', 'b', 'i', 'br', 'sup', 'sub']);
 
 /** Kuali notes / description HTML → safe HTML with course codes linked. */

@@ -112,7 +112,7 @@ function draw({ keep = false } = {}) {
   $('tm-more').hidden = more <= 0;
   $('tm-more').textContent = more > 0 ? `Show ${n(Math.min(PAGE, more))} more of ${n(more)}` : '';
   const word = plural(hits.length, 'course');
-  $('tm-rh').textContent = !on ? 'By subject' : !hits.length ? 'No course matches all of that' : word;
+  $('tm-rh').textContent = !on ? $('tm-rh').dataset.all : !hits.length ? 'No course matches all of that' : word;
   $('tm-top').querySelector('.tm-acts').hidden = !on;
   $('tm-n').textContent = hits.length ? word : 'No match';
   $('tm-now').hidden = !on;
@@ -121,7 +121,7 @@ function draw({ keep = false } = {}) {
   res.classList.toggle('q', Boolean(s.q));
   // A folded part with something on in it says how many.
   for (const d of box.querySelectorAll('.tf-more')) {
-    const k = d.querySelectorAll('[aria-pressed="true"]').length;
+    const k = d.querySelectorAll('[data-k][aria-pressed="true"]').length;
     d.querySelector('summary small').textContent = k ? `${k} on` : '';
   }
   countChips();
@@ -162,7 +162,7 @@ function drawProgram() {
   const row = (name, list, note = '') => `<div class="tf-row" role="group" aria-label="${h(name)}"><span class="tf-n">${h(name)}${note ? ` <span class="t">${h(note)}</span>` : ''}</span><span class="tf-c">${list.join('')}</span></div>`;
   $('tm-chosen').innerHTML = R ? `${R.plans.map((p) => `<button type="button" class="tf-plan" data-drop="${h(p.s)}" aria-label="Take off ${h(`${p.name}, ${p.kind}`)}">${h(p.name)} <i>${h(p.kind)}</i> ✕</button>`).join('')}${R.plans.length < Prog.MOST && !prog.adding ? '<button type="button" id="tm-addp">+ Minor or option</button>' : ''}` : '';
   $('tm-p').hidden = Boolean(R && !prog.adding);
-  $('tm-p').placeholder = R ? 'psych minor, ai option…' : 'economics, mech eng, public health…';
+  $('tm-p').placeholder = R ? 'A minor or option: psych minor, ai option…' : 'Your program: economics, mech eng…';
   let out = '';
   if (R) {
     // How many to pick, beside a name that doesn't say ("Humanities"), or once some are done.
@@ -170,15 +170,15 @@ function drawProgram() {
     const big = R.lists.filter((x) => !x.small && !x.group);
     const small = R.lists.filter((x) => x.small);
     const groups = [...new Set(R.lists.map((x) => x.group).filter(Boolean))];
-    out += `<div class="tf-row" role="group" aria-label="Started in"><span class="tf-n">Started in</span><span class="tf-c">${prog.years.map((y) => `<button type="button" data-year="${y.year}" aria-pressed="${y.year === prog.y}">${h(y.label)}</button>`).join('')}</span></div>`;
-    if (big.length) out += row('Breadth, lists and electives', big.map((x) => chip(x.id, x.label, amount(x))), 'what it leaves you to choose');
+    if (big.length) out += row('What it leaves you to choose', big.map((x) => chip(x.id, x.label, amount(x))));
     for (const g of groups) out += row(g.replace(/^./, (c) => c.toUpperCase()), R.lists.filter((x) => x.group === g).map((x) => chip(x.id, x.label)));
     const must = [R.named.size ? chip('named', 'Required by name') : '', ...small.map((x) => chip(x.id, x.label))].filter(Boolean);
     if (must.length > 7) out += `<details class="tf-more"${s.need.some((id) => id === 'named' || small.some((x) => x.id === id)) ? ' open' : ''}><summary>Required: ${must.length} to look for <small></small></summary><div class="tf-row"><span class="tf-c">${must.join('')}</span></div></details>`;
     else if (must.length) out += row('Required', must);
     if (!R.lists.length && !R.named.size) out += '<p class="t">Its rules are in words that don’t make a list of courses.</p>';
     else if (!big.length && !groups.length) out += '<p class="t">Its rules name the courses they ask for, with no lists to pick from.</p>';
-    out += `<p class="t">${R.mine ? 'What’s left after the courses in your Pathways grid.' : 'As if the courses it requires by name are done.'} From the ${h(prog.years.find((y) => y.year === prog.y)?.label ?? '')} calendar${R.degree ? `, with its ${h(R.degree.name)} degree’s rules` : ''}: <a href="/programs/${h(R.plans[0].s)}/">read them</a>, or <a href="/pathways/">plan it out</a>.</p>`;
+    out += `<details class="tf-more" data-tf="year"><summary>Started in ${h(prog.years.find((y) => y.year === prog.y)?.label ?? '')} <small></small></summary><div class="tf-row" role="group" aria-label="Started in"><span class="tf-c">${prog.years.map((y) => `<button type="button" data-year="${y.year}" aria-pressed="${y.year === prog.y}">${h(y.label)}</button>`).join('')}</span></div>`;
+    out += `<p class="t">${R.mine ? 'What’s left after the courses in your Pathways grid.' : 'As if the courses it requires by name are done.'} From the ${h(prog.years.find((y) => y.year === prog.y)?.label ?? '')} calendar${R.degree ? `, with its ${h(R.degree.name)} degree’s rules` : ''}: <a href="/programs/${h(R.plans[0].s)}/">read them</a>, or <a href="/pathways/">plan it out</a>.</p></details>`;
   }
   $('tm-needs').innerHTML = out;
 }
@@ -312,9 +312,8 @@ function yoursChips(plan, timetable) {
     timetable && chip('fits', 'Fits my timetable', 'There’s at least one way to take it with everything in your timetable for this term'),
   ].filter(Boolean);
   // (These replace the row, so whichever was pressed is found again by its name.)
-  yours.innerHTML = list.length
-    ? `<div class="tf-row" role="group" aria-label="Yours"><span class="tf-n">Yours <span class="t">from what’s saved in this browser</span></span><span class="tf-c">${list.join('')}</span><span class="tf-busy" role="status"></span></div>`
-    : `<p class="t tf-hint">Put your courses in <a href="/pathways/">Pathways</a> and this list can show only what you have the prerequisites for${live ? ', or, with a <a href="/timetable/">timetable</a> started, what fits it' : ''}.</p>`;
+  yours.innerHTML = list.length ? `<div class="tf-row" role="group" aria-label="Yours, from what’s saved in this browser"><span class="tf-c">${list.join('')}</span><span class="tf-busy" role="status"></span></div>` : '';
+  $('tm-hint').innerHTML = list.length ? '' : `<p class="t tf-hint">With your courses in <a href="/pathways/">Pathways</a>, this list can show only what you have the prerequisites for${live ? '; with a <a href="/timetable/">timetable</a> started, what fits it' : ''}.</p>`;
 }
 const say = (text) => {
   busy = text;
@@ -365,7 +364,6 @@ async function setYours() {
 // ---------------- a course into the timetable ----------------
 
 const has = new Set();
-const planText = $('tm-plan')?.textContent ?? '';
 function paintButtons() {
   if (!live) return;
   has.clear();
@@ -376,7 +374,11 @@ function paintButtons() {
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'In your timetable: take it out' : 'Add to your timetable';
   }
-  $('tm-plan').textContent = has.size ? `Your timetable: ${plural(has.size, 'course')}` : planText;
+  // Beside the list as it scrolls: what's in it so far, and the way there.
+  const cart = $('tm-cart');
+  cart.hidden = !has.size;
+  const names = [...has].map((c) => c.replace(/^([A-Z]+)(\d)/, '$1 $2'));
+  cart.firstElementChild.innerHTML = `<b>${plural(names.length, 'course')} in your timetable</b> <span>${h(names.join(', '))}</span> <i>Open →</i>`;
 }
 if (live) {
   for (const r of rows) {
@@ -451,6 +453,10 @@ const see = () => {
   $('tm-rh').focus({ preventScroll: true });
 };
 $('tm-see').addEventListener('click', see);
+// The count at the foot of the screen is for while the list is out of sight below: its own line says the same.
+if (typeof IntersectionObserver === 'function') {
+  new IntersectionObserver(([e]) => $('tm-now').classList.toggle('below', !e.isIntersecting && e.boundingClientRect.top > 0)).observe($('tm-top'));
+}
 for (const b of document.querySelectorAll('[data-do="clear"]')) {
   b.addEventListener('click', () => {
     s = { ...F.EMPTY, l: [], as: [], u: [], f: [], need: [], p: s.p, y: s.y };
@@ -486,7 +492,7 @@ addEventListener('hashchange', () => !F.active(s) && openHash());
 const wide = matchMedia('(min-width: 68rem)').matches;
 await setYours();
 draw();
-for (const d of box.querySelectorAll('.tf-more')) if ((wide && d.dataset.tf === 'as') || d.querySelector('[aria-pressed="true"]')) d.open = true;
+for (const d of box.querySelectorAll('.tf-more')) if ((wide && d.classList.contains('tf-all')) || d.querySelector('[data-k][aria-pressed="true"]')) d.open = true;
 paintButtons();
 if (!F.active(s)) openHash();
 startProgram();

@@ -130,12 +130,13 @@ if (miss?.dataset.query) {
   });
 }
 
-// Course page sections that fold (r/uwaterloo, UW Flow): each stays open or closed the way you last left
+// Course page sections that fold (r/uwaterloo, UW Flow, every term): each stays open or closed the way you last left
 // it (this browser only).
 for (const fold of document.querySelectorAll('details[data-fold]')) {
   const key = `uwloo.${fold.dataset.fold}`;
   try {
-    if (localStorage.getItem(key) === 'closed') fold.open = false;
+    const kept = localStorage.getItem(key);
+    if (kept) fold.open = kept !== 'closed';
   } catch {}
   fold.addEventListener('toggle', () => {
     try {
@@ -144,11 +145,69 @@ for (const fold of document.querySelectorAll('details[data-fold]')) {
   });
 }
 
+// A link into something folded (#sec-1269 from a term's list, #t1251 from the terms at the top, #reviews) opens it.
+function reveal() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  const el = id && document.getElementById(id);
+  if (!el) return;
+  let shut = false;
+  for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) {
+    if (!d.open) shut = d.open = true;
+  }
+  if (shut) el.scrollIntoView();
+}
+if (typeof document !== 'undefined' && document.querySelector('main details')) {
+  reveal();
+  addEventListener('hashchange', reveal);
+  // (The same link again: the address doesn't change, and the section may have been closed since.)
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="#"]');
+    if (a && a.getAttribute('href') === location.hash) reveal();
+  });
+}
+
+// A long list's own box (layout.mjs's finder): lines that have every word typed stay, and groups left empty go.
+const finds = document.querySelector('input[data-find]');
+if (finds) {
+  const lines = [...document.querySelectorAll(finds.dataset.find)].map((li) => [li, (li.dataset.s ?? li.textContent).toLowerCase()]);
+  const groups = [...document.querySelectorAll(finds.dataset.groups)];
+  const none = document.getElementById('pf-none');
+  // The rail's links to the groups: one that's left empty has nothing to jump to.
+  const jumps = [...document.querySelectorAll('.jumps a[href^="#"], .chg-jump a')].map((a) => [a, document.getElementById(a.hash.slice(1))?.closest('section')]);
+  const narrow = () => {
+    const words = finds.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let left = 0;
+    for (const [li, text] of lines) {
+      li.hidden = !words.every((w) => text.includes(w));
+      if (!li.hidden) left++;
+    }
+    // Innermost first: a faculty is empty once its lists are.
+    for (const g of [...groups].reverse()) {
+      g.hidden = words.length > 0 && !g.querySelector(':scope li:not([hidden])');
+      // A list's heading sits before it.
+      if (g.matches('ul') && /^H[2-6]$/.test(g.previousElementSibling?.tagName ?? '')) g.previousElementSibling.hidden = g.hidden;
+      if (g.matches('details') && words.length && !g.hidden) g.open = true;
+    }
+    for (const [a, to] of jumps) a.hidden = Boolean(to?.hidden);
+    const code = finds.dataset.code && normalizeCode(finds.value.trim());
+    none.hidden = !code && (left > 0 || !words.length);
+    none.innerHTML = code ? `<a href="${finds.dataset.code}${code}">What has counted as ${esc(fmt(code.toUpperCase()))} →</a>` : 'Nothing here by that name.';
+  };
+  finds.addEventListener('input', narrow);
+  finds.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') none.querySelector('a')?.click();
+  });
+  // /changes/2627/?q=geog starts narrowed.
+  finds.value ||= new URLSearchParams(location.search).get('q') ?? '';
+  if (finds.value) narrow();
+}
+
 // The timetable planner: the header's "Timetable" link shows how many courses are in the plan, and a course
 // page's button adds the course to it without leaving the page (site/timetable/plans.js keeps the plans).
 import(`/timetable/plans.js${new URL(import.meta.url).search}`)
   .then((Plans) => {
     Plans.paintCount();
+    paintHome(Plans);
     const box = document.querySelector('.plan-add');
     if (box && Plans.readPlans()) planButton(box, Plans);
     addEventListener('storage', (e) => {
@@ -165,9 +224,19 @@ import(`/timetable/plans.js${new URL(import.meta.url).search}`)
   })
   .catch(() => {});
 
+/** The home page's lines for Timetable and Pathways, with what's yours in them once there's something. */
+function paintHome(Plans) {
+  const mine = document.querySelector('[data-yours="timetable"]');
+  if (!mine) return;
+  const codes = Plans.codesOf(Plans.readPlans()?.terms?.[mine.dataset.term]);
+  if (codes.length) mine.textContent = `Yours: ${codes.map(fmt).join(', ')}`;
+  const pw = pathwaysGrid();
+  const n = pw?.where.size ?? 0;
+  if (n) document.querySelector('[data-yours="pathways"]').textContent = `Yours: ${n} course${n === 1 ? '' : 's'} planned`;
+}
+
 function planButton(box, Plans) {
   const code = box.dataset.code;
-  const name = box.dataset.name;
   const terms = JSON.parse(box.dataset.plan);
   const ctl = box.querySelector('.plan-ctl');
   const note = box.querySelector('.plan-note');
@@ -190,17 +259,16 @@ function planButton(box, Plans) {
       }
     }
     const n = codes.length;
-    const so = n ? open(term, `${n} course${n === 1 ? '' : 's'} so far →`) : '';
     let html;
     if (codes.includes(code)) {
-      html = `<button type="button" class="plan-btn" aria-pressed="true">✓ In your ${esc(t.name)} timetable</button>${open(term, 'See timetables →')}`;
+      html = `<button type="button" class="plan-btn" aria-pressed="true" title="Take it out">✓ In your ${esc(t.name)} timetable</button>`;
     } else if (!t.has) {
       const other = [...terms].reverse().find((x) => x.has);
-      html = `<span class="plan-no">Not scheduled in ${esc(t.name)}</span>${other ? `<a class="plan-open" href="/timetable/?t=${other.term}&amp;c=${code}">Plan ${esc(other.name)} with ${esc(name)} →</a>` : ''}`;
+      html = `<span class="plan-no">Not in ${esc(t.name)}</span>${other ? `<a class="plan-open" href="/timetable/?t=${other.term}&amp;c=${code}">Plan ${esc(other.name)} with it →</a>` : ''}`;
     } else if (n >= 8) {
-      html = `<span class="plan-no">Your ${esc(t.name)} timetable has 8 courses, the most it takes</span>${open(term, 'Open it →')}`;
+      html = `<span class="plan-no">Your ${esc(t.name)} timetable is full: 8 courses</span>${open(term, 'Open it →')}`;
     } else {
-      html = `<button type="button" class="plan-btn" aria-pressed="false">+ Add to ${esc(t.name)} timetable</button>${so}`;
+      html = `<button type="button" class="plan-btn" aria-pressed="false">+ ${esc(t.name)} timetable</button>`;
     }
     ctl.innerHTML = html;
     if (focus) ctl.querySelector('.plan-btn')?.focus();
@@ -213,11 +281,9 @@ function planButton(box, Plans) {
     const codes = Plans.toggleCourse(all, term, code);
     if (!codes || !Plans.writePlans(all)) return;
     const n = codes.length;
-    note.textContent = codes.includes(code)
-      ? `Added. ${n} course${n === 1 ? '' : 's'} in your ${t.name} timetable.`
-      : `Taken out of your ${t.name} timetable.`;
+    note.innerHTML = codes.includes(code) ? `Added: ${n} course${n === 1 ? '' : 's'} so far. ${open(term, 'See your timetable →')}` : `Taken out of your ${esc(t.name)} timetable.`;
     clearTimeout(quiet);
-    quiet = setTimeout(() => (note.textContent = ''), 6000);
+    quiet = setTimeout(() => (note.textContent = ''), 12000);
     Plans.paintCount(all);
     box.repaint(true);
   });
@@ -259,16 +325,15 @@ function markPathways() {
   if (tie) {
     const at = pw.where.get(tie.dataset.code);
     tie.classList.toggle('in', Boolean(at));
-    tie.querySelector('a').textContent = at ? `✓ In your degree plan: ${at}` : `Plan your degree with ${fmt(tie.dataset.code)}`;
+    tie.querySelector('a').textContent = at ? `✓ In Pathways: ${at}` : 'See in Pathways';
   }
   for (const a of document.querySelectorAll('main li > a[href^="/programs/"]')) {
     if (pw.plans.has(a.getAttribute('href').split('/')[2])) a.insertAdjacentHTML('afterend', ' <span class="pw-yours">yours</span>');
   }
-  const link = document.querySelector('.plan-link a[href^="/pathways/#add="]');
+  const link = document.querySelector('.do a[href^="/pathways/#add="]');
   if (link) {
     const yours = pw.plans.has(decodeURIComponent(link.getAttribute('href').slice(15)));
-    link.textContent = yours ? 'See it in your Pathways grid' : 'Map it out term by term in Pathways';
-    if (yours) link.insertAdjacentHTML('beforebegin', '<span class="pw-mark pw-yours">One of your plans</span> ');
+    link.textContent = yours ? '✓ In your Pathways' : 'Plan it in Pathways';
   }
   let n = 0;
   const seen = new Set();
@@ -285,7 +350,7 @@ function markPathways() {
       n++;
     }
   }
-  if (link && n) link.closest('.plan-link').insertAdjacentHTML('afterend', `<p class="pw-mark t">✓ marks the ${n === 1 ? 'course' : `${n} courses`} here in your Pathways grid.</p>`);
+  if (link && n) link.closest('.do').insertAdjacentHTML('afterend', `<p class="pw-mark t">✓ marks the ${n === 1 ? 'course' : `${n} courses`} here in your Pathways grid.</p>`);
 }
 markPathways();
 addEventListener('storage', (e) => e.key === 'uwloo.pathways' && markPathways());

@@ -196,6 +196,7 @@ let timer = 0;
 let busyTimer = 0;
 function update({ keepView = false, initial = false } = {}) {
   if (!initial) persist = true;
+  said('');
   save();
   renderChips();
   clearTimeout(timer);
@@ -307,6 +308,42 @@ list.addEventListener('mousedown', (e) => {
   add([li.dataset.code]);
   box.focus();
 });
+// Your class schedule, copied from Quest: its term, its courses, and each kept in the section you're in (locked).
+box.addEventListener('paste', async (e) => {
+  const text = e.clipboardData?.getData('text') ?? '';
+  if (text.length < 80 || !/\b(?:Class Nbr|Class Schedule|Enrolled)\b/.test(text)) return;
+  e.preventDefault();
+  const { readSchedule } = await import(`/quest.js?v=${V}`);
+  const got = readSchedule(text);
+  const term = got.term ?? state.term;
+  if (!got.courses.length) return said('No courses in that. Copy the whole page of your class schedule in Quest.');
+  if (!TERMS.some((t) => t.term === term)) return said(`That’s your schedule for another term. This has ${TERMS.map((t) => t.name).join(' and ')}.`);
+  const data = await termFile(term).catch(() => null);
+  const courses = got.courses.slice(0, MAX);
+  // A class number counts when the course has it (a room's number, say, isn't one).
+  const kept = courses.flatMap(({ code, classes }) => {
+    const own = new Set((data?.c[code]?.[1] ?? []).map((r) => Number(r[3])));
+    return classes.filter((n) => own.has(n));
+  });
+  persist = true;
+  if (term !== state.term) {
+    save();
+    state.term = term;
+    state.prefs = { ...S.DEFAULTS, blocks: [], locks: [] };
+  }
+  state.courses = courses.map((c) => c.code);
+  state.prefs.locks = kept;
+  box.value = '';
+  suggest();
+  syncControls();
+  update();
+  said(`Your ${termName(term)} schedule: ${plural(state.courses.length, 'course')}${kept.length ? ', each in the section you’re in. Unlock one under Sections to see what else fits' : ''}.`);
+});
+/** A line under the courses about what just went in, until the next change to them. */
+function said(text) {
+  $('pl-said').textContent = text;
+  $('pl-said').hidden = !text;
+}
 box.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 100));
 box.addEventListener('focus', suggest);
 
@@ -326,6 +363,7 @@ function renderChips() {
       return `<li class="pl-chip c${colour(c)}${entry ? '' : ' off'}"><a href="/${slug(c)}/"><b>${esc(fmtCode(c))}</b>${entry ? ` <span>${esc(entry[0])}</span>` : ''}</a>${warn ? `<small>${esc(warn)}</small>` : ''}<button type="button" data-remove="${c}" aria-label="Remove ${esc(fmtCode(c))}">×</button></li>`;
     })
     .join('');
+  $('pl-intro').hidden = state.courses.length > 0;
   const full = state.courses.length >= MAX;
   box.disabled = full;
   box.placeholder = full ? '8 courses: the most it takes' : state.courses.length ? 'Add another' : 'cs136, math138, …';
@@ -339,9 +377,35 @@ $('pl-chips').addEventListener('click', (e) => {
 
 // ---------------- term and preferences ----------------
 
+/** A term's list of courses: 1271 → /2627w/. */
+const termPath = (t) => {
+  const m = t.slice(3);
+  const a = 1900 + Number(t.slice(0, 3)) - (m === '9' ? 0 : 1);
+  return `/${[a, a + 1].map((y) => String(y % 100).padStart(2, '0')).join('')}${{ 9: 'f', 1: 'w', 5: 's' }[m]}/`;
+};
+/** What's set, in the folded form's own line: "short gaps, no full sections, Fridays off". */
+function prefText(p) {
+  const at = (m) => `${t12(m)} ${ap(m)}`.replace(':00', '');
+  return [
+    p.start != null && `after ${at(p.start)}`,
+    p.end != null && `done by ${at(p.end)}`,
+    p.off && `${S.maskText(p.off)} off`,
+    p.compact && 'short gaps',
+    p.fewerDays && 'fewer days',
+    p.lunch && 'lunch',
+    p.skipFull && 'no full sections',
+    p.blocks.length && plural(p.blocks.length, 'busy time'),
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
 function syncControls() {
   for (const b of document.querySelectorAll('[data-term]')) b.setAttribute('aria-pressed', String(b.dataset.term === state.term));
   const p = state.prefs;
+  $('pl-name').textContent = termName(state.term);
+  document.title = `${termName(state.term)} timetable | uwloo`;
+  $('pl-pick').href = termPath(state.term);
+  $('pl-prefsum').textContent = prefText(p);
   $('pl-start').value = p.start ?? '';
   $('pl-end').value = p.end ?? '';
   for (const b of document.querySelectorAll('[data-off]')) b.setAttribute('aria-pressed', String(!!(p.off & Number(b.dataset.off))));
@@ -388,6 +452,7 @@ for (const [id, key, f] of [
 ])
   $(id).addEventListener('change', (e) => {
     state.prefs[key] = f ? f(e.target.value) : e.target.checked;
+    $('pl-prefsum').textContent = prefText(state.prefs);
     update();
   });
 $('pl-busyform').addEventListener('submit', (e) => {
@@ -502,6 +567,29 @@ function summary(m) {
   return bits.map((b) => `<span>${esc(b)}</span>`).join('');
 }
 
+/** The courses your Pathways grid has in this term, of those with a class in it. */
+function fromPathways() {
+  try {
+    const s = JSON.parse(localStorage.getItem('uwloo.pathways') ?? 'null');
+    if (s?.v !== 1 || !Array.isArray(s.rows)) return [];
+    let t = Number(s.start);
+    for (const r of s.rows) {
+      if (String(t) === state.term) return [...new Set((r.c ?? []).filter((c) => c && state.data?.c[c]))].slice(0, MAX);
+      t += t % 10 === 9 ? 2 : 4;
+    }
+  } catch {
+    // A browser that keeps nothing, or a grid that doesn't read: nothing to offer.
+  }
+  return [];
+}
+
+/** What Quest needs: "CS 136 5718 + 6327 + 5746", a course at a time, in the order they're added. */
+function classNumbers(picks) {
+  const by = new Map();
+  for (const p of picks) by.set(p.code, [...(by.get(p.code) ?? []), p.opt.section]);
+  return `<ul class="pl-nums">${[...by].map(([c, secs]) => `<li><span class="pl-dot c${colour(c)}" aria-hidden="true"></span><b>${esc(fmtCode(c))}</b> ${secs.map((s) => `<span title="${esc(`${s.comp} ${s.sec}`)}">${esc(s.cls ?? '')}</span>`).join(' + ')}</li>`).join('')}</ul>`;
+}
+
 function renderOut() {
   const out = $('pl-out');
   const r = state.result;
@@ -511,7 +599,8 @@ function renderOut() {
   if (!data) return;
   const blocks = state.prefs.blocks;
   if (!state.built.length) {
-    out.innerHTML = `<p class="pl-msg">${state.courses.length ? `None of these is scheduled in ${esc(termName(state.term))}.` : `Add a course to start. ${esc(Object.keys(data.c).length.toLocaleString('en-CA'))} courses have ${esc(termName(state.term))} sections.`}</p>${gridHtml([], { blocks })}<p class="t pl-stamp">${esc(stamp)}</p>`;
+    const planned = state.courses.length ? [] : fromPathways();
+    out.innerHTML = `<p class="pl-msg">${state.courses.length ? `None of these is scheduled in ${esc(termName(state.term))}.` : planned.length ? `<button type="button" class="pl-from" data-act="plan">Add the ${planned.length} in your Pathways plan</button> <span class="t">${esc(planned.map(fmtCode).join(', '))}</span>` : `Add a course to start. ${esc(Object.keys(data.c).length.toLocaleString('en-CA'))} have a class in ${esc(termName(state.term))}.`}</p>${gridHtml([], { blocks })}<p class="t pl-stamp">${esc(stamp)}</p>`;
     return;
   }
   const picks = current();
@@ -539,19 +628,24 @@ function renderOut() {
 </div>
 ${gridHtml(picks, { blocks })}
 ${online.length ? `<p class="t pl-online">Online or no set time: ${online.map((p) => `${esc(fmtCode(p.code))} ${esc(p.comp)} ${esc(p.opt.section.sec)}`).join(', ')}</p>` : ''}
-${examsHtml(picks)}
-${m.tests.length ? `<div class="pl-tests"><h3>Tests</h3><ul>${m.tests.map((t) => `<li><span class="pl-dot c${colour(t.pick.code)}" aria-hidden="true"></span>${esc(fmtCode(t.pick.code))} ${esc(t.pick.comp)}: ${esc(meetText(t))}${t.over ? ` <span class="pl-warn">overlaps ${esc(fmtCode(t.over.code))} ${esc(t.over.comp)}</span>` : ''}</li>`).join('')}</ul>${m.overlaps ? '<p class="t">A test that overlaps a class or another test doesn’t stop you enrolling: ask the instructors about writing it at another time.</p>' : ''}</div>` : ''}
-<div class="scroll"><table class="pl-table"><caption>Sections in this timetable. Swap one to try another, or lock it to keep it while you look at others.</caption><thead><tr><th scope="col">Course</th><th scope="col">Section</th><th scope="col">Class</th><th scope="col">When</th><th scope="col">Seats</th><th scope="col">Swap</th><th scope="col"><span class="vh">Lock</span></th></tr></thead><tbody>${tableHtml(picks)}</tbody></table></div>
+<div class="pl-enrol">
+<h3 class="pl-oh">Class numbers for Quest</h3>
+${classNumbers(picks)}
 <div class="pl-actions">
   <button type="button" data-act="copy">Copy class numbers</button>
-  <button type="button" data-act="ics">Add to calendar (.ics)</button>${state.data?.d?.length ? '<label class="pl-icsd"><input type="checkbox" id="pl-icsd" checked> with the term’s dates</label>' : ''}
+  <button type="button" data-act="ics">Add to calendar</button>${state.data?.d?.length ? '<label class="pl-icsd"><input type="checkbox" id="pl-icsd" checked> with the term’s dates</label>' : ''}
   <button type="button" data-act="link">Copy link</button>
   <span class="t" id="pl-done" role="status"></span>
 </div>
-${datesHtml()}
 <p class="t pl-thanks" id="pl-thanks" hidden>Saved you some time? <a href="https://buymeacoffee.com/umarhq">Buy me a coffee</a></p>
-<p class="t">${esc(scope)} In Quest, add the class numbers to your shopping cart; a lecture can bring its tutorial with it, so check what Quest picks. ${esc(stamp)}</p>
-${others.length > 1 ? `<h3 class="pl-oh">Other good timetables</h3><ol class="pl-others">${others.map((s, i) => `<li><button type="button" data-view="${i}" aria-current="${!state.edit && i === state.view}" aria-label="Timetable ${i + 1}">${gridHtml(picksOf(s), { mini: true })}<span>#${i + 1} · ${esc(summaryShort(S.metrics(picksOf(s))))}</span></button></li>`).join('')}</ol>` : ''}`;
+</div>
+${examsHtml(picks)}
+${m.tests.length ? `<div class="pl-tests"><h3>Tests</h3><ul>${m.tests.map((t) => `<li><span class="pl-dot c${colour(t.pick.code)}" aria-hidden="true"></span>${esc(fmtCode(t.pick.code))} ${esc(t.pick.comp)}: ${esc(meetText(t))}${t.over ? ` <span class="pl-warn">overlaps ${esc(fmtCode(t.over.code))} ${esc(t.over.comp)}</span>` : ''}</li>`).join('')}</ul>${m.overlaps ? '<p class="t">A test that overlaps a class or another test doesn’t stop you enrolling: ask the instructors about writing it at another time.</p>' : ''}</div>` : ''}
+<h3 class="pl-oh">Sections <span class="t">swap one, or lock it to keep it in every timetable</span></h3>
+<div class="scroll"><table class="pl-table"><thead><tr><th scope="col">Course</th><th scope="col">Section</th><th scope="col">Class</th><th scope="col">When</th><th scope="col">Seats</th><th scope="col">Swap</th><th scope="col"><span class="vh">Lock</span></th></tr></thead><tbody>${tableHtml(picks)}</tbody></table></div>
+${datesHtml()}
+${others.length > 1 ? `<h3 class="pl-oh">Other good timetables <span class="t">${esc(scope)}</span></h3><ol class="pl-others">${others.map((s, i) => `<li><button type="button" data-view="${i}" aria-current="${!state.edit && i === state.view}" aria-label="Timetable ${i + 1}">${gridHtml(picksOf(s), { mini: true })}<span>#${i + 1} · ${esc(summaryShort(S.metrics(picksOf(s))))}</span></button></li>`).join('')}</ol>` : `<p class="t">${esc(scope)}</p>`}
+<p class="t pl-stamp">${esc(stamp)} In Quest, a lecture can bring its tutorial with it: check what it picks.</p>`;
 }
 const summaryShort = (m) => [plural(m.days, 'day'), m.first != null ? `${t12(m.first)}–${t12(m.last)}` : null, m.gaps ? `${hm(m.gaps)} gaps` : 'no gaps'].filter(Boolean).join(' · ');
 
@@ -627,6 +721,10 @@ async function copy(text) {
 }
 
 async function action(act) {
+  if (act === 'plan') {
+    add(fromPathways());
+    return;
+  }
   const picks = current();
   const done = $('pl-done');
   if (!picks) return;
@@ -661,6 +759,10 @@ $('pl-blockmode').addEventListener('click', () => {
   state.blocking = !state.blocking;
   $('pl-blockmode').setAttribute('aria-pressed', String(state.blocking));
   root.classList.toggle('pl-blocking', state.blocking);
+  // The button is with your preferences: bring the week back when it isn't on the screen to draw on.
+  const week = $('pl-out').querySelector('.pl-grid:not(.mini)');
+  const top = week?.getBoundingClientRect().top;
+  if (state.blocking && week && (top < 0 || top > innerHeight - 240)) week.scrollIntoView({ block: 'start', behavior: 'smooth' });
 });
 let drag = null;
 $('pl-out').addEventListener('pointerdown', (e) => {
@@ -713,8 +815,12 @@ $('pl-out').addEventListener('pointerdown', (e) => {
 
 // ---------------- start ----------------
 
+// (The terms since 2001 were on this page until Dec 2026.)
+if (location.hash === '#terms') location.replace('/terms/');
 load();
 syncControls();
+// Beside the week there's room for the preferences; on a phone they wait under what's set.
+if (matchMedia('(min-width: 68rem)').matches) document.querySelector('.pl-prefs').open = true;
 renderChips();
 termFile(state.term)
   .then((d) => (files.get(state.term).done = d))

@@ -32,17 +32,25 @@ test('academic year codes', () => {
 const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs', 'math'], gradTerms: ['1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'] };
 const to = (p) => resolve(p, meta).to;
 
-test('the header: exchange and course search beside the rest, each marked on its own pages', async () => {
-  const { shell } = await import('./lib/render.mjs');
+test('the header: what most people come for, then a way to the rest, each marked on its own pages', async () => {
+  const { setNow, shell } = await import('./lib/render.mjs');
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
   const links = (html) => [...html.matchAll(/<a class="nav-plan[^"]*" href="[^"]+"( aria-current="page")?>([A-Za-z]+)/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
-  assert.deepEqual(links(page('/cs135/')), ['Pathways', 'Timetable', 'Changes', 'Exchange', 'Search']);
-  assert.deepEqual(links(page('/exchange/')), ['Pathways', 'Timetable', 'Changes', 'Exchange*', 'Search']);
-  assert.equal(links(page('/exchange/athabasca-university/'))[3], 'Exchange*', 'a school’s page too');
-  assert.equal(links(page('/cpa/'))[3], 'Exchange*', 'and the CPA’s courses, which are part of it');
-  assert.deepEqual(links(page('/search/')), ['Pathways', 'Timetable', 'Changes', 'Exchange', 'Search*']);
-  assert.match(page('/cs135/'), /<nav class="nav" aria-label="Sections">\n    <a class="nav-plan nav-path" href="\/pathways\/">Pathways<\/a>[\s\S]*<a class="nav-plan" href="\/search\/">Search<\/a>\n  <\/nav>\n  <form class="jump"/, 'the five in a nav of their own, so a narrow window can give them a row');
-  assert.match(page('/cs135/'), /<label class="vh" for="q">Go to a course code, or search courses<\/label>/, 'the box takes words as well: they go to the search');
+  assert.deepEqual(links(page('/cs135/')), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More']);
+  for (const p of ['/2627w/', '/0102f/', '/terms/']) assert.deepEqual(links(page(p)), ['Courses*', 'Timetable', 'Pathways', 'Programs', 'More'], p);
+  assert.equal(links(page('/programs/h-economics/'))[3], 'Programs*');
+  for (const p of ['/exchange/', '/exchange/athabasca-university/', '/cpa/', '/changes/2627/', '/topics/', '/support/']) assert.deepEqual(links(page(p)), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More*'], p);
+  // Courses goes to the term people are choosing for, once the build has said which.
+  assert.match(page('/'), /<a class="nav-plan" href="\/terms\/">Courses<\/a>/);
+  setNow({ term: '1271', name: 'Winter 2027', href: '/2627w/' });
+  assert.match(page('/'), /<a class="nav-plan" href="\/2627w\/">Courses<\/a>/);
+  setNow(null);
+  // The box is the search, so there's no link to a second one; the home page has its own, and hides this one.
+  assert.doesNotMatch(page('/cs135/'), /href="\/search\/"/);
+  assert.match(page('/'), /<body class="home">/);
+  assert.match(readFileSync(new URL('../site/style.css', import.meta.url), 'utf8'), /\.home \.jump \{ display: none; \}/);
+  assert.match(page('/cs135/'), /<nav class="nav" aria-label="Sections"><a class="nav-plan"[\s\S]*<a class="nav-plan" href="\/#more">More<\/a><\/nav>\n  <form class="jump"/, 'the five in a nav of their own, so a narrow window can give them a row');
+  assert.match(page('/cs135/'), /<label class="vh" for="q">A course code, or what a course is about<\/label>/, 'the box takes words as well: they go to the search');
 });
 
 test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of every page, on the home page and at /support/', async () => {
@@ -59,7 +67,7 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   }
   // The header's come last, after the box; a phone shows the drawings alone, so each link names itself.
   assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><button type="button" class="theme" data-theme-flip[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><\/button><\/span>\n<\/header>/);
-  assert.match(part(page, '<footer>', '</footer>'), /uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span> <a href="\/support\/">Other ways to help<\/a>/);
+  assert.match(part(page, '<footer>', '</footer>'), /<a href="\/support\/">Support uwloo<\/a><\/p>\n  <p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span><\/p>/);
   assert.match(giveLinks(), /<span>Sponsor<\/span>/);
   assert.match(giveLinks({ long: true }), /<span>Sponsor on GitHub<\/span>/);
   const ctx = { builtAt: new Date('2026-12-01'), version: 'v' };
@@ -73,18 +81,33 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   assert.match(support, /I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated\.<\/p>\n<p>I’ve actually cut out coffee I can’t lie, <a href="https:\/\/buymeacoffee\.com\/umarhq">buymeacoffee<\/a> will go \(after credit cards\) towards opulence i\.e\. clothes, and bootstrapping more projects for society\. Oh and books\.<\/p>\n<\/section>/, 'where Buy Me a Coffee goes, right after');
   assert.match(support, /<link rel="canonical" href="https:\/\/uwloo\.ca\/support\/"/);
   const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], courseCount: 10 });
-  assert.match(home, /<p class="plan-link home-plan home-give"><a href="\/support\/">Keep uwloo free<\/a> <span class="t">No ads and nothing to sign up for\. If it saved you time:<\/span> <span class="give-set"><a class="give give-gh"/);
+  assert.match(home, /<section id="more"[\s\S]*<a href="\/support\/">Support uwloo<\/a> <span>Free, no ads, nothing to sign up for\. If it saved you time: <span class="give-set"><a class="give give-gh"/);
   for (const p of ['/sponsor', '/sponsors/', '/donate', '/coffee', '/bmc', '/bmac', '/tip', '/support/anything']) assert.equal(to(p), '/support/', p);
 });
 
-test('every page links the changelog from its header and footer', async () => {
+test('every page links the rest of the site from its footer, under the names those pages have', async () => {
   const { shell } = await import('./lib/render.mjs');
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
-  assert.match(page('/cs135/'), /<a class="nav-plan" href="\/changes\/">Changes<\/a>/);
-  assert.match(page('/changes/2627/'), /<a class="nav-plan" href="\/changes\/" aria-current="page">Changes<\/a>/);
-  assert.match(page('/cs135/'), /<footer>[\s\S]*<a href="\/changes\/">Calendar Changes<\/a> · <a href="\/topics\/">Topics Courses This Term<\/a> · <a href="\/exchange\/">Courses at Other Universities<\/a><\/p>/);
+  const foot = /<p class="foot-links">(.*)<\/p>/.exec(page('/cs135/'))[1];
+  assert.deepEqual([...foot.matchAll(/<a href="([^"]+)">([^<]+)/g)].map((m) => [m[1], m[2]]), [['/exchange/', 'Exchange and Transfer'], ['/changes/', 'Calendar Changes'], ['/topics/', 'Topics Courses'], ['/programs/grad/', 'Graduate Programs'], ['/terms/', 'Past Terms'], ['/support/', 'Support uwloo']]);
   assert.match(page('/cs135/'), /<footer>[\s\S]*Rebuilt daily; last [A-Z][a-z]{2}/, 'how often, and when last');
-  assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Changes/, 'a page with no path of its own');
+  assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Calendar Changes/, 'a page with no path of its own');
+});
+
+test('page titles are in title case, and the home page keeps the CPA list out of the way', async () => {
+  // (The person whose site it is asked for both. A course's, a program's or a subject's own name is as its calendar has it.)
+  const { readdir, readFile } = await import('node:fs/promises');
+  const small = /^(?:a|and|at|by|in|of|on|the|to|what|uwloo(?:’s)?)$/;
+  for (const f of (await readdir('scripts/lib')).filter((x) => x.endsWith('.mjs'))) {
+    const src = await readFile(`scripts/lib/${f}`, 'utf8');
+    for (const [, h] of src.matchAll(/<h1(?: class="vh")?>([^`\n]*?)<\/h1>/g)) {
+      const words = h.replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ').split(/[^\p{L}’]+/u).filter(Boolean);
+      if (/class="vh"/.test(src.slice(src.indexOf(h) - 20, src.indexOf(h)))) continue; // read aloud, never shown
+      assert.deepEqual(words.filter((w) => /^\p{Ll}/u.test(w) && !small.test(w)), [], `${f}: ${h}`);
+    }
+  }
+  const { homePage } = await import('./lib/render.mjs');
+  assert.doesNotMatch(homePage.toString(), /CPA/);
 });
 
 test('router: the changelog', () => {
@@ -464,15 +487,16 @@ test('reddit: entries escape quoted text and link the whole thread branch', asyn
   const { entryHtml, listHtml, termOf, threadUrl } = await import('../site/reddit.js');
   const e = { in: 'comment', post: 'abc', comment: 'c9', starter: 's7', t: 1735365524, title: 'CS 135 <b>help</b>', score: 3, n: 16,
     text: '<script>alert(1)</script> CS 135 is fine', author: 'u_1', starter_text: 'start', starter_author: null, post_text: 'op words' };
-  const html = entryHtml(e, 'CS135', { repo: 'me/repo' });
+  const html = entryHtml(e);
   assert.ok(!html.includes('<script>alert'), 'quoted text is escaped');
   assert.match(html, /&lt;b&gt;help&lt;\/b&gt;/);
   assert.equal(threadUrl(e), 'https://www.reddit.com/r/uwaterloo/comments/abc/_/s7/');
   assert.match(html, /<span class="rd-user">\[deleted\]<\/span>: “start”/);
-  assert.match(html, /github\.com\/me\/repo\/issues\/new\?title=Remove%20Reddit%20quote%20c9/);
+  assert.match(html, /<a href="https:\/\/www\.reddit\.com\/r\/uwaterloo\/comments\/abc\/_\/s7\/">CS 135/, 'the title goes to the branch that names the course');
+  assert.doesNotMatch(html, /View on Reddit|Remove this/, 'one link, not three to the same place');
   assert.equal(termOf(1735365524), 'Fall 2024');
   assert.equal(termOf(Date.UTC(2025, 4, 1) / 1000), 'Spring 2025');
-  const list = listHtml([e, { ...e, post: 'old', t: Date.UTC(2024, 1, 1) / 1000 }], 'CS135');
+  const list = listHtml([e, { ...e, post: 'old', t: Date.UTC(2024, 1, 1) / 1000 }]);
   assert.deepEqual([...list.matchAll(/<h3 class="rd-term">([^<]+)/g)].map((m) => m[1]), ['Fall 2024', 'Winter 2024']);
 });
 
@@ -490,14 +514,14 @@ test('reddit: one card per thread, post first, replies under their thread starte
   assert.equal(th.t, 30);
   assert.ok(th.hit);
   assert.deepEqual(th.branches.map((b) => [b.root?.comment ?? null, b.replies.map((r) => r.comment)]), [[null, ['c1', 'c2']], ['c3', []]]);
-  const html = threadHtml(th, 'CS135');
+  const html = threadHtml(th);
   assert.equal(html.match(/“start”/g).length, 1, 'shared thread starter shown once');
   // a thread starter that names the course itself appears once, highlighted
   const both = groupThreads([
     { ...base, in: 'comment', comment: 's9', author: 'r', text: 'root says CS 135', t: 40 },
     { ...base, in: 'comment', comment: 'c9', starter: 's9', starter_text: 'root says CS 135', starter_author: 'r', author: 'k', text: 'reply', t: 41 },
   ])[0];
-  const h2 = threadHtml(both, 'CS135');
+  const h2 = threadHtml(both);
   assert.equal(h2.match(/root says CS 135/g).length, 1);
   assert.match(h2, /rd-q rd-hit">.*root says/);
   assert.ok(html.indexOf('“op”') < html.indexOf('“start”') && html.indexOf('“first”') < html.indexOf('“second”'));
@@ -1142,7 +1166,8 @@ test('links: found links render on course pages', async () => {
     { url: 'http://old.ca/cs341.html', codes: ['CS341'], kind: 'other', title: 'old.ca/cs341.html', via: [{ type: 'reddit', post: 'abc', t: 1456790400 }], status: 'archived', archived: 'https://web.archive.org/web/2016/x', archived_on: '2016-03-01' },
   ];
   const sec = resourcesSection('CS341', [], { known: new Set(['CS341']), repo: 'me/repo', found });
-  assert.match(sec, /Around the web/);
+  assert.doesNotMatch(sec, /Around the web|>Remove</, 'a list alone needs no second heading; one line at the end of the page takes requests');
+  assert.match(sec, /<a href="\/about\/links\/">link finder<\/a>: each page names CS 341\./);
   assert.ok(sec.indexOf('CS 341: Algorithms') < sec.indexOf('CS 341 &lt;notes&gt;'), 'the course website first');
   assert.match(sec, /from <a href="https:\/\/example\.com\/">Ana Lee’s site<\/a>, CS webring/);
   assert.match(sec, /posted on <a href="https:\/\/www\.reddit\.com\/r\/uwaterloo\/comments\/abc\/">r\/uwaterloo<\/a> Mar 2016/);
@@ -1264,7 +1289,7 @@ test('retired: a scanned-only course shows its text, version by version, with ea
   const known = { has: (c) => c === 'ECON201', href: (c) => `/${c.toLowerCase()}/`, retired };
   const page = retiredPage({ r: retired.get('ECON355'), known, mentions: new Map(), builtAt: new Date(), version: 'v' });
   assert.match(page, /scanned calendars from 1974–75 to 1985–86 \(before that, 1963–64 to 1964–65 used the number for International Economics\)/);
-  assert.match(page, /<dt>Offered<\/dt><dd>Winter<\/dd>.*<dt>Credit<\/dt><dd>0\.5<\/dd>.*<dt>Last listed<\/dt><dd>1985–86<\/dd>/s);
+  assert.match(page, /<p class="facts">0\.5 credit <span aria-hidden="true">·<\/span> (?:Arts <span aria-hidden="true">·<\/span> )?Winter <span aria-hidden="true">·<\/span> Last listed 1985–86<\/p>/);
   assert.match(page, /<p class="desc">An analysis of the economics of conservation.*fishery/);
   assert.match(page, /As printed in the 1984–85 to 1985–86 calendars, read by OCR; <a href="http:\/\/example\.test\/8485\.pdf#page=384">the scanned page<\/a>/);
   assert.match(page, /Prereq: <a class="cc" href="\/econ201\/">ECON 201<\/a>/);
@@ -1342,7 +1367,6 @@ test('found links: one folder of PDFs is one entry, under its course site when f
   assert.equal((html.match(/<li class="found-set">/g) ?? []).length, 2);
   assert.match(html, /<a class="found-title" href="https:\/\/a\.ca\/courses\/cs466-f24\/">CS 466 \(Fall 2024\)<\/a>.*<summary>3 PDFs from this site<\/summary>/s);
   assert.match(html, /<li><a href="https:\/\/a\.ca\/courses\/cs466-f24\/Lectures\/lec1\.pdf">lec1<\/a><\/li>/);
-  assert.match(html, /Remove%20link%20\(CS%20466\)&amp;body=Please%20stop%20listing%20this%20on%20uwloo\.ca%3A%0Ahttps%3A%2F%2Fa\.ca%2Fcourses%2Fcs466-f24%2F\*/);
   assert.match(html, />Algorithms<\/a>/);
 });
 
@@ -1517,8 +1541,7 @@ test('grad archive: term pages, the older-terms grid, versions and retired cours
     assert.match(page, /<p class="desc">Gone now\.<\/p>/);
     assert.match(page, /Notes, as last listed<\/h2><div class="notes"><p><i>Antireq: <a class="cc" href="\/cs642\/">CS 642<\/a><\/i><\/p>/);
     assert.match(page, /<a href="\/1169\/cs\/#CS641">Fall 2016<\/a>/);
-    assert.match(page, /<dt>Last listed<\/dt><dd>Fall 2016<\/dd>/);
-    assert.match(page, /<dt>Level<\/dt><dd>Graduate<\/dd>/);
+    assert.match(page, /<p class="facts">Graduate <span aria-hidden="true">·<\/span> (?:\w+ <span aria-hidden="true">·<\/span> )?Last listed Fall 2016<\/p>/);
 
     // Course pages: "Older Graduate Calendars", with the requisites change marked.
     const { coursePage } = await import('./lib/render.mjs');
@@ -1527,7 +1550,7 @@ test('grad archive: term pages, the older-terms grid, versions and retired cours
     const cp = coursePage({ course, cat: { level: 'grad', label: 'Fall 2024', status: 'current', pageUrl: 'https://x/' }, known: linkable, leadsTo: [], history: { ug: [], grad: [], old: [hist(cats[0]), { ...hist(cats[1]), changed: cats[0].courses.get('CS642').signature !== cats[1].courses.get('CS642').signature }] }, strip: null, hint: null, sectionsByTerm: [], curTerm: '1269', subjectHref: '/1249/cs/', builtAt: new Date(), version: 'v' });
     assert.doesNotMatch(cp, /deg-tie/, 'graduate courses aren’t planned in Pathways');
     const ug = coursePage({ course: { ...course, code: 'CS135', number: '135', title: 'Designing Functional Programs' }, cat: { level: 'ug', label: '2026–27', status: 'current', pageUrl: 'https://x/' }, known: linkable, leadsTo: [], history: { ug: [], grad: [], old: [] }, strip: null, hint: null, sectionsByTerm: [], curTerm: '1269', subjectHref: '/2627/cs/', builtAt: new Date(), version: 'v' });
-    assert.match(ug, /<p class="deg-tie" data-code="CS135"><a href="\/pathways\/#course=CS135">Plan your degree with CS 135<\/a>/, 'a current course opens on Pathways’ card');
+    assert.match(ug, /<p class="deg-tie" data-code="CS135"><a class="plan-btn" href="\/pathways\/#course=CS135"[^>]*>See in Pathways<\/a>/, 'a current course opens on Pathways’ card');
     const past = coursePage({ course: { ...course, code: 'CS135', number: '135' }, cat: { level: 'ug', label: '2023–24', status: 'past', pageUrl: 'https://x/' }, known: linkable, leadsTo: [], history: { ug: [], grad: [], old: [] }, strip: null, hint: null, sectionsByTerm: [], curTerm: '1269', subjectHref: '/2324/cs/', builtAt: new Date(), version: 'v' });
     assert.doesNotMatch(past, /deg-tie/, 'not for a course no longer in the calendar');
     assert.match(cp, /<h3 class="ver-h">Older Graduate Calendars<\/h3><details class="ver-old" open><summary>In 2 terms, Fall 2015 to Fall 2016<\/summary><ul class="versions"><li><a href="\/1159\/cs\/#CS642">Fall 2015<\/a><\/li><li><a href="\/1169\/cs\/#CS642">Fall 2016<\/a> <span class="changed">requisites changed<\/span><\/li>/);
@@ -1664,8 +1687,8 @@ test('ug archive: data files are well-formed', async () => {
 
 test('reddit: the section folds from its heading', async () => {
   const { redditSection } = await import('./lib/reddit.mjs');
-  const html = redditSection('CS135', [{ post: 'abc', t: 1.73e9, title: 'CS 135 help', score: 3, n: 2, in: 'post' }], { through: 1.74e9 }, { repo: 'u/r', slug: 'cs135' });
-  assert.match(html, /^<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>\s*<summary><h2 id="reddit-h">Discussed on r\/uwaterloo<\/h2><\/summary>/);
+  const html = redditSection('CS135', [{ post: 'abc', t: 1.73e9, title: 'CS 135 help', score: 3, n: 2, in: 'post' }], { through: 1.74e9 }, { slug: 'cs135' });
+  assert.match(html, /^<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>\s*<summary><h2 id="reddit-h">On r\/uwaterloo<\/h2><\/summary>/);
   assert.match(html, /<\/details><\/section>$/);
 });
 
@@ -1711,7 +1734,7 @@ test('uwflow: ratings and comments from the GraphQL API, paged, cached a week, r
   const dir = await mkdtemp(`${tmpdir()}/flow-`);
   const quiet = { log() {}, warn() {} };
   try {
-    const { loadFlow, flowSection, shape } = await import(`./lib/uwflow.mjs?${Date.now()}`);
+    const { loadFlow, flowLine, flowSection, shape } = await import(`./lib/uwflow.mjs?${Date.now()}`);
     const path = `${dir}/flow.json`;
     await wf(`${dir}/removed.txt`, '# taken down\n3\n');
     const now = Date.parse('2026-11-09T12:00:00Z');
@@ -1731,17 +1754,22 @@ test('uwflow: ratings and comments from the GraphQL API, paged, cached a week, r
     assert.equal(stale.courses.CS135.ratings, 1234, 'UW Flow down: the last copy is used');
     assert.equal(await loadFlow({ path: `${dir}/none.json`, now, pause: 0, log: quiet, enabled: true }), null, 'no copy and no UW Flow: nothing');
 
-    const html = flowSection('CS135', c, { repo: 'u/r' });
-    assert.match(html, /^<section class="uwflow" aria-labelledby="flow-h"><details class="rd-fold" data-fold="uwflow" open>\s*<summary><h2 id="flow-h">Reviewed on UW Flow<\/h2><\/summary>/);
-    assert.match(html, /<span><b>78%<\/b> liked it<\/span><span><b>45%<\/b> easy<\/span><span><b>80%<\/b> useful<\/span>/);
-    assert.match(html, /From 1,234 ratings and 456 comments on UW Flow\. The most helpful comments, quoted as written, without names\. <a href="https:\/\/uwflow\.com\/course\/cs135">Read them all on UW Flow<\/a>/);
+    // The numbers go under the course's name, and lead to what people wrote.
+    assert.equal(flowLine('CS135', c), '<p class="rate"><a href="#flow-h"><span><b>78%</b> liked</span> <span><b>45%</b> easy</span> <span><b>80%</b> useful</span></a> <span class="t">1,234 ratings on UW Flow</span></p>');
+    assert.equal(flowLine('CS135', { ...c, top: [] }).match(/href="([^"]+)"/)[1], 'https://uwflow.com/course/cs135', 'nothing written: to UW Flow itself');
+    assert.equal(flowLine('CS999', undefined) + flowLine('CS999', { ratings: 0, top: [] }), '');
+    const html = flowSection('CS135', c);
+    assert.match(html, /^<section class="uwflow" aria-labelledby="flow-h"><details class="rd-fold" data-fold="uwflow" open>\s*<summary><h2 id="flow-h">Reviews on UW Flow<\/h2><\/summary>/);
+    assert.doesNotMatch(html, /78%/, 'not said twice');
+    assert.match(flowSection('CS135', c, { stats: true }), /<b>78%<\/b> liked[\s\S]*From 1,234 ratings and 456 comments\./, 'a page without them under its name says them here');
+    assert.match(html, /The most helpful of 456 comments, as written\. <a href="https:\/\/uwflow\.com\/course\/cs135">Read them all<\/a>/);
+    assert.doesNotMatch(flowSection('CS135', { ...c, top: [{ ...c.top[0], text: 'https://pastebin.com/abc' }] }), /pastebin/, 'a comment that’s only a link says nothing');
     assert.match(html, /<p class="rd-q flow-q">Old but helpful\.<\/p>\s*<p class="entry-links"><span class="t">Jan 2019 · liked it · 30 found this helpful<\/span>/);
     assert.match(html, /Racket is<br>fine/);
     assert.match(html, /didn’t like it/);
-    assert.match(html, /issues\/new\?title=Remove%20UW%20Flow%20comment%201%20\(CS%20135\)/);
-    assert.equal(flowSection('CS999', undefined, { repo: 'u/r' }), '');
+    assert.equal(flowSection('CS999', undefined), '');
     const long = shape([{ code: 'x100', rating: { liked: 1, filled_count: 1, comment_count: 1 } }], [{ id: 9, created_at: '2024-01-01', course_comment: 'word '.repeat(300), course: { code: 'x100' } }]);
-    assert.match(flowSection('X100', long.X100, { repo: 'u/r' }), /word…<\/p>/, 'a long comment is clipped at a word');
+    assert.match(flowSection('X100', long.X100), /word…<\/p>/, 'a long comment is clipped at a word');
   } finally {
     server.close();
     delete process.env.UWFLOW_GRAPHQL;
@@ -2100,12 +2128,12 @@ test('planner: saved plans per term; the course page button; the header link', a
     { t: '1269', n: 'Fall 2026', f: '2026-09-08', h: 1 },
     { t: '1271', n: 'Winter 2027', f: '2027-01-11', h: 1 },
   ]);
-  assert.match(btn, /<a class="plan-btn" href="\/timetable\/\?t=1271&amp;c=CS136">Plan a Winter 2027 timetable with CS 136<\/a>/);
+  assert.match(btn, /<a class="plan-btn" href="\/timetable\/\?t=1271&amp;c=CS136">Add to a Winter 2027 timetable<\/a>/);
   assert.match(btn, /data-plan="\[\{&quot;term&quot;:&quot;1269&quot;,&quot;name&quot;:&quot;Fall 2026&quot;,&quot;from&quot;:&quot;2026-09-08&quot;,&quot;has&quot;:true\}/);
   const page = plannerPage({ terms: [{ term: '1271', name: 'Winter 2027', asOf: null, from: '2027-01-11', courses: 1 }], builtAt: new Date(), version: 'v1' });
   assert.match(page, /<a class="nav-plan" href="\/timetable\/" aria-current="page">Timetable<span class="nav-count" aria-hidden="true"><\/span><\/a>/);
-  assert.match(page, /<a class="nav-plan nav-path" href="\/pathways\/">Pathways<\/a>/, 'Pathways sits beside it in the header');
-  assert.match(page, /<p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set"><a class="give give-gh" href="https:\/\/github\.com\/sponsors\/UmarPatel77"[\s\S]*?<a class="give give-bmc" href="https:\/\/buymeacoffee\.com\/umarhq"[\s\S]*?<\/span> <a href="\/support\/">Other ways to help<\/a><\/p>/, 'every page’s footer says how to chip in');
+  assert.match(page, /<\/a><a class="nav-plan" href="\/pathways\/">Pathways<\/a>/, 'Pathways sits beside it in the header');
+  assert.match(page, /<p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set"><a class="give give-gh" href="https:\/\/github\.com\/sponsors\/UmarPatel77"[\s\S]*?<a class="give give-bmc" href="https:\/\/buymeacoffee\.com\/umarhq"[\s\S]*?<\/span><\/p>/, 'every page’s footer says how to chip in');
 });
 
 // ---------------- programs (/programs/, "Counts toward") ----------------
@@ -2374,7 +2402,7 @@ test('programs and pathways: the calendar’s general rules on combining credent
   const byProgram = PR.addGeneralCombos(new Map(), progs, PW.pathwaysPrograms({ programs: progs, combos: new Map() }), (x, y) => PE.planClash(x, y));
   const minor = progs.list.find((p) => p.code === 'Economics Minor');
   assert.deepEqual(byProgram.get(minor.pid).map((o) => [o.text, o.to.map((q) => q.code).sort(), o.general]), [['A minor in the same subject as a major', ['3G-Economics', 'H-Economics'], true]]);
-  assert.match(PR.programPage({ p: minor, programs: progs, combos: byProgram, on: { name: 'Winter 2027', href: '/2627w/' }, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' }), /<a href="\/2627w\/\?p=[a-z-]+">see what counts toward it in Winter 2027<\/a>/);
+  assert.match(PR.programPage({ p: minor, programs: progs, combos: byProgram, on: { name: 'Winter 2027', href: '/2627w/' }, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' }), /<a class="plan-btn" href="\/2627w\/\?p=[a-z-]+" title="What counts toward it in Winter 2027">Winter 2027 courses<\/a>/);
   const page = PR.programPage({ p: minor, programs: progs, combos: byProgram, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' });
   assert.match(page, /<li>A minor in the same subject as a major <span class="t">\(<a href="\/programs\/h-economics\/">Economics \(Bachelor of Arts - Honours\)<\/a>, <a href="\/programs\/3g-economics\/">/);
   assert.match(page, /From the calendar’s <a href="\/programs\/combinations\/">general rules on combining credentials<\/a>/);
@@ -2563,9 +2591,18 @@ test('every plan’s rules in words, as courses: program, course and subject pag
   assert.match(counts, /Economics Minor<\/a> <span class="t">Minor · Complete 2.0/);
   assert.equal(countsSection('ECON999', [], { label: '2026–27' }, []), '');
   const sp = subjectPlansSection('ECON', [{ p: prog('economics-minor', 'Economics Minor', 'Minor'), named: 3, words: ['Complete 2.0 additional units of ECON courses at the 200-level or above'] }]);
-  assert.match(sp, /Plans built on ECON courses<\/h2> <span class="t">1: 1 minor</);
+  assert.match(sp, /Programs built on ECON courses<\/h2> <span class="t">1: 1 minor</);
   assert.match(sp, /names 3 ECON courses; 2.0 additional units/);
   assert.match(sp, /href="\/pathways\/#show=economics-minor"/);
+});
+
+test('counts toward: programs that share a title are told apart by what is in brackets', async () => {
+  const { countsSection } = await import('./lib/programs.mjs');
+  const cat = { label: '2026–27' };
+  const p = (slug, name) => ({ slug, name, title: 'Business Specialization', type: 'Specialization', field: '', faculty: '' });
+  const html = countsSection('ECON101', [p('cs-business-specialization', 'Business Specialization (Computer Science)'), p('se-business-specialization', 'Business Specialization (Software Engineering)')].map((x) => ({ p: x, roles: ['Approved Courses List'] })), cat);
+  assert.match(html, /<span class="pbase">Business Specialization<\/span> <a class="pv" href="\/programs\/cs-business-specialization\/"[^>]*>Computer Science<\/a> · <a class="pv" href="\/programs\/se-business-specialization\/"[^>]*>Software Engineering<\/a> <span class="t">Approved Courses List<\/span>/);
+  assert.doesNotMatch(html, /data-s=/, 'nothing filters this list');
 });
 
 test('graduate programs: names, pages, counts toward, Pathways’ list', async () => {
@@ -2604,7 +2641,7 @@ test('graduate programs: names, pages, counts toward, Pathways’ list', async (
   assert.match(html, /Economics as an undergraduate/);
   assert.match(html, /href="\/programs\/h-economics\/"/);
   assert.match(html, /https:\/\/example\.org\/catalog#\/programs\//);
-  assert.match(html, new RegExp(`<a href="/pathways/#grad=${phd.slug}">See it in Pathways</a>`), 'into Pathways, with the plans that lead to it');
+  assert.match(html, new RegExp(`<a class="plan-btn" href="/pathways/#grad=${phd.slug}"[^>]*>See it in Pathways</a>`), 'into Pathways, with the plans that lead to it');
   const index = G.gradProgramsIndexPage({ programs: grad, cat: { label: 'Fall 2026' }, builtAt: new Date(), version: 't' });
   assert.match(index, /href="\/programs\/grad\/[a-z0-9-]+\/"/);
   const { list, ct } = G.gradPathways(grad, (c) => `Title ${c}`);
@@ -2613,8 +2650,8 @@ test('graduate programs: names, pages, counts toward, Pathways’ list', async (
   assert.ok(list.every((g) => g.s && g.n && g.t && g.d));
   assert.ok(Object.values(ct).every((t) => t.startsWith('Title ')));
   const one = [...counts.entries()][0];
-  assert.match(countsSection(one[0], one[1], { label: 'Fall 2026' }, [], { grad: true }), /Graduate programs in the Fall 2026 Graduate Calendar/);
-  assert.match(countsSection('ECON101', [{ p: { slug: 'h-economics', name: 'Economics (BA Honours)', type: 'Major' }, roles: ['Required'] }], { label: '2026–27' }), /<a href="\/pathways\/#course=ECON101">Pathways<\/a> puts it in your grid/);
+  assert.match(countsSection(one[0], one[1], { label: 'Fall 2026' }, [], { grad: true }), /Graduate programs that name it, by the Fall 2026 Graduate Calendar\./);
+  assert.match(countsSection('ECON101', [{ p: { slug: 'h-economics', name: 'Economics (BA Honours)', type: 'Major' }, roles: ['Required'] }], { label: '2026–27' }), /Programs that name it, by the 2026–27 calendar\. <a href="\/pathways\/">Pathways<\/a> shows which of them it finishes for you\./);
 });
 
 test('pathways: overrides — counts as, what overlaps, who to ask', () => {
@@ -5030,7 +5067,7 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(courseChangeNote({ code: 'HIST299', out: d.items.get('HIST299'), outDiff: d, known }), /<b>Left the calendar in 2026–27\.<\/b> <a/);
   assert.match(courseChangeNote({ code: 'AVIA470', into: d.items.get('AVIA470'), intoDiff: d, known }), /<b>New in 2026–27\.<\/b>/);
   assert.equal(courseChangeNote({ code: 'CS135', known }), '');
-  assert.match(carriedOnNote('MSCI211', { entry: d.items.get('MSCI211'), diff: d }, known), /It became <a class="cc" href="\/mse211\/">MSE 211<\/a> in 2026–27\./);
+  assert.match(carriedOnNote('MSCI211', { entry: d.items.get('MSCI211'), diff: d }, known), /<b>It’s <a class="cc" href="\/mse211\/">MSE 211<\/a> now<\/b>, renumbered in 2026–27\./);
   assert.equal(carriedOnNote('HIST299', { entry: d.items.get('HIST299'), diff: d }, known), '');
   // From April, when a calendar is published, to September 1, when it takes effect, its changes are still to come.
   d.pending = true;
@@ -5056,7 +5093,7 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(prog, /MSE 211<\/a> <span class="ct">Organizational Behaviour<\/span> <span class="cw">was /);
   assert.doesNotMatch(prog, /AVIA 470/, 'a new course is nothing to check');
   assert.match(prog, /<a href="\/changes\/2627\/">What changed in 2026–27<\/a>/);
-  assert.match(programChangesSection(d, ['CS135'], known), /^<p class="chg-link t">None of the courses it names changed units or codes in 2026–27\. <a href="\/changes\/2627\/">What changed in 2026–27<\/a><\/p>$/);
+  assert.equal(programChangesSection(d, ['CS135'], known), '', 'nothing changed for it: nothing said');
   assert.match(programChangesSection(d, ['AVIA416', 'GEOG416', 'MSE211'], known, 2), /And 1 more\. /);
   assert.equal(programChangesSection(null, ['AVIA416'], known), '');
   const page = changesYearPage({ diff: d, diffs: [d], names: (s) => ({ AVIA: 'Aviation', GEOG: 'GEOG' })[s], facultyOf: (s) => ({ AVIA: 'env', GEOG: 'env', MSCI: 'eng', MSE: 'eng' })[s] ?? null, known, builtAt: new Date('2026-12-01'), version: 'v' });
@@ -5067,18 +5104,19 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.match(page, /<section class="chg-subj" id="AVIA"><h3><a class="cc" href="\/2627\/avia\/">AVIA<\/a> Aviation <span/);
   assert.match(page, /<section class="chg-subj" id="GEOG"><h3><span class="cc">GEOG<\/span>  <span/, 'a subject with no page this year, and a name that is only its code');
   // By faculty, in the site's order, then the subjects no faculty claims.
-  assert.deepEqual([...page.matchAll(/<h2 class="chg-fach">([^<]+)</g)].map((m) => m[1]), ['Engineering', 'Environment', 'Other subjects']);
+  assert.deepEqual([...page.matchAll(/<h2 class="chg-fach" id="fac-\w+">([^<]+)</g)].map((m) => m[1]), ['Engineering', 'Environment', 'Other subjects']);
   // The filter comes before both lists and covers both (the courses to check first too); each subject has a link to it.
-  assert.ok(page.indexOf('id="cf"') < page.indexOf('id="key-h"') && page.indexOf('id="key-h"') < page.indexOf('id="all-h"'));
-  assert.match(page, /querySelectorAll\('\.chg-key li, \.chg-subj li'\)/);
+  assert.ok(page.indexOf('data-find=') < page.indexOf('id="key-h"') && page.indexOf('id="key-h"') < page.indexOf('id="all-h"'));
+  assert.match(page, /data-find="\.chg li" data-groups="\.chg-keys, \.chg-fac, \.chg-subj"/, 'the site’s own list filter (app.js), over both');
+  assert.match(page, /<nav class="jumps" aria-label="Faculties"><a href="#fac-eng">Engineering <span class="t">\d+<\/span><\/a><a href="#fac-env">Environment/);
   assert.match(page, /<ul class="chg chg-key"><li[^>]* data-s="[^"]+/, 'so those have their words to match as well');
-  assert.deepEqual([...page.matchAll(/<nav class="tm-jump chg-jump"[^>]*>(.*?)<\/nav>/g)].flatMap((m) => [...m[1].matchAll(/href="#(\w+)"/g)].map((x) => x[1])), [...page.matchAll(/<section class="chg-subj" id="(\w+)"/g)].map((m) => m[1]).sort());
+  assert.deepEqual([...page.matchAll(/<nav class="chg-jump"[^>]*>(.*?)<\/nav>/g)].flatMap((m) => [...m[1].matchAll(/href="#(\w+)"/g)].map((x) => x[1])), [...page.matchAll(/<section class="chg-subj" id="(\w+)"/g)].map((m) => m[1]).sort());
   // Courses whose requisites changed and nothing else share one line in their subject, each code its own anchor.
   const before = chgCat('2025–26', 2025, [kCourse('AFM100', 'One', { prereq: needs('AFM001') }), kCourse('AFM101', 'Two', { antireq: needs('AFM001') }), kCourse('AFM102', 'Three', { prereq: needs('AFM001') }), kCourse('AFM103', 'Four')]);
   const after = chgCat('2026–27', 2026, [kCourse('AFM100', 'One', { prereq: needs('AFM002') }), kCourse('AFM101', 'Two', { antireq: needs('AFM002') }), kCourse('AFM102', 'Three, Renamed', { prereq: needs('AFM002') }), kCourse('AFM103', 'Four')]);
   const rq = diffCatalogs(before, after);
   const rqPage = changesYearPage({ diff: rq, diffs: [rq], known: new Set(['AFM100']), builtAt: new Date('2026-12-01'), version: 'v' });
-  assert.match(rqPage, /<li id="AFM102" data-s="[^"]*">.*?renamed from “Three”; prerequisites changed<\/span><\/li><li class="reqs" data-s="afm100 afm 100 afm101 afm 101 requisites[^"]*"><span class="ct">Requisites changed, nothing else<\/span> <span class="cw"><a id="AFM100" title="One: prerequisites changed" class="cc" href="\/afm100\/">AFM 100<\/a>, <span id="AFM101" title="Two: antirequisites changed" class="cc">AFM 101<\/span><\/span><\/li><\/ul>/);
+  assert.match(rqPage, /<li id="AFM102" data-s="[^"]*">.*?renamed from “Three”; prerequisites changed<\/span><\/li><li class="reqs" data-s="afm100 afm 100 afm101 afm 101 requisites[^"]*"><span class="ct">Requisites changed, nothing else<\/span> <span class="cw"><a id="AFM100" title="One: prerequisites changed" class="cc" href="\/afm100\/">AFM 100<\/a>, <span id="AFM101" title="Two: antirequisites changed" aria-label="AFM 101" class="cc">101<\/span><\/span><\/li><\/ul>/, 'the subject said once; the full code for a screen reader');
   assert.match(subjectChangesSection(rq, 'AFM', new Set()), /<li class="reqs"[^>]*><span class="ct">Requisites changed, nothing else<\/span> <span class="cw"><span title="One: prerequisites changed" class="cc">AFM 100<\/span>, /, 'no anchors on a subject page');
   // A year with nothing changed still has its page, and says so.
   const still = diffCatalogs(next, chgCat('2027–28', 2027, [...next.courses.values()]));
@@ -5331,6 +5369,8 @@ test('topics: kept rows, merged by term, and what the site makes of them', async
   assert.match(html, /From <a href="https:\/\/cs\.uwaterloo\.ca\/[^"]+">Cheriton School of Computer Science: graduate course offerings<\/a>/);
   const list = topicsSection('ECE750', new Map(), { curTerm: '1269', official: official.get('ECE750') });
   assert.match(list, /<ol class="tp-list"><li value="28">Program Analysis<\/li><li value="29">Automated Program Verification<\/li><\/ol>/);
+  assert.match(list, /From the Graduate Calendar’s topic list\. Quest/);
+  assert.doesNotMatch(topicsSection('ECE750', new Map(), { curTerm: '1269', official: official.get('ECE750'), gone: true }), /Quest and|Schedule of Classes/, 'no longer offered: nothing to check it against');
   assert.equal(topicsSection('CS135', new Map(), { curTerm: '1269' }), '');
   // /topics/.
   const page = topicsPage({ topics, curTerm: '1269', titleOf: (c) => titles[c], facultyOf: (c) => (c.startsWith('CS') ? 'mat' : 'eng'), sources: { 'cs-grad': { read: '2026-12-01' } }, official, builtAt: new Date(), version: 'v' });
@@ -6264,7 +6304,7 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.match(both, /accepts MATH 115 in place of a failed/);
   assert.equal(L.clearSection('CS135', m, { known }), '', 'not on the table: nothing');
   assert.match(hub, /<h2 id="fail-h">First-Year Engineering: clearing a 1A or 1B course<\/h2>/);
-  assert.match(hub, /<li><a href="#fail-h">First-Year Engineering<\/a><\/li>/, 'in the contents');
+  assert.match(hub, /<a href="#fail-h">First-year Engineering<\/a>/, 'in the contents');
   assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <span class="t">online<\/span>, <b>MATH 137<\/b> <span class="t">online<\/span><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
   assert.match(hub, /<ul class="el-kinds">\n<li><b class="kd kd-abroad">Abroad<\/b> <span>On exchange at a partner university\.<\/span><\/li>/);
   assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 8, 'every kind, once');
@@ -6312,7 +6352,7 @@ test('elsewhere: a course Laurier teaches says how to get into it', async () => 
   const hub = L.elsewherePage({ model: m, known, laurier: [econ, bus], builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.match(hub, /<h2 id="laurier-h">At Laurier<\/h2>/);
   assert.match(hub, /a Laurier course ends in W: <a class="cc" href="\/bus231w\/">BUS 231W<\/a>, <a class="cc" href="\/econ120w\/">ECON 120W<\/a>\./, 'the calendar’s Laurier courses, in order');
-  assert.match(hub, /<li><a href="#laurier-h">At Laurier<\/a><\/li>/, 'in the contents');
+  assert.match(hub, /<p class="also" id="toc-h">.*<a href="#laurier-h">At Laurier<\/a>/, 'in the contents');
   assert.match(hub, /Laurier courses go by cross-registration instead \(<a href="#laurier-h">At Laurier<\/a>\)\./);
   const none = L.elsewherePage({ model: m, known, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.doesNotMatch(none, /id="laurier-h"|href="#laurier-h"/, 'no Laurier courses given: no section, and no link to one');
@@ -6917,7 +6957,7 @@ test('a line of thanks at the top of Pathways, Exchange, Calendar Changes and th
   const { giveNote, giveLinks } = await import('./lib/render.mjs');
   assert.equal(giveNote('You’re a Genius'), `<p class="give-note"><span class="give-msg">You’re a Genius</span> <span class="give-set">${giveLinks()}</span></p>`);
   const ctx = { builtAt: new Date('2026-12-01T17:00:00Z'), version: 'v' };
-  // Pathways: in its header, under the line that says what it is, so it scrolls away; nothing to click away.
+  // Pathways: in its header (on a phone, on the title's own line), so it scrolls away; nothing to click away.
   const pw = (await import('./lib/pathways.mjs')).pathwaysPage({ ...ctx, cat: { label: '2026–27' }, curTerm: '1269' });
   assert.match(pw, /<\/p>\n  <p class="give-note"><span class="give-msg">You’re a Genius<\/span> <span class="give-set"><a class="give give-gh"[\s\S]*?<\/p>\n<\/header>/);
   assert.doesNotMatch(pw.slice(pw.indexOf('give-note'), pw.indexOf('</header>')), /<button/, 'no button to dismiss it');
@@ -6938,9 +6978,10 @@ test('a line of thanks at the top of Pathways, Exchange, Calendar Changes and th
   // Exchange: the line under its heading, then what's on the page, in the page's order.
   const L = await import('./lib/elsewhere.mjs');
   const hub = L.elsewherePage({ ...ctx, model: L.model({}) });
-  assert.match(hub, /<h1>Courses at Other Universities<\/h1>\n  <p>Going on exchange[^\n]*\n  <p class="give-note"><span class="give-msg">Hope your time is wondrous and rewarding!<\/span>/);
-  const toc = hub.slice(hub.indexOf('<nav class="toc"'), hub.indexOf('</nav>', hub.indexOf('<nav class="toc"')));
-  assert.deepEqual([...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]), ['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h']);
+  assert.match(hub, /<h1>Exchange and Transfer<\/h1>\n  <p>[^\n]*what each counted as here\.<\/p>\n  <p class="give-note"><span class="give-msg">Hope your time is wondrous and rewarding!<\/span>/);
+  assert.match(hub, /<input id="pf" type="search"[^>]* data-find="\.el-schools li"[^>]* data-code="\/exchange\/">/, 'a school or country typed, or a course’s own list');
+  const toc = /<p class="also" id="toc-h">.*<\/p>/.exec(hub)[0];
+  assert.deepEqual([...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]), ['how-h', 'rules-h', 'lists-h', 'work-h', 'src-h']);
   const at = (id) => hub.indexOf(`id="${id}"`);
   assert.ok(['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h'].every((id, i, a) => at(id) > 0 && (i === 0 || at(a[i - 1]) < at(id))), 'sections in that order');
   assert.match(hub, /<h2 id="work-h">On a work term or beside a study term\?<\/h2>\n<p>On a work term, Co-op allows one course besides your PD course/);
@@ -7343,7 +7384,7 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   assert.deepEqual(['1269', '1271', '1275'].map(T.shortSlug), ['f26', 'w27', 's27']);
   for (const [typed, to] of [['2627W', '/2627w/'], ['w27', '/2627w/'], ['winter-2027', '/2627w/'], ['Fall2026', '/2627f/'], ['s27', '/2627s/'], ['2628w', null], ['cs135', null], ['2627', null]]) assert.equal(termPagePath(typed), to, typed);
   assert.deepEqual(resolve('/W27', meta), { type: 'redirect', to: '/2627w/' });
-  assert.deepEqual(resolve('/explore', meta), { type: 'redirect', to: '/timetable/#terms' });
+  assert.deepEqual(resolve('/explore', meta), { type: 'redirect', to: '/terms/' });
   assert.deepEqual(resolve('/CS135', meta), { type: 'redirect', to: '/cs135/' }, 'courses still go to their pages');
   // A term's courses: its classes, not a course by individual arrangement only; today's sections over saved rows.
   const schedules = new Map([
@@ -7380,8 +7421,12 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const groups = [{ id: 'arts', name: 'Arts breadth', who: 'Honours Arts', items: [{ id: 'arts-hum', label: 'Humanities', about: '1.0 unit', set: new Set(['CS135']) }, { id: 'arts-soc', label: 'Social Sciences', about: '', set: new Set(['CS135']) }] }];
   const dates = [['Add Period ends', '', '2026-09-22', '2026-09-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
   const page = T.termPage({ term: '1269', courses: fall.courses, solo: fall.solo, have, source: { kind: 'live', asOf: '2026-12-21T15:00:00Z' }, facts, groups, dates, absent: ['CS136'], permission: (c) => (c === 'MATH135' ? 'D' : ''), facultyOf: () => 'mat', titleOf: (c) => names[c], hrefOf: (c, t) => `/${c.toLowerCase()}/#sec-${t}`, subjectName: (s) => ({ CS: 'Computer Science', MATH: 'Mathematics' })[s], subjectHref: (s, y) => `/${String(y).slice(2)}${String(y + 1).slice(2)}/${s.toLowerCase()}/`, builtAt: new Date('2026-12-21T15:00:00Z'), version: 'v1' });
-  assert.match(page, /<h1>Fall 2026 courses<\/h1>/);
-  assert.match(page, /Every course with a class in Fall 2026: 2 courses in 2 subjects\./);
+  assert.match(page, /<h1>Fall 2026 Courses<\/h1>/);
+  assert.match(page, /<h2 id="tm-rh" tabindex="-1" role="status" data-all="2 courses">2 courses<\/h2>/);
+  // What to find first: a course, your program, what's asked for most; the rest behind one line, in reach of a tap.
+  const top = page.slice(page.indexOf('class="tm-find"'), page.indexOf('<details class="tf-more tf-all">'));
+  assert.deepEqual([...top.matchAll(/data-k="(\w+)"/g)].map((m) => m[1]), ['easy', 'liked', 'useful', 'online', 'nopre', 'open', 'noask']);
+  assert.match(page, /<p class="tm-cart" id="tm-cart" hidden><a href="\/timetable\/\?t=1269"><\/a><\/p>/, 'what’s in your timetable, as you go down the list');
   assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Rebuilt daily\. Not listed: 1 course by individual arrangement only/);
   // A row: when it meets (in one piece), its seats and who they're for, ratings, and what it needs.
   const li = (c) => new RegExp(`<li><a class="cc" href="/${c}/.*?</li>`).exec(page)[0].replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
@@ -7395,14 +7440,14 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   assert.deepEqual(island, { t: '1269', live: 1, as: [['arts-hum', 'Humanities'], ['arts-soc', 'Social Sciences']], r: [[2, 71, 90, 80, 1234, 50, 3, 20, [[1, 0, 10, 600, 680], [0, 1]]], [9, -1, -1, -1, 0, 25, 0, 10, [[1, 0, 21, 510, 560]]]] });
   for (const k of ['easy', 'liked', 'useful', 'online', 'open', 'nopre', 'noask', 'only', 'eve', 'off', 'from', 'to', 'as', 'u']) assert.ok(page.includes(`data-k="${k}"`), `a filter for ${k}`);
   assert.ok(!page.includes('data-k="f"'), 'one faculty: nothing to choose');
-  assert.match(page, /<p class="tm-dates"><span>Exams <b>Apr 15 to Apr 29<\/b><\/span><\/p>/, 'the dates still to come');
+  assert.equal(page.match(/<span>Exams <b>Apr 15 to Apr 29<\/b><\/span><\/p>/g).length, 2, 'the dates still to come: beside the list, or under it on a phone');
   assert.match(page, /Usually in Fall, not this time<\/span> <span class="t">1<\/span>/);
   assert.match(page, /<a href="\/2526s\/" rel="prev">← Spring 2026<\/a><a href="\/2627w\/" rel="next">Winter 2027 →<\/a>/);
   assert.match(page, /<span><a href="\/2627w\/">Winter<\/a> <span class="t">\(not out yet\)<\/span><\/span>/);
   assert.match(page, /<link rel="canonical" href="https:\/\/uwloo\.ca\/2627f\/">/);
   assert.match(page, /<script type="module" src="\/terms\/app\.js\?v=v1">/);
   const past = T.termPage({ term: '1265', courses: [{ code: 'MATH135', rows: [['LEC 001', 80, 40, '', '', '']] }], have, source: { kind: 'wclasses' }, note: 'x', titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
-  for (const no of ['data-k="open"', 'data-k="nopre"', 'data-k="easy"', 'data-k="online"', 'id="tm-yours"', 'id="tm-plan"']) assert.ok(!past.includes(no), `a term that’s over, with nothing known of it: no ${no}`);
+  for (const no of ['data-k="open"', 'data-k="nopre"', 'data-k="easy"', 'data-k="online"', 'id="tm-yours"', 'id="tm-cart"']) assert.ok(!past.includes(no), `a term that’s over, with nothing known of it: no ${no}`);
   assert.ok(!page.includes('id="tm-prog"') && T.termPage({ term: '1269', courses: fall.courses, have, source: { kind: 'live' }, rules: true, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' }).includes('id="tm-prog"'), '"Your program" where there are rules to read');
   assert.match(past, /<span class="cc">MATH 135<\/span>/, 'a course uwloo has no page for is not a link');
   assert.match(past, /<span class="tm-s">40 of 80 filled<\/span>/);
@@ -7411,14 +7456,114 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const soon = T.termPage({ term: '1275', courses: [], have, source: null, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
   assert.match(soon, /Spring 2027’s classes aren’t out yet\./);
   assert.match(soon, /what ran a year before: <a href="\/2526s\/">Spring 2026<\/a>/);
-  // The list of terms, for /timetable/, newest year first; and the timetable page carries it.
-  const idx = T.termsIndex(have);
+  // The terms' own page, newest year first. The timetable links to its term's list instead of carrying them all.
+  const idx = T.termsPage({ have, now: { name: 'Winter 2027', href: '/2627w/' }, builtAt: new Date(), version: 'v1' });
   assert.ok(idx.indexOf('2026–27') < idx.indexOf('2025–26'));
   assert.match(idx, /<li><span class="tm-y">2025–26<\/span> <span class="t">Fall<\/span> <span class="t">Winter<\/span> <span><a href="\/2526s\/">Spring<\/a><\/span><\/li>/);
+  assert.match(idx, /<a class="nav-plan" href="[^"]+" aria-current="page">Courses/);
   const { plannerPage } = await import('./lib/planner.mjs');
-  const tt = plannerPage({ terms: [{ term: '1269', name: 'Fall 2026', asOf: null, from: '2026-09-09', courses: 1 }], builtAt: new Date(), version: 'v1', termLinks: '<p class="pl-terms-link">LINKS</p>', termIndex: idx });
-  assert.ok(tt.indexOf('id="planner"') < tt.indexOf('LINKS') && tt.indexOf('LINKS') < tt.indexOf('pl-add'), 'the line to the term lists is under the heading');
-  assert.ok(tt.indexOf('id="terms"') > tt.indexOf('pl-out'), 'the list of terms comes after the planner');
+  const tt = plannerPage({ terms: [{ term: '1269', name: 'Fall 2026', asOf: null, from: '2026-09-09', courses: 1 }], builtAt: new Date(), version: 'v1' });
+  assert.match(tt, /<h1><span id="pl-name">Fall 2026<\/span> Timetable<\/h1>/);
+  assert.match(tt, /<a id="pl-pick" href="\/2627f\/">/);
+  assert.match(tt, /<details class="pl-prefs">\n  <summary>Preferences/, 'folded, with what’s set on its line, so the week comes first');
+  assert.ok(tt.indexOf('id="pl-chips"') < tt.indexOf('pl-prefs') && !tt.includes('id="terms"'));
+});
+
+test('requisites: the calendar’s tree in the words ucalendar and UW Flow use, with nothing left out', async () => {
+  const { needsLine, readNeeds, renderNeeds } = await import('./lib/requisites.mjs');
+  const known = new Set(['CS115', 'CS116', 'CS135', 'CS136', 'CS138', 'MATH135', 'MATH145']);
+  const rule = (lead, ...codes) => ({ type: 'rule', lead, courses: codes.map((code) => ({ code, title: `${code}’s title`, units: '0.50' })) });
+  const group = (lead, ...items) => ({ type: 'group', lead, items });
+  const text = (t) => ({ type: 'text', text: t });
+  const say = (html) => html.replace(/<li>/g, '• ').replace(/<\/li>|<\/ul>/g, ' ').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const needs = (tree, opts) => say(renderNeeds(tree, known, '', opts));
+  // One of, all of, a grade, a year of study; a subject said once in a run of its courses.
+  assert.equal(needs([rule('Must have completed at least 1 of the following:', 'CS116', 'CS136', 'CS138')]), 'One of CS 116, 136, 138');
+  assert.equal(needs([rule('Must have completed at least 1 of the following:', 'MATH135', 'MATH145')]), 'MATH 135 or 145');
+  assert.equal(needs([rule('Must have completed the following:', 'CS116', 'MATH135')]), 'CS 116 and MATH 135');
+  assert.equal(needs([rule('Must have completed at least 1 of the following:', 'CS116')]), 'CS 116', 'one of one is that one');
+  assert.equal(needs([rule('Earned a minimum grade of 60% in each of the following:', 'MATH135')]), 'At least 60% in MATH 135');
+  assert.equal(needs([rule('Must have completed at least 2 of the following:', 'CS115', 'CS116', 'CS135')]), 'Two of CS 115, 116, 135');
+  assert.equal(needs([text('Students must be in level 3A or higher')]), 'Level at least 3A');
+  // Each thing you need is a line; a choice between more than courses is a short list; lists of the same kind are one.
+  const cs136 = [group('Complete 1 of the following', rule('Must have completed at least 1 of the following:', 'CS138'), rule('Earned a minimum grade of 70% in each of the following:', 'CS116'), rule('Earned a minimum grade of 60% in each of the following:', 'CS135'))];
+  assert.equal(needs([group('Complete all of the following', ...cs136, text('Enrolled in an Honours Mathematics program'))]), '• One of these:• CS 138 • At least 70% in CS 116 • At least 60% in CS 135 • Enrolled in an Honours Mathematics program');
+  assert.equal(say(needsLine(cs136, known, '')), 'CS 138, at least 70% in CS 116 or at least 60% in CS 135');
+  assert.equal(needs([group('Complete 1 of the following', rule('Must have completed the following:', 'CS115'), rule('Must have completed at least 1 of the following:', 'CS116', 'CS135'))]), 'One of CS 115, 116, 135');
+  assert.equal(say(needsLine([group('Complete 1 of the following', group('Complete all of the following', rule('Must have completed the following:', 'CS136'), rule('Must have completed at least 1 of the following:', 'MATH135', 'MATH145')), text('Enrolled in H-Software Engineering'))], known, '')), '(CS 136, and MATH 135 or 145) or enrolled in H-Software Engineering');
+  // Antirequisites come in two rules, the second for codes that stopped running: one list. The words before a list that
+  // the heading already says go; a sentence that says more stays.
+  const anti = [group('Complete all of the following', rule('Not completed nor concurrently enrolled in any of the following:', 'CS115', 'CS116'), rule('Not completed any of the following:', 'PHYS236'))];
+  assert.equal(needs(anti, { anti: true }), 'CS 115, 116, PHYS 236');
+  assert.equal(needs([text('Not completed nor concurrently enrolled in: All 200-level CS courses')], { anti: true }), 'All 200-level CS courses');
+  assert.equal(needs([text('Not open to students enrolled in Faculty of Mathematics programs')], { anti: true }), 'Not open to students enrolled in Faculty of Mathematics programs');
+  // "Or taken at the same time" goes without saying under Corequisites, and is said under Prerequisites.
+  const same = [rule('Completed or concurrently enrolled in:', 'CS136')];
+  assert.equal(needs(same, { coreq: true }), 'CS 136');
+  assert.equal(needs(same), 'CS 136 (or taken at the same time)');
+  // A link says its whole name to a screen reader and its course's title on hover; one without a page is said in full.
+  const html = renderNeeds([rule('Must have completed at least 1 of the following:', 'CS115', 'CS116', 'CS999')], known, '');
+  assert.match(html, /<a class="cc" href="\/cs116\/" aria-label="CS 116" title="CS116’s title">116<\/a>, <span class="cc gone"[^>]*>CS 999<\/span>/);
+  // A sentence nobody taught it is printed as it is, with its courses.
+  assert.equal(needs([rule('Taken alongside:', 'CS115', 'CS116')]), 'Taken alongside: CS 115, 116');
+  assert.equal(readNeeds(null), null);
+  assert.equal(renderNeeds(null, known, ''), '');
+});
+
+test('course pages: what people ask first comes first', async () => {
+  const R = await import('./lib/render.mjs');
+  const sec = (term, open, prelim = false) => ({ term, open, prelim, topics: [], notes: [], read: null, list: [{ comp: 'LEC', sec: '001', cls: 1, cap: 100, enrl: 40, meets: [] }, { comp: 'TUT', sec: '101', cls: 2, cap: 50, enrl: 20, meets: [] }] });
+  const anti = [{ type: 'rule', lead: 'Not completed nor concurrently enrolled in any of the following:', courses: [{ code: 'CS137', title: '', units: null }] }];
+  const base = {
+    course: { code: 'CS136', subject: 'CS', number: '136', subjectName: 'Computer Science', title: 'Elementary Algorithm Design', units: 0.5, crossListed: ['SE136'], prereq: null, antireq: anti, coreq: null, description: 'About it.', notesHtml: '' },
+    cat: { level: 'ug', label: '2026–27', status: 'current', pageUrl: 'https://x/' }, known: new Set(['CS137', 'CS240', 'CS246', 'STAT206']), faculty: 'mat', curTerm: '1269', subjectHref: '/2627/cs/',
+    leadsTo: ['CS240', 'CS246', 'STAT206'].map((code) => ({ code, title: `${code} title` })), history: { ug: [], grad: [], old: [] }, strip: null, hint: null, builtAt: new Date('2026-12-22'), version: 'v', repo: 'u/r',
+    rating: '<p class="rate">RATED</p>', uwflow: '<section class="uwflow">REVIEWS</section>', reddit: '<section class="reddit">THREADS</section>', counts: '<section>COUNTS</section>',
+    changeTag: { parts: ['anti'], text: 'changed in 2026–27', href: '/changes/2627/#CS136' },
+  };
+  const page = R.coursePage({ ...base, sectionsByTerm: [sec('1269', false), sec('1271', true), sec('1275', false, true)] });
+  const order = ['RATED', 'About it.', 'id="pre-h"', 'id="anti-h"', 'In the calendar’s own words', 'id="leads-h"', 'id="sec-1271"', 'id="sec-1269"', 'COUNTS', 'REVIEWS', 'THREADS', 'Ask for it to come down'].map((x) => page.indexOf(x));
+  assert.ok(order.every((x, i) => x > 0 && (i === 0 || order[i - 1] < x)), `in the order people ask: ${order}`);
+  assert.match(page, /<p class="facts">0\.50 units <span aria-hidden="true">·<\/span> Mathematics <span aria-hidden="true">·<\/span> <a href="\/2627\/cs\/">Computer Science<\/a>[^\n]*also SE 136<\/p>/);
+  // The term you can get into is open; one that's over, or isn't out yet, waits under its heading.
+  assert.match(page, /<section aria-labelledby="sec-1271">\s*<h2 id="sec-1271">Winter 2027 sections<\/h2>/);
+  assert.match(page, /<details class="fold"><summary><h2 id="sec-1269">Fall 2026 sections<\/h2> <span class="t">1 lecture, 1 tutorial<\/span><\/summary>/);
+  assert.match(page, /<details class="fold"><summary><h2 id="sec-1275">Spring 2027 sections <span class="t">preliminary<\/span><\/h2>/);
+  // With none to get into, the one that's on.
+  assert.match(R.coursePage({ ...base, sectionsByTerm: [sec('1269', false), sec('1275', false, true)] }), /<section aria-labelledby="sec-1269">\s*<h2 id="sec-1269">/);
+  // What changed this year is said beside the part that did, and stays out of the contents.
+  assert.match(page, /<h2 id="anti-h">Antirequisites <a class="chg-tag" href="\/changes\/2627\/#CS136">changed in 2026–27<\/a><\/h2>/);
+  assert.match(page, /<li><a href="#anti-h">Antirequisites<\/a><\/li>/);
+  // Leads to, a run for each subject, the course's own first.
+  assert.match(page, /<p class="leads"><span><a class="cc" href="\/cs240\/" title="CS240 title">CS 240<\/a>, <a class="cc" href="\/cs246\/" aria-label="CS 246" title="CS246 title">246<\/a><\/span> <span><a class="cc" href="\/stat206\/"/);
+  assert.equal(page.match(/Ask for it to come down/g).length, 1, 'one way to have something taken down, not one beside every item');
+  assert.match(page, /issues\/new\?title=Take%20down%20from%20uwloo\.ca%2Fcs136%2F/);
+});
+
+test('subject pages: an entry the way ucalendar printed it, courses before everything else', async () => {
+  const R = await import('./lib/render.mjs');
+  const c = (number, more = {}) => ({ code: `CS${number}`, subject: 'CS', number, subjectName: 'Computer Science', title: `T${number}`, units: 0.5, crossListed: [], prereq: null, antireq: null, coreq: null, description: 'D.', notesHtml: '', pid: 'p', ...more });
+  const courses = ['100', '105', '106', '114', '115', '116', '135', '136', '200', '230', '231', '234', '240', '241', '245'].map((n) => c(n));
+  courses[7].prereq = [{ type: 'rule', lead: 'Must have completed at least 1 of the following:', courses: ['CS115', 'CS116', 'CS135'].map((code) => ({ code, title: '', units: null })) }];
+  const cat = { level: 'ug', label: '2026–27', start: 2026, yearCode: '2627', status: 'current', pageUrl: 'x' };
+  const p = { cat, catalogs: [cat], gradCat: null, gradCatalogs: [], subject: 'CS', subjectName: 'Computer Science', ugCourses: courses, gradCourses: [], known: new Set(courses.map((x) => x.code)), faculty: 'mat', plans: [{ p: { slug: 'x', name: 'X', type: 'Minor' }, named: 2, words: [] }], runs: (code) => (code === 'CS136' ? 'Fall, Winter' : ''), term: { name: 'Winter 2027', href: '/2627w/' }, builtAt: new Date(), version: 'v' };
+  const page = R.yearSubjectPage(p);
+  assert.match(page, /<section class="entry" id="CS136">\s*<h2><a class="cc" href="\/cs136\/">CS 136<\/a> <span>T136<\/span><span class="u">0\.50 units · Fall, Winter<\/span><\/h2>\s*<p>D\.<\/p>\s*<p class="rl"><b>Prereq:<\/b> One of <a class="cc" href="\/cs115\/">CS 115<\/a>, <a[^>]*>116<\/a>, <a[^>]*>135<\/a><\/p>\s*<\/section>/);
+  assert.match(page, /<nav class="nums" aria-label="Course numbers"><p><a class="nh" href="#CS100">100s<\/a><a href="#CS100">100<\/a>/, 'a line for each hundred, which a phone shows alone');
+  assert.ok(page.indexOf('id="CS100"') < page.indexOf('id="sp-h"'), 'the courses first');
+  assert.match(page, /<p class="also"><a href="\/2627w\/#CS">In Winter 2027<\/a> <a href="#sp-h">1 program built on CS<\/a><\/p>/);
+  // A calendar that's over keeps its own entry's link: the course's page shows this year's.
+  assert.match(R.yearSubjectPage({ ...p, cat: { ...cat, status: 'past' }, term: null }), /<p class="entry-links"><a href="[^"]*">2026–27 entry<\/a>/);
+  assert.match(R.numsNav('', courses.slice(0, 4)), /<nav class="nums few"/, 'a few courses: their numbers, on a phone too');
+});
+
+test('a long list’s own box is the same on every page that has one', async () => {
+  const { finder, jumpTo } = await import('./lib/layout.mjs');
+  assert.match(finder('.plist li', '.pgroup', 'economics…'), /<input id="pf" type="search" placeholder="economics…"[^>]* data-find="\.plist li" data-groups="\.pgroup">/);
+  assert.equal(jumpTo('Faculties', [['a', 'Arts', 3]]), '', 'one group: nowhere to jump');
+  assert.match(jumpTo('Faculties', [['a', 'Arts', 3], ['b', 'Math', 2]]), /<nav class="jumps" aria-label="Faculties"><a href="#a">Arts <span class="t">3<\/span><\/a><a href="#b">/);
+  const app = readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  assert.match(app, /document\.querySelector\('input\[data-find\]'\)/, 'app.js does the narrowing, for all of them');
 });
 
 test('year pages: a subject’s counts sit under its name', () => {
@@ -7917,4 +8062,88 @@ test('topics: run-together names get their spaces, and sections on one topic sha
   const html = topicsSection('AFM415', topics.get('AFM415'), { curTerm: '1271' });
   assert.match(html, /<td>LEC 001 to LEC 004<\/td><td class="tp">Business Value Creation Consumers/);
   assert.equal(html.match(/Business Value Creation Consumers/g).length, 1);
+});
+
+// ---------------- what Quest gives a student (site/quest.js, site/pdf.js) ----------------
+
+const TRANSCRIPT = `Undergraduate Unofficial Transcript
+Fall 2023
+Program:  Computer Science, Honours, Co-operative Program
+Level:  1A  Load: Full-Time  Form Of Study: Enrolment
+Course  Description  Attempted  Earned  Grade
+CS  135  Designing Functional Programs  0.50  0.50  85
+MATH  137  Calculus 1 for Honours Mathematics  0.50  0.50  90
+In GPA  Earned
+Term GPA  87.50  Term Totals  1.00  1.00
+Winter 2024
+Program:  Computer Science, Honours, Co-operative Program
+Level:  1B  Load: Full-Time  Form Of Study: Enrolment
+CS  136L  Tools and Techniques for Software Development  0.25  0.25  95
+ECON  102  Introduction to Macroeconomics  0.50  0.00  WD
+MATH  138  Calculus 2 for Honours Mathematics  0.50  0.00  45
+ECON 102=ECON 100, MATH 138=MATH 148
+SE 101 + COOP 1 = PD1
+Fall 2024
+Program:  Computer Science, Honours, Co-operative Program
+Level:  2A  Load: Part-Time  Form Of Study: Co-op Work Term
+COOP  1  Co-operative Work Term  0.50  0.50  CR
+PD  1  Career Fundamentals  0.50  0.50  CR
+Winter 2025
+Program:  Computer Science/Digital Hardware Option, Honours, Co-operative Program
+Level:  2A  Load: Full-Time  Form Of Study: Enrolment
+CS  245  Logic and Computation
+CS  246  Object-Oriented Software Development
+Milestones
+12/31/2024  Work Term 1  Completed
+Transfer Credits
+Transfer Credit from Sample High School
+CHEM  123  Chemical Reactions  0.50
+ENGL  1XX  ENGL Transfer Credit  0.50
+End of Undergraduate Unofficial Transcript`;
+
+test('quest: a transcript’s terms, courses, grades and credits, and the grid they make', async () => {
+  const { readTranscript, transcriptRows, termId } = await import('../site/quest.js');
+  assert.deepEqual([termId('Fall', 2026), termId('Winter', '2027'), termId('Spring', 1999)], ['1269', '1271', '995']);
+  const t = readTranscript(TRANSCRIPT);
+  assert.deepEqual(t.terms.map((x) => [x.term, x.level, x.work]), [['1239', '1A', false], ['1241', '1B', false], ['1249', '2A', true], ['1251', '2A', false]]);
+  assert.deepEqual(t.terms[0].courses, [{ code: 'CS135', grade: '85' }, { code: 'MATH137', grade: '90' }]);
+  assert.deepEqual(t.terms[1].courses.map((c) => `${c.code} ${c.grade}`), ['CS136L 95', 'ECON102 WD', 'MATH138 45'], 'an advisor’s note of equivalents isn’t a course');
+  assert.deepEqual(t.terms[3].courses, [{ code: 'CS245', grade: null }, { code: 'CS246', grade: null }], 'still being taken: no grade');
+  assert.deepEqual(t.credits, ['CHEM123', 'ENGL1XX'], 'one number is a credit from somewhere else');
+  assert.equal(t.program, 'Computer Science/Digital Hardware Option, Honours, Co-operative Program', 'as it is now');
+  const g = transcriptRows(t);
+  assert.equal(g.start, '1239');
+  assert.deepEqual(g.rows.map((r) => [r.term, r.k, r.courses.map((c) => c.code).join(' ')]), [['1239', 's', 'CS135 MATH137'], ['1241', 's', 'CS136L MATH138'], ['1245', 'o', ''], ['1249', 'c', 'PD1'], ['1251', 's', 'CS245 CS246']], 'a term away is off; COOP 1 is the row itself');
+  assert.deepEqual(g.withdrawn, ['ECON102']);
+  // Someone who started in Winter: the grid still opens on the Fall before, whose calendar their plans follow.
+  const w = transcriptRows(readTranscript('Winter 2025\nLevel: 1A Load: Full-Time Form Of Study: Enrolment\nECON 101 Introduction to Microeconomics 0.50 0.50 71'));
+  assert.deepEqual([w.start, w.rows.map((r) => r.k)], ['1249', ['o', 's']]);
+  assert.deepEqual(transcriptRows(readTranscript('Hello there\nECON 101 is a course')), { start: null, rows: [], withdrawn: [] });
+});
+
+test('quest: a class schedule copied from either of its pages', async () => {
+  const { readSchedule } = await import('../site/quest.js');
+  const list = 'GO!\nMy Class Schedule\nList View\nFall 2026 | Undergraduate | University of Waterloo\nShow Dropped Classes\nCS 136 - Elementary Algorithm Design\nStatus\tUnits\tGrading\tDeadlines\nEnrolled\n0.50\nClass Nbr\tSection\tComponent\tDays & Times\tRoom\tInstructor\tStart/End Date\n5718\n001\nLEC\nMWF 8:30AM - 9:20AM\nMC 4045\nStaff\n09/09/2026 - 08/12/2026\n16319\n101\nTUT\nF 8:30AM - 9:20AM\nMC 2034\nStaff\nPHIL 145 - Critical Thinking\nStatus\tUnits\nDropped\n0.50\n4321\n001\nLEC\nHLTH 101 - Introduction to Health\nEnrolled\n7001 001 LEC TBA ONLN - Online\nGo to top';
+  assert.deepEqual(readSchedule(list), { term: '1269', courses: [{ code: 'CS136', classes: [5718, 16319] }, { code: 'HLTH101', classes: [7001] }] }, 'a room isn’t a class number, a dropped course isn’t yours');
+  const enroll = 'My Class Schedule\nWinter 2027 | Undergraduate | University of Waterloo\nDescr\nEnrolled\nDropped\nClass\tDescription\tDays/Times\tRoom\tInstructor\tUnits\tStatus\nME 235-001\n(4896)\nMaterials Science & Eng (LEC)\nTTh 2:30PM - 3:50PM\nMC 2038\nStaff\n0.50\nEnrolled\nME 235-101\n(4897)\nMaterials Science & Eng (TUT)\nW 9:30AM - 10:20AM\nDWE 2527\nStaff\nEnrolled\nME 250-002\n(4741)\nThermodynamics 1 (LEC)\nDropped\n';
+  assert.deepEqual(readSchedule(enroll), { term: '1271', courses: [{ code: 'ME235', classes: [4896, 4897] }] });
+  assert.deepEqual(readSchedule('nothing of the kind'), { term: null, courses: [] });
+});
+
+test('quest: the words of a transcript’s PDF, open or locked the ways a PDF can be with no password', async () => {
+  const { pdfText } = await import('../site/pdf.js');
+  const { readTranscript } = await import('../site/quest.js');
+  // By hand: two pages out of order in the file, a line drawn in pieces, brackets and an accent in the words.
+  const page = (s) => `<</Length ${s.length}>>\nstream\n${s}\nendstream`;
+  const plain = ['%PDF-1.4', `5 0 obj\n${page("BT /F1 8 Tf 1 0 0 1 50 700 Tm (CS )Tj 1 0 0 1 107 700 Tm ( 246)Tj 1 0 0 1 164 700.4 Tm [(Object) -20 (-Oriented \\(C++\\))]TJ ET")}\nendobj`, `4 0 obj\n${page('q 1 0 0 1 0 100 cm BT 14 TL 40 640 Td (Fall 2026)Tj T* (Level: 2A) Tj 0 -14 Td <46722E20434146C9> Tj ET Q')}\nendobj`, '1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj', '2 0 obj\n<</Type/Pages/Kids[7 0 R 6 0 R]/Count 2>>\nendobj', '6 0 obj\n<</Type/Page/Contents 5 0 R>>\nendobj', '7 0 obj\n<</Type/Page/Contents[4 0 R]>>\nendobj', 'trailer\n<</Root 1 0 R>>\n%%EOF'].join('\n');
+  assert.equal(await pdfText(Uint8Array.from(plain, (c) => c.charCodeAt(0)).buffer), 'Fall 2026\nLevel: 2A\nFr. CAFÉ\nCS  246  Object-Oriented (C++)');
+  const locked = JSON.parse(readFileSync('scripts/fixtures/transcript.json', 'utf8'));
+  for (const how of ['aes128', 'rc4', 'aes256']) {
+    const b = Buffer.from(locked[how], 'base64');
+    const text = await pdfText(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    assert.match(text, /^ENGL {2}109 {2}Writing – the “basics” {2}0\.50 {2}0\.50 {2}CR$/m, how);
+    const t = readTranscript(text);
+    assert.deepEqual([t.terms.map((x) => `${x.term} ${x.courses.map((c) => c.code)}`), t.credits, t.program], [['1259 ECON101,ENGL109', '1261 ECON102'], ['MATH127'], 'Economics, Honours'], how);
+  }
+  await assert.rejects(pdfText(new TextEncoder().encode('hello').buffer), /not a PDF/);
 });

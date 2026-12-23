@@ -27,7 +27,7 @@
 //   /failed, /retake, /supplemental   → /exchange/#fail-h  (clearing a failed course)
 //   /sponsor, /donate, /coffee, /bmac → /support/          (the two ways to chip in)
 //   /2627W, /W27, /winter-2027, /winter2027, /w2027 → /2627w/  every course with a class in Winter 2027
-//   /terms, /explore                  → /timetable/#terms  (every term since 2001)
+//   /explore, /offered                → /terms/  (every term since 2001)
 //   /CS341/1249-Notes                 → /cs341/1249-notes/  a course resource (notes, slides, a past exam…)
 //   /CS341/1249-Notes/3               → /cs341/1249-notes/3/  one PDF of a set (chapter 3, lecture 3…)
 
@@ -201,7 +201,7 @@ export function resolve(pathname, meta) {
   if (['support', 'sponsor', 'sponsors', 'donate', 'coffee', 'bmc', 'bmac', 'tip'].includes(a)) return done({ type: 'redirect', to: '/support/' });
   // A term's courses: the ways a term gets written; and the list of terms.
   if (segs.length === 1 && termPagePath(a)) return done({ type: 'redirect', to: termPagePath(a) });
-  if (['terms', 'term', 'explore', 'offered'].includes(a) && segs.length === 1) return done({ type: 'redirect', to: '/timetable/#terms' });
+  if (['terms', 'term', 'explore', 'offered'].includes(a) && segs.length === 1) return done({ type: 'redirect', to: '/terms/' });
 
   if (segs.length === 1) {
     if (year) return done(yearTarget(year, meta));

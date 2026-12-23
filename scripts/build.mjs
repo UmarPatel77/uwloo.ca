@@ -15,13 +15,13 @@ import { finishYear } from './lib/breadth.mjs';
 import { addToSections, arranged, listedIn, loadClasses, noteRules, sectionsFrom } from './lib/classes.mjs';
 import { needsPermission } from './lib/consent.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
-import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
+import { carriedOnNote, changesIndexPage, changesYearPage, courseChangeNote, courseChangeTag, entryText, programChangesSection, statWords, subjectChangesSection, yearChangesLink } from './lib/changelog.mjs';
 import { searchDocs, searchIndex, searchPage } from './lib/search.mjs';
 import { addClassTopics, officialTopics, topicsByCourse, topicsPage, topicsSection } from './lib/topics.mjs';
 import { atLaurier, clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, laurierSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { categories, categoryBits, meetings, meetingsOfRows, missing, needsOf, rarity, whenText } from './lib/coursefacts.mjs';
-import { flowSection, loadFlow } from './lib/uwflow.mjs';
+import { flowLine, flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
 import { loadHistory } from './lib/history.mjs';
 import { archiveAppearances, mentionsOf, retiredCourses, retiredPage } from './lib/retired.mjs';
@@ -33,10 +33,10 @@ import { loadUgArchive, ugOldSubjectPage, ugOldYearPage, yearLinker } from './li
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
-import { shortNote, shortSlug, termCourses, termPage, termSlug, termsIndex, termsWithPages, yearStartOf } from './lib/termpages.mjs';
-import { coursePage, homePage, notFoundPage, outlineUrl, redirectPage, SITE, termIndexPage, termNav, yearNav, termSubjectPage, yearPage, yearSubjectPage, supportPage } from './lib/render.mjs';
+import { shortNote, shortSlug, termCourses, termPage, termSlug, termsPage, termsWithPages, yearStartOf, yearTerms } from './lib/termpages.mjs';
+import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setNow, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
-import { shiftTerm, termCode, termName, termRange } from './lib/terms.mjs';
+import { shiftTerm, termCode, termName, termRange, yearLabel } from './lib/terms.mjs';
 
 const OUT = 'dist';
 const TERMS_BACK = Number(process.env.TERMS_BACK ?? 6);
@@ -75,6 +75,7 @@ async function main() {
   const rjs = await readFile('site/reddit.js');
   const vjs = await readFile('site/viewer.js');
   const hash = createHash('sha1').update(css).update(js).update(rjs).update(vjs);
+  for (const f of ['site/pdf.js', 'site/quest.js']) hash.update(await readFile(f));
   for (const dir of ['site/timetable', 'site/pathways', 'site/terms']) for (const f of (await readdir(dir)).sort()) hash.update(await readFile(join(dir, f)));
   const version = hash.digest('hex').slice(0, 8);
 
@@ -330,7 +331,7 @@ async function main() {
       topics.set(code, own);
     }
   }
-  const topicsFor = (code) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [] });
+  const topicsFor = (code, gone = false) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [], gone });
   // Courses at other universities that count here (data/elsewhere, kept monthly by scripts/elsewhere.mjs):
   // Mathematics' and Engineering's exchange lists, Engineering's courses for clearing a failed first-year course,
   // Pharmacy's acceptable courses for PharmD admission, the college transfer guides and Athabasca's own decisions
@@ -410,6 +411,9 @@ async function main() {
     termKeyDates.set(term, dates);
     planTerms.push({ term, name: file.name, asOf: file.asOf, from: file.from, courses: Object.keys(file.c).length, has: new Set(Object.keys(file.c)) });
   }
+  // The term people are choosing for: the header's Courses, the home page and each subject's page go to its list.
+  const nowTerm = planTerms.length ? { term: planTerms.at(-1).term, name: planTerms.at(-1).name, href: `/${termSlug(planTerms.at(-1).term)}/` } : null;
+  setNow(nowTerm);
   const planFor = (code) => (planTerms.some((t) => t.has.has(code)) ? planTerms.map((t) => ({ t: t.term, n: t.name, f: t.from, h: t.has.has(code) ? 1 : 0 })) : null);
 
   // Programs (majors, minors, options, specializations…) in the current undergraduate calendar: a page each,
@@ -655,6 +659,45 @@ async function main() {
     return null;
   };
 
+  // A term's courses (/2627f/ Fall 2026, /2627w/, /2627s/): every term since Fall 2001, from the sections above
+  // (today's and the next term's), data/terms-od and data/schedules. /f26/ leads to the same page.
+  const termLists = new Map();
+  for (const term of termRange('1019', [...Object.keys(sections), ...Object.keys(prelim), ...odTerms.keys(), '1265'].sort().at(-1))) {
+    const list = termCourses(term, schedules, sections[term] ?? prelim[term] ?? null);
+    if (list.courses.length) termLists.set(term, list);
+  }
+  const termSize = new Map([...termLists].map(([t, l]) => [t, l.courses.length]));
+  const goodTerms = [...termLists.keys()].filter((t) => !shortNote(t, termSize)).sort();
+  const ranIn = new Map();
+  for (const [t, l] of termLists) {
+    for (const { code } of l.courses) {
+      // A renumbered course ran under its old code too.
+      for (const c of new Set([code, today(code)])) {
+        if (!ranIn.has(c)) ranIn.set(c, new Set());
+        ranIn.get(c).add(t);
+      }
+    }
+  }
+  // Every code with a class in a term, one student's own arrangement included.
+  const hereKept = new Map();
+  const hereIn = (term) => {
+    if (!hereKept.has(term)) {
+      const list = [...Object.keys(sections[term] ?? prelim[term] ?? {}), ...listedIn(listings.get(term)), ...[...schedules].filter(([, e]) => e.terms?.[term]?.length).map(([c]) => c)];
+      hereKept.set(term, new Set(list.flatMap((c) => [c, today(c)])));
+    }
+    return hereKept.get(term);
+  };
+  // The terms of a calendar's year a course runs in, beside its units: "Fall, Winter", the way ucalendar had [Offered:
+  // F,W]. '' when a term of that year isn't known and the others don't have it.
+  const runsIn = (start) => {
+    const known_ = yearTerms(start).filter((t) => goodTerms.includes(t));
+    return (code) => {
+      const on = known_.filter((t) => hereIn(t).has(code));
+      if (on.length) return on.map((t) => termName(t).split(' ')[0]).join(', ');
+      return known_.length === 3 ? `not in ${yearLabel(start)}` : '';
+    };
+  };
+
   for (const [code, { cat, course }] of primary) {
     const history = historyFor(code);
     const strip = offerings
@@ -691,11 +734,14 @@ async function main() {
         ugOlder: cat.level === 'grad' ? [] : ugOlderFor(code),
         offerings: offeringsSection(code, schedules.get(code), { through }),
         offeredTerms: termsWithData(schedules.get(code)),
-        uwflow: flowSection(code, flow?.courses[code], { repo }),
-        reddit: redditSection(code, reddit.map.get(code), reddit.meta, { repo, slug: slug(code), version }),
+        rating: flowLine(code, flow?.courses[code]),
+        uwflow: flowSection(code, flow?.courses[code]),
+        reddit: redditSection(code, reddit.map.get(code), reddit.meta, { slug: slug(code), version }),
         resources: resourcesSection(code, resourcesFor.get(code), { known: linkable, repo, found: foundFor.get(code) }),
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
         changeNote: changeNoteFor(code, cat),
+        changeTag: cat.level === 'ug' ? courseChangeTag({ code, into: diffInto.get(cat)?.items.get(code), intoDiff: diffInto.get(cat) }) : null,
+        repo,
         topics: topicsFor(code),
         elsewhere: cat.level === 'grad' ? '' : awayFor(code, course),
         gone: goneContacts,
@@ -717,8 +763,8 @@ async function main() {
   for (const r of retired.values()) {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
-    const extra = topicsFor(r.code) + flowSection(r.code, flow?.courses[r.code], { repo }) + redditSection(r.code, mentions, reddit.meta, { repo, slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) });
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
+    const extra = topicsFor(r.code, true) + flowSection(r.code, flow?.courses[r.code], { stats: true }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || flow?.courses[r.code]?.top.length ? takedown(`/${slug(r.code)}/`, repo) : '');
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;
@@ -809,6 +855,8 @@ async function main() {
           known,
           faculty: subjectFaculty(subject),
           plans: cat === progCat ? (plansBySubject.get(subject) ?? []) : [],
+          runs: runsIn(cat.start),
+          term: cat === current && nowTerm ? nowTerm : null,
           changes: subjectChangesSection(diffInto.get(cat), subject, linkable),
         }),
       ]);
@@ -927,15 +975,7 @@ async function main() {
     : [{ key: 'all', name: 'Subjects', subjects: homeSubjects }];
   const liveCount = new Set([...current.courses.keys(), ...(gradCurrent?.courses.keys() ?? [])]).size;
 
-  // A term's courses (/2627f/ Fall 2026, /2627w/, /2627s/): every term since Fall 2001, from the sections above
-  // (today's and the next term's), data/terms-od and data/schedules. /f26/ leads to the same page.
-  const termLists = new Map();
-  for (const term of termRange('1019', [...Object.keys(sections), ...Object.keys(prelim), ...odTerms.keys(), '1265'].sort().at(-1))) {
-    const list = termCourses(term, schedules, sections[term] ?? prelim[term] ?? null);
-    if (list.courses.length) termLists.set(term, list);
-  }
   const termHave = termsWithPages(termLists.keys());
-  const termSize = new Map([...termLists].map(([t, l]) => [t, l.courses.length]));
   const termSubjectHref = (s, start) => {
     const k = ugNav.find((c) => c.start === start);
     return k && (k.pageSubjects ?? k.bySubject)?.has(s) ? `/${k.yearCode}/${slug(s)}/` : null;
@@ -949,23 +989,11 @@ async function main() {
   // What each row says beside the course and its seats (scripts/lib/coursefacts.mjs). What it needs first comes from
   // the calendar of that term's own year, so a term older than the calendars here says nothing of it.
   const { bits: listBits } = categoryBits(countsAs);
-  const goodTerms = [...termLists.keys()].filter((t) => !shortNote(t, termSize)).sort();
-  const ranIn = new Map();
-  for (const [t, l] of termLists) {
-    for (const { code } of l.courses) {
-      // A renumbered course ran under its old code too.
-      for (const c of new Set([code, today(code)])) {
-        if (!ranIn.has(c)) ranIn.set(c, new Set());
-        ranIn.get(c).add(t);
-      }
-    }
-  }
   // Usually on in a season, and not this time (undergraduate courses, by the term's own calendar).
   const missingIn = (term) => {
     const year = ug.find((k) => k.start === yearStartOf(term));
     if (!year || !goodTerms.includes(term)) return [];
-    const here = new Set([...Object.keys(sections[term] ?? prelim[term] ?? {}), ...listedIn(listings.get(term)), ...[...schedules].filter(([, e]) => e.terms?.[term]?.length).map(([c]) => c)]);
-    return missing(term, ranIn, goodTerms, (c) => year.courses.has(c), new Set([...here].flatMap((c) => [c, today(c)])));
+    return missing(term, ranIn, goodTerms, (c) => year.courses.has(c), hereIn(term));
   };
   const needsKept = new Map();
   const factsFor = (term) => {
@@ -1011,12 +1039,10 @@ async function main() {
     const alias = `${shortSlug(term)}/index.html`;
     if (!builtPaths.has(alias)) pages.push([alias, redirectPage(`/${termSlug(term)}/`)]);
   }
-  const newestTerms = [...termHave.keys()].filter((t) => termLists.has(t)).slice(-2);
-  const termLinks = termHave.size
-    ? `<p class="pl-terms-link">Not sure what to take? Pick by easy, online, breadth or days off from every course in ${newestTerms.map((t) => `<a href="/${termSlug(t)}/">${termName(t)}</a>`).join(' or ')}, or <a href="#terms">any term since 2001</a>.</p>`
-    : '';
   console.log(`Term pages: ${termLists.size} terms with courses, ${termHave.size - termLists.size} not out yet`);
-  pages.push(['timetable/index.html', plannerPage({ ...ctxBase, terms: planTerms, termLinks, termIndex: termsIndex(termHave) })]);
+  pages.push(['timetable/index.html', plannerPage({ ...ctxBase, terms: planTerms })]);
+  pages.push(['terms/index.html', termsPage({ ...ctxBase, have: termHave, now: nowTerm })]);
+  sitemap.push('/terms/');
   sitemap.push('/timetable/');
   // Its address until Nov 2026: saved and shared links still land, with their timetable.
   pages.push(['calendar/index.html', plannerMoved()]);
@@ -1024,7 +1050,7 @@ async function main() {
   pages.push(['about/links/index.html', linksAboutPage({ ...ctxBase, repo, meta: foundFile && { links: foundFile.links.length, courses: foundFor.size, generated: foundFile.generated } })]);
   const latestDiff = diffInto.get(nextCat ?? current) ?? null;
   // /topics/: every topics course's sections this term and the next few.
-  pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources, official })]);
+  pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, now: nowTerm?.term, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources, official })]);
   sitemap.push('/topics/');
   // /exchange/: courses at other universities that have counted here, a page per university; /cpa/.
   if (away.schools.size) {
@@ -1041,12 +1067,12 @@ async function main() {
   }
   const topicsNow = (() => {
     for (const t of [curTerm, shiftTerm(curTerm, 1)]) {
-      const codes = [...topics].filter(([, m]) => m.has(t)).map(([c]) => c);
-      if (codes.length) return `CS 886, ECE 750, ENGL 486 and ${codes.length - 3 > 0 ? `${codes.length - 3} more` : 'others'} in ${termName(t)}: each section’s topic, who teaches it and its course site.`;
+      const n = [...topics].filter(([, m]) => m.has(t)).length;
+      if (n) return `${n} in ${termName(t)}`;
     }
     return null;
   })();
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, planner: planTerms.at(-1)?.name ?? null, pick: termLists.has(planTerms.at(-1)?.term) ? { name: planTerms.at(-1).name, href: `/${termSlug(planTerms.at(-1).term)}/`, count: termLists.get(planTerms.at(-1).term).courses.length } : null, topics: topicsNow, exchange: away.schools.size ? elsewhereCount(away) : null, programCount: programs?.list.length ?? 0, changes: latestDiff && { label: latestDiff.to.label, href: `/changes/${latestDiff.to.yearCode}/`, upcoming: latestDiff.pending, stats: statWords(latestDiff).slice(0, 5) } })]);
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, courseCount: liveCount, now: nowTerm && termLists.has(nowTerm.term) ? { ...nowTerm, count: termLists.get(nowTerm.term).courses.length } : null, programCount: programs?.list.length ?? 0, gradCount: gradPrograms?.list.length ?? 0, changes: latestDiff && { href: `/changes/${latestDiff.to.yearCode}/`, label: latestDiff.to.label, upcoming: latestDiff.pending }, topics: topicsNow, exchange: away.schools.size ? elsewhereCount(away) : null })]);
   sitemap.push('/');
 
   const meta = {

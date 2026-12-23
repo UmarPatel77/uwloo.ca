@@ -267,7 +267,8 @@ function ranHtml(ran, first, last) {
 
 /** `oldHave`: the older Graduate Calendar terms uwloo has (a Set), to say when a course's trail goes cold. */
 /** `hosted(start, code)`: uwloo's page for the course in an older undergrad year it hosts (/2324/cs/#CS135), or null. */
-export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, after = '', builtAt, version }) {
+/** `listsTopics`: the page's Topics section has its numbered topics, so its notes don't repeat them. */
+export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, listsTopics = false, after = '', builtAt, version }) {
   const { code, od, arch, ga } = r;
   const S = /^[A-Z]+/.exec(code)[0];
   const N = code.slice(S.length);
@@ -307,12 +308,13 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   const newest = scanOnly ? scanVersions(arch.years).at(-1) : null;
   const spec = newest ? readSpec(newest.rep.spec) : null;
   const lastListed = od?.detail ? termName(od.detail) : gaLast?.label ?? arch?.years.at(-1).label;
+  // As the line under a current course's name: how much, what, whose; then when it was last there.
   const facts = [
-    grad && ['Level', 'Graduate'],
-    faculty && ['Faculty', FACULTY_NAMES[faculty]],
-    spec?.terms && ['Offered', esc(spec.terms.join(', '))],
-    spec?.weight && ['Credit', esc(spec.weight)],
-    lastListed && ['Last listed', esc(lastListed)],
+    spec?.weight && `${esc(spec.weight)} credit`,
+    grad && 'Graduate',
+    faculty && FACULTY_NAMES[faculty],
+    spec?.terms && esc(spec.terms.join(', ')),
+    lastListed && `Last listed ${esc(lastListed)}`,
   ].filter(Boolean);
 
   // Where to read the old calendar entries.
@@ -336,9 +338,9 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   // Gone before the 1994–95 calendar: too old for outlines (2010s on), UW Flow or WClasses (2004 on).
   const gone = scanOnly && arch.years.at(-1).year !== '9495';
   if (!gone) {
-    out.push([`https://outline.uwaterloo.ca/viewer/?q=${S.toLowerCase()}%2520${N.toLowerCase()}`, 'Course outlines', 'Syllabi from past terms (UW login)']);
-    out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'Student ratings and reviews']);
-    out.push([`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(S.toLowerCase())}&catalogNumber=${encodeURIComponent(N)}`, 'WClasses', 'Past sections back to 2004, and who taught them']);
+    out.push([`https://outline.uwaterloo.ca/viewer/?q=${S.toLowerCase()}%2520${N.toLowerCase()}`, 'Course outlines', 'Past syllabi (UW login)']);
+    out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'Every rating and review']);
+    out.push([`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(S.toLowerCase())}&catalogNumber=${encodeURIComponent(N)}`, 'WClasses', 'Past sections, and who taught them']);
   }
 
   const mention = mentions?.get(code);
@@ -353,7 +355,8 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
     ? `<section aria-labelledby="ga-h"><h2 id="ga-h">In older Graduate Calendars</h2><ul class="versions">${ga.terms.map((t) => `<li><a href="${esc(t.href)}">${esc(t.label)}</a></li>`).join('')}</ul></section>`
     : '';
   const description = od?.description ?? ga?.latest.description;
-  const gaNotes = !od?.requirements && ga?.latest.notes.length ? ga.latest.notes : null;
+  const notes = (ga?.latest.notes ?? []).filter((n) => !(listsTopics && /^\d{1,3}\s+\S/.test(n)));
+  const gaNotes = !od?.requirements && notes.length ? notes : null;
 
   const archHtml = arch ? scansHtml(arch, known) : '';
   const last = arch?.years.at(-1);
@@ -365,9 +368,9 @@ ${newest.reqs.length ? `<section aria-labelledby="req-h"><h2 id="req-h">Requirem
 
   const rail = `<header class="course-head">
   <h1>${codeBig(code)}<span class="title">${esc(title)}</span></h1>
-  ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
-  <p class="gone-note">${esc(note)}</p>
+  ${facts.length ? `<p class="facts">${facts.join(' <span aria-hidden="true">·</span> ')}</p>` : ''}
   ${after}
+  <p class="gone-note">${esc(note)}</p>
 </header>
 ${od ? ranHtml(od.ran, od.first, od.last) : ''}`;
   const sheet = `${description ? `<p class="desc">${linkCodes(description, known)}</p>` : ''}
@@ -377,7 +380,7 @@ ${scanOnly ? scanDesc || `<p class="desc t">The scanned calendars list it withou
 ${stacks(
     `${mentionHtml}
 <section aria-labelledby="out-h">
-  <h2 id="out-h">Check it elsewhere</h2>
+  <h2 id="out-h">On other sites</h2>
   <ul class="out">${out.map(([href, label, n]) => `<li><a href="${esc(href)}">${esc(label)}</a><small>${esc(n)}</small></li>`).join('')}</ul>
 </section>`,
     `${offerings}

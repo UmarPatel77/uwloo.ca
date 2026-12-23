@@ -3,7 +3,7 @@
 // OCR of the course-description pages). Years without that file keep redirecting to the PDF.
 import { readdir, readFile } from 'node:fs/promises';
 import { split } from './layout.mjs';
-import { entries, giveNote, shell } from './render.mjs';
+import { entries, giveNote, numsNav, shell } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { parseYearCode, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -129,7 +129,7 @@ export function archiveSubjectPage({ doc, s, index, today, faculty, builtAt, ver
   ${yearNav(doc, s)}
 </header>
 <p class="gone-note" id="missing" hidden></p>
-${described.length ? `<nav class="nums" aria-label="Course numbers">${described.map((c) => `<a href="#${c.id}">${esc(c.label.slice(c.label.indexOf(' ') + 1))}</a>`).join('')}</nav>` : ''}`,
+${numsNav('', described.map((c) => ({ code: c.id, number: c.label.slice(c.label.indexOf(' ') + 1) })))}`,
     `${s.intro ? `<section class="entry intro"><h2>Notes</h2>${notesHtml(s.intro.paras, linker, doc)}<p class="entry-links"><a href="${esc(pdfPage(doc, s.intro.page))}">Scanned page ${s.intro.page}</a></p></section>` : ''}
 ${entries(s.courses.map((c) => entryHtml(c, s, doc, linker, today)))}`,
   ) + `

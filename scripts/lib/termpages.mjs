@@ -128,7 +128,7 @@ function stats(rows, live, prelim = false, held = false) {
 /** A time doesn't break across lines: "TTh 10:00–11:20 am" in one piece. */
 const whole = (t) => t.replace(/[A-Z][A-Za-z]* \d+:\d\d(?: [ap]m)?–\d+:\d\d [ap]m/g, (x) => x.replace(/ /g, '\u00a0').replace('–', '–\u2060'));
 
-/** The line of terms on a term page and on /timetable/: "2026–27 Fall · Winter · Spring". */
+/** An academic year's three terms, on a term's page and /terms/: "2026–27 Fall Winter Spring". */
 function yearLine(start, have, current) {
   return yearTerms(start)
     .map((t) => {
@@ -148,9 +148,9 @@ const chip = (k, v, label, title = '') => `<button type="button" data-k="${k}"${
 const row_ = (name, chips, note = '') => `<div class="tf-row" role="group" aria-label="${esc(name)}"><span class="tf-n">${esc(name)}${note ? ` <span class="t">${note}</span>` : ''}</span><span class="tf-c">${chips.join('')}</span></div>`;
 
 /**
- * The panel of filters. What's asked for most comes first and is always in view (from 2,968 r/uwaterloo posts asking
- * what to take: easy, half of them; online, one in five lately; no prerequisites; a seat); the rest is folded.
- * has: which of them this term's courses can answer.
+ * The panel of filters. A course by name, then your program, then what's asked for most, always in view (from 2,968
+ * r/uwaterloo posts asking what to take: easy, half of them; online, one in five lately; no prerequisites; a seat);
+ * everything else is one tap away. has: which of them this term's courses can answer.
  */
 function filters({ term, has, groups, units, faculties, live, coming, rules }) {
   const quick = [
@@ -162,42 +162,37 @@ function filters({ term, has, groups, units, faculties, live, coming, rules }) {
     live && chip('open', '', 'Open seats'),
     has.ask && chip('noask', '', 'No permission needed', 'No department’s or instructor’s consent, or application'),
   ].filter(Boolean);
-  const times = has.times
-    ? `<details class="tf-more" data-tf="when"><summary>Days and times</summary>
-${row_('A day off', [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']].map(([v, l]) => chip('off', v, l, `Not on ${l}`)))}
-${row_('Hours', [chip('from', '1000', 'Starts 10 or later'), chip('from', '1130', '11:30 or later'), chip('to', '1430', 'Done by 2:30'), chip('to', '1700', 'Done by 5'), chip('eve', '', has.online ? 'Evening or online' : 'Evening', 'Starts at 5 or later: for a work term, say')])}
-<p class="t">By a course’s lectures (or seminars): one that fits is enough. ${has.online ? 'Online ones always fit. ' : ''}Tutorials and labs aren’t counted; the <a href="/timetable/">timetable</a> places those.</p></details>`
-    : '';
-  const lists = groups.length
-    ? `<details class="tf-more" data-tf="as"><summary>${rules ? 'Breadth and other lists, by faculty' : 'Breadth, depth and other lists'}</summary>
-${groups.map((g) => row_(g.name, g.items.map((x) => chip('as', x.id, x.label, x.about)), esc(g.who))).join('\n')}
-<p class="t">From ${coming ? 'the calendars’ own rules' : 'today’s calendars, so a course gone since isn’t on them'}. Which apply depends on your program and the year you started; <a href="/pathways/">Pathways</a> checks yours.</p></details>`
-    : '';
-  const rest = [
+  const more = [
+    row_('Level', [['1', '100s'], ['2', '200s'], ['3', '300s'], ['4', '400s'], ['5', '500 and up']].map(([v, l]) => chip('l', v, l))),
+    has.times && row_('A day off', [['M', 'Mon'], ['T', 'Tue'], ['W', 'Wed'], ['Th', 'Thu'], ['F', 'Fri']].map(([v, l]) => chip('off', v, l, `Not on ${l}`))),
+    has.times && row_('Hours', [chip('from', '1000', 'Starts 10 or later'), chip('from', '1130', '11:30 or later'), chip('to', '1430', 'Done by 2:30'), chip('to', '1700', 'Done by 5'), chip('eve', '', has.online ? 'Evening or online' : 'Evening', 'Starts at 5 or later: for a work term, say')], `by lectures; the <a href="/timetable/">timetable</a> fits tutorials in`),
     faculties.length > 1 && row_('Faculty', faculties.map((f) => chip('f', f, FACULTIES[f]))),
     units.length > 1 && row_('Units', units.map((u) => chip('u', u, `${(u / 100).toFixed(2)}`))),
     has.often && row_('How often', [chip('only', '', `Only in ${parseTerm(term).season} lately`), chip('rare', '', 'First time in 2 years or more')], 'by the last four years'),
+    groups.length &&
+      `<details class="tf-more" data-tf="as"><summary>${rules ? 'Every faculty’s breadth and other lists' : 'Breadth, depth and other lists'}</summary>
+${groups.map((g) => row_(g.name, g.items.map((x) => chip('as', x.id, x.label, x.about)), esc(g.who))).join('\n')}
+<p class="t">From ${coming ? 'the calendars’ own rules' : 'today’s calendars, so a course gone since isn’t on them'}. Which apply depends on your program and the year you started; <a href="/pathways/">Pathways</a> checks yours.</p></details>`,
+    coming && '<div id="tm-hint"></div>',
   ].filter(Boolean);
   return `<div class="tm-find" data-tm hidden>
-  <label for="tm-q">Find a course</label>
-  <input id="tm-q" type="search" placeholder="cs 2, linear algebra, quantum…" autocomplete="off" autocapitalize="none" spellcheck="false">
-  ${row_('Most asked for', quick)}
-  ${rules ? `<div class="tf-prog" id="tm-prog"><label for="tm-p">Your program <span class="t">for its own breadth, lists and electives</span></label><span class="tf-c" id="tm-chosen"></span><input id="tm-p" type="search" placeholder="economics, mech eng, public health…" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="tf-c" id="tm-found"></span><span class="tf-busy" role="status"></span><div id="tm-needs"></div></div>` : ''}
-  ${row_('Level', [['1', '100s'], ['2', '200s'], ['3', '300s'], ['4', '400s'], ['5', '500 and up']].map(([v, l]) => chip('l', v, l)))}
+  <label class="vh" for="tm-q">Find a course</label>
+  <input id="tm-q" type="search" placeholder="Find one: cs 2, linear algebra, quantum…" autocomplete="off" autocapitalize="none" spellcheck="false">
+  ${rules ? `<div class="tf-prog" id="tm-prog"><span class="tf-c" id="tm-chosen"></span><label class="vh" for="tm-p">Your program, for its own breadth, lists and electives</label><input id="tm-p" type="search" placeholder="Your program: economics, mech eng…" autocomplete="off" autocapitalize="none" spellcheck="false"><span class="tf-c" id="tm-found"></span><span class="tf-busy" role="status"></span><div id="tm-needs"></div></div>` : ''}
+  <div class="tf-row" role="group" aria-label="Most asked for"><span class="tf-c">${quick.join('')}</span></div>
   ${coming ? '<div id="tm-yours"></div>' : ''}
-  ${lists}
-  ${times}
-  ${rest.length ? `<details class="tf-more" data-tf="rest"><summary>Faculty, units, how often it runs</summary>\n${rest.join('\n')}</details>` : ''}
+  <details class="tf-more tf-all"><summary>More filters</summary>
+${more.join('\n')}</details>
   <p class="tf-now" id="tm-now" hidden><span id="tm-n"></span> <button type="button" id="tm-see">See them</button> <button type="button" data-do="clear">Clear</button></p>
 </div>`;
 }
 
 /** Above the list: how many there are, what to do with them, and their order. */
-function topLine({ has, live }) {
-  const sorts = [['', 'Subject'], has.rated && ['easy', 'Easiest'], has.rated && ['liked', 'Best liked'], has.rated && ['useful', 'Most useful'], live && ['seats', 'Most seats open'], has.times && ['early', 'Earliest in the day']].filter(Boolean);
+function topLine({ has, live, count }) {
+  const sorts = [['', 'Subject'], has.rated && ['easy', 'Easiest'], has.rated && ['liked', 'Best liked'], has.rated && ['useful', 'Most useful'], live && ['seats', 'Most open'], has.times && ['early', 'Earliest']].filter(Boolean);
   return `<div class="tm-top" id="tm-top" hidden>
-  <div class="tm-topline"><h2 id="tm-rh" tabindex="-1" role="status">By subject</h2><span class="tf-c tm-acts" hidden><button type="button" data-do="clear">Clear</button><button type="button" data-do="link">Copy link</button></span></div>
-  <div class="tf-row" role="group" aria-label="Order"><span class="tf-n">Order</span><span class="tf-c">${sorts.map(([v, l]) => `<button type="button" data-sort="${v}" aria-pressed="${v === ''}">${l}</button>`).join('')}</span></div>
+  <div class="tm-topline"><h2 id="tm-rh" tabindex="-1" role="status" data-all="${esc(count)}">${esc(count)}</h2><span class="tf-c tm-acts" hidden><button type="button" data-do="clear">Clear</button><button type="button" data-do="link">Copy link</button></span></div>
+  <div class="tf-row" role="group" aria-label="Order"><span class="tf-c"><span class="tf-n">Sort</span>${sorts.map(([v, l]) => `<button type="button" data-sort="${v}" aria-pressed="${v === ''}">${l}</button>`).join('')}</span></div>
 </div>`;
 }
 
@@ -247,7 +242,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   const nav = `<nav class="tm-nav" aria-label="Terms">
   <p>${prev ? `<a href="/${termSlug(prev)}/" rel="prev">← ${esc(termName(prev))}</a>` : ''}${next ? `<a href="/${termSlug(next)}/" rel="next">${esc(termName(next))} →</a>` : ''}</p>
   <p><span class="tm-y">${esc(yearLabel(start))}</span> ${yearLine(start, have, term)}</p>
-  <p><a href="/timetable/#terms">Every term since 2001</a></p>
+  <p><a href="/terms/">Every term since 2001</a></p>
 </nav>`;
   let body;
   let head = '';
@@ -255,7 +250,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   if (!courses.length) {
     const lastYear = shiftTerm(term, -3);
     body = `<header class="cal-head tm-head">
-  <h1>${esc(name)} courses</h1>
+  <h1>${esc(name)} Courses</h1>
   <p class="lede">${esc(name)}’s classes aren’t out yet. This page fills in once Waterloo lists them: the site is rebuilt daily.</p>
   ${have.has(lastYear) && !have.get(lastYear).soon ? `<p>Meanwhile, what ran a year before: <a href="/${termSlug(lastYear)}/">${esc(termName(lastYear))}</a>.</p>` : ''}
   ${nav}
@@ -309,21 +304,21 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
     const panel = filters({ term, has, groups, units: [...units].sort((a, b) => a - b), faculties: faculties.map(([f]) => f).filter((f) => f !== 'other'), live, coming: live || prelim, rules });
     body = split(
       `<header class="cal-head tm-head">
-  <h1>${esc(name)} courses</h1>
-  <p class="lede">Every course with a class in ${esc(name)}: ${plural(courses.length, 'course')} in ${plural(subjects.length, 'subject')}.</p>
-  <p class="tm-nav tm-year"><span class="tm-y">${esc(yearLabel(start))}</span> ${yearLine(start, have, term)}</p>
-  ${when ? `<p class="tm-dates">${when}</p>` : ''}
-  ${live ? `<p class="tm-go"><a id="tm-plan" href="/timetable/?t=${esc(term)}">Plan a timetable for ${esc(name)}</a></p>` : ''}
+  <h1>${esc(name)} Courses</h1>
+  <p class="tm-nav tm-year"><span class="tm-y">${esc(yearLabel(start))}</span> ${yearLine(start, have, term)} <a href="/terms/">Past Terms</a></p>
+  ${when ? `<p class="tm-dates tm-side">${when}</p>` : ''}
   ${note || prelim ? `<p class="tm-note">${esc(note || 'Preliminary: courses, seats and times can change until enrolment opens.')}</p>` : ''}
 </header>
 ${panel}`,
-      `${topLine({ has, live })}
+      `${topLine({ has, live, count: plural(courses.length, 'course') })}
 <section class="tm-res" id="tm-res" aria-labelledby="tm-rh" hidden><ul class="tm-l" id="tm-list"></ul><p><button type="button" id="tm-more" hidden></button></p></section>
 <div id="tm-all">
 ${lists}
 ${absent.length ? `<details class="tm-g tm-abs" id="absent"><summary><span class="tm-sn">Usually ${LETTER[term[3]] === 'f' ? 'in Fall' : LETTER[term[3]] === 'w' ? 'in Winter' : 'in Spring'}, not ${prelim ? 'listed so far' : 'this time'}</span> <span class="t">${absent.length}</span></summary><p class="t">Ran in three or four of the last four ${parseTerm(term).season} terms, and still in the calendar. ${prelim ? 'Waterloo can still add them.' : live ? 'If a plan of yours counts on one, ask its department when it’s next on.' : ''}</p><ul class="tm-al">${absent.map((c) => `<li>${hrefOf(c, term) ? `<a class="cc" href="${hrefOf(c, term)}">${esc(fmtCode(c))}</a>` : `<span class="cc">${esc(fmtCode(c))}</span>`} ${esc(titleOf(c) ?? '')}</li>`).join('')}</ul></details>` : ''}
 </div>
+${live ? `<p class="tm-cart" id="tm-cart" hidden><a href="/timetable/?t=${esc(term)}"></a></p>` : ''}
 <div class="tm-foot">
+  ${when ? `<p class="tm-dates tm-under">${when}</p>` : ''}
   ${nav}
   <p class="t">${esc(from)}${solo ? ` Not listed: ${plural(solo, 'course')} by individual arrangement only (one student each).` : ''}${live ? ' “All reserved”: every open seat is held for some group of students; the course’s page says which.' : ''}${has.rated ? ` Ratings from <a href="https://uwflow.com">UW Flow</a>.` : ''}</p>
 </div>
@@ -365,15 +360,24 @@ export function keyDates(dates, now = new Date()) {
     .join(' ');
 }
 
-/** "Every course in a term" for /timetable/: a line an academic year, newest first. */
-export function termsIndex(have) {
-  if (!have.size) return '';
+/** /terms/: every term since Fall 2001 that has a list of its courses, an academic year a line, newest first. */
+export function termsPage({ have, now = null, builtAt, version }) {
   const starts = [...new Set([...have.keys()].map(yearStartOf))].sort((a, b) => b - a);
-  return `<section class="tm-idx" id="terms" aria-labelledby="terms-h">
-  <h2 id="terms-h">Every course in a term</h2>
-  <p class="t">What ran each term since Fall 2001, by subject, with sections and seats.</p>
-  <ul class="tm-years">${starts.map((y) => `<li><span class="tm-y">${esc(yearLabel(y))}</span> ${yearLine(y, have, null)}</li>`).join('')}</ul>
-</section>`;
+  const body = split(
+    `<header class="cal-head"><h1>Courses by Term</h1>
+  <p>Every course with a class in a term, by subject, back to Fall 2001.</p>
+  ${now ? `<p class="plan-link"><a href="${esc(now.href)}">${esc(now.name)} courses</a></p>` : ''}
+</header>`,
+    `<ul class="tm-years">${starts.map((y) => `<li><span class="tm-y">${esc(yearLabel(y))}</span> ${yearLine(y, have, null)}</li>`).join('')}</ul>`,
+  );
+  return shell({
+    title: 'Courses by term, Fall 2001 on | uwloo',
+    description: 'Every Waterloo course that ran in each term since Fall 2001, by subject, with its sections and seats.',
+    path: '/terms/',
+    body,
+    builtAt,
+    version,
+  });
 }
 
 /** The terms to give pages: every term with courses, and the rest of the academic year of the latest one. */

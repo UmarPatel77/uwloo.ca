@@ -18,7 +18,7 @@
 // build time against the course's calendar title (topicOf), so a better reading needs no new fetch.
 
 import { FACULTY_NAMES } from './opendata.mjs';
-import { split } from './layout.mjs';
+import { finder, split } from './layout.mjs';
 import { shell } from './render.mjs';
 import { decodeEntities, esc, find, fmtCode, norm, parseHtml, slug, textOf } from './requisites.mjs';
 import { shiftTerm, termName } from './terms.mjs';
@@ -985,9 +985,9 @@ function termRows(byTerm, terms, who, secs) {
 /**
  * A course page's "Topics": what each offering is about, this term and next first, then earlier terms folded; and
  * the Graduate Calendar's numbered list, folded. Empty when there's neither.
- *   byTerm: Map term → [{sec, num, t, u, p, d, src}] (topicsByCourse); official: [{n, t}].
+ *   byTerm: Map term → [{sec, num, t, u, p, d, src}] (topicsByCourse); official: [{n, t}]; gone: no longer offered.
  */
-export function topicsSection(code, byTerm, { curTerm, official = [] } = {}) {
+export function topicsSection(code, byTerm, { curTerm, official = [], gone = false } = {}) {
   byTerm ??= new Map();
   if (!byTerm.size && !official.length) return '';
   const { first, earlier } = splitTerms(byTerm.keys(), curTerm);
@@ -1004,18 +1004,18 @@ export function topicsSection(code, byTerm, { curTerm, official = [] } = {}) {
     const n = earlier.reduce((k, t) => k + byTerm.get(t).length, 0);
     parts.push(`<details class="ver-old tp-old"><summary>Earlier, ${esc(termName(earlier.at(-1)))} to ${esc(termName(earlier[0]))} <span class="t">${n} offering${n === 1 ? '' : 's'}</span></summary>${table(earlier)}</details>`);
   }
-  if (!byTerm.size) parts.push('<p class="t">No department page uwloo reads lists its topic term by term; the Schedule of Classes shows each section’s.</p>');
+  if (!byTerm.size && !gone) parts.push('<p class="t">The Schedule of Classes shows each section’s.</p>');
   if (official.length) {
     parts.push(
       `<details class="ver-old tp-all"><summary>Every topic the Graduate Calendar listed <span class="t">${official.length}, numbered as Quest numbers them (“Topic ${official.at(-1).n}”), to Winter 2024</span></summary><ol class="tp-list">${official.map((x) => `<li value="${x.n}">${esc(x.t)}</li>`).join('')}</ol></details>`,
     );
   }
-  const from = [used.size && `From ${sourceLinks(used)}`, official.length && 'the Graduate Calendar’s topic list'].filter(Boolean).join(', and ');
+  const from = [used.size && sourceLinks(used), official.length && 'the Graduate Calendar’s topic list'].filter(Boolean).join(', and ');
   return `<section aria-labelledby="topics-h" class="tp-sec">
   <h2 id="topics-h">Topics</h2>
   <p class="t">${esc(fmtCode(code))} is a different course from one offering to the next: each has its own topic.</p>
   ${parts.join('\n  ')}
-  <p class="t tp-src">${from}. Quest and the Schedule of Classes have the final word. <a href="/topics/">Every topics course this term</a></p>
+  <p class="t tp-src">From ${from}. ${gone ? '' : 'Quest and the Schedule of Classes have the final word. '}<a href="/topics/">Every topics course this term</a></p>
 </section>`;
 }
 
@@ -1023,7 +1023,7 @@ export function topicsSection(code, byTerm, { curTerm, official = [] } = {}) {
  * /topics/: every topics course's topics this term and the next few, by faculty and subject.
  *   topics: Map code → Map term → [...]; titleOf(code); facultyOf(code); known: has/href.
  */
-export function topicsPage({ topics, curTerm, titleOf, facultyOf, subjectName = () => null, sources = {}, official = new Map(), builtAt, version }) {
+export function topicsPage({ topics, curTerm, now = null, titleOf, facultyOf, subjectName = () => null, sources = {}, official = new Map(), builtAt, version }) {
   const last = shiftTerm(curTerm, 3);
   const byTerm = new Map(); // term → [{code, x}]
   for (const [code, terms] of topics) {
@@ -1033,7 +1033,9 @@ export function topicsPage({ topics, curTerm, titleOf, facultyOf, subjectName = 
       for (const x of merged(list)) byTerm.get(term).push({ code, x });
     }
   }
-  const terms = [...byTerm.keys()].sort((a, b) => Number(a) - Number(b));
+  // The term people are choosing for first and open, then the ones after it, then what's on now.
+  const first = Number(byTerm.has(now) ? now : curTerm);
+  const terms = [...byTerm.keys()].sort((a, b) => (Number(a) < first) - (Number(b) < first) || Number(a) - Number(b));
   const byCode = (a, b) => a.code.localeCompare(b.code, 'en', { numeric: true });
   const sections = terms
     .map((term) => {
@@ -1050,8 +1052,7 @@ export function topicsPage({ topics, curTerm, titleOf, facultyOf, subjectName = 
       const label = (f) => (byFaculty ? (FACULTY_NAMES[f] ?? 'Other') : [f, subjectName(f)].filter((x, i) => x && (i === 0 || x !== f)).join(' · '));
       const order = [...groups.keys()].sort((a, b) => (byFaculty ? (FACULTY_NAMES[a] ?? 'zz').localeCompare(FACULTY_NAMES[b] ?? 'zz') : a.localeCompare(b)));
       const courses = new Set(rows.map((r) => r.code)).size;
-      return `<section aria-labelledby="t${term}" class="tp-term">
-<h2 id="t${term}">${esc(termName(term))} <span class="t">${rows.length} offering${rows.length === 1 ? '' : 's'} of ${courses} course${courses === 1 ? '' : 's'}</span></h2>
+      return `<section aria-labelledby="t${term}" class="tp-term"><details class="fold"${term === terms[0] ? ' open' : ''}><summary><h2 id="t${term}">${esc(termName(term))}</h2> <span class="t">${rows.length} offering${rows.length === 1 ? '' : 's'} of ${courses} course${courses === 1 ? '' : 's'}</span></summary>
 ${order
   .map(
     (f) => `<h3>${esc(label(f))}</h3>
@@ -1064,7 +1065,7 @@ ${order
       .join('')}</ul>`,
   )
   .join('\n')}
-</section>`;
+</details></section>`;
     })
     .join('\n');
   const listed = Object.entries(sources).filter(([id]) => sourceById.has(id));
@@ -1075,9 +1076,9 @@ ${order
   const body = split(
     `<header class="cal-head">
   <h1>Topics Courses</h1>
-  <p>Courses that are about something different each time they run, like CS 886, ECE 750 or ENGL 486: what each section is about, ${terms.length ? `${esc(termName(terms[0]))}${terms.length > 1 ? ` to ${esc(termName(terms.at(-1)))}` : ''}` : 'when departments post it'}.</p>
+  <p>What each section is about, for courses that change every time they run: CS 886, ECE 750, ENGL 486…</p>
 </header>
-${terms.length > 1 ? `<p class="plinks tp-jump">${terms.map((t) => `<a href="#t${t}">${esc(termName(t))}</a>`).join(' ')}</p>` : ''}`,
+${terms.length ? finder('.tpl li', '.tp-term, .tp-term > details, .tpl', 'quantum, film, cs 886…') : ''}`,
     `${sections || '<p class="none">No department has posted topics for this term yet.</p>'}
 <section aria-labelledby="src-h"><h2 id="src-h">Where these come from</h2>
 <p>Departments’ own pages of term-by-term offerings, read weekly. Each course’s page keeps every term they’ve shown, and the Graduate Calendar’s numbered topic list (${official.size} courses, to Winter 2024).</p>

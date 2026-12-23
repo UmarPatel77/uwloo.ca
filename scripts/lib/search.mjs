@@ -413,7 +413,7 @@ export function searchPage({ builtAt, version, count }) {
   <div class="sx-box"><input id="sx-q" name="q" type="search" placeholder="dynamic programming, latin, fourier series, game theory…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sx-sugg"><button type="submit">Search</button></div>
   <ul id="sx-sugg" class="sx-sugg" role="listbox" hidden></ul>
 </form>
-<p class="sx-lede t">${count.toLocaleString('en-CA')} Waterloo courses: their calendar descriptions, this year’s and older ones, the course websites and files found for them, and what r/uwaterloo says about them. Related ideas count too, so a search finds courses that cover a topic without naming it.</p>
+<p class="sx-lede t">${count.toLocaleString('en-CA')} courses, by their descriptions, course websites and r/uwaterloo. Related ideas count too.</p>
 <div id="sx-out" aria-live="polite"><noscript><p>Search needs JavaScript. <a href="/">Look up a course by its code</a> instead.</p></noscript></div>
 </div>
 <script type="module" src="/search/app.js?v=${esc(version)}"></script>`;

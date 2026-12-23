@@ -107,10 +107,11 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
         })
         .join(' · ')}.</p>`
     : '';
-  return `<section class="offerings" aria-labelledby="offer-h"><details class="rd-fold" data-fold="offerings" open>
-  <summary><h2 id="offer-h">Every term since 2001</h2></summary>
+  return `<section class="offerings" aria-labelledby="offer-h">
+  <h2 id="offer-h">Every term since 2001</h2>
   <p class="og-sum">${esc(span)}</p>
   ${taught}
+  <details class="fold" data-fold="terms"><summary>Year by year, with each term’s sections</summary>
   ${soloLine}
   <div class="ogrid" role="group" aria-label="Terms ${esc(code)} ran">
     <div class="og-row og-head" aria-hidden="true"><span></span><span>Winter</span><span>Spring</span><span>Fall</span></div>

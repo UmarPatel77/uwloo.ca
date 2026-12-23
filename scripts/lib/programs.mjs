@@ -8,7 +8,7 @@
 // Course pages get "Counts toward": every program that lists the course by name.
 import { ageDays, getJson, pool, readCache, refreshDue, SkipError, writeCache } from './http.mjs';
 import { CALENDAR_PAGE, KUALI_BASE } from './kuali.mjs';
-import { split, stacks } from './layout.mjs';
+import { finder, jumpTo, split, stacks } from './layout.mjs';
 import { shell } from './render.mjs';
 import { codesIn, esc, find, findAll, fmtCode, linkCodes, nodeToTree, norm, parseHtml, renderTree, slug, textOf } from './requisites.mjs';
 import { fittingCodes, hints } from './pathways.mjs';
@@ -770,14 +770,9 @@ export function programPage({ p, programs, combos, cat, known, courses = null, s
   const { byId } = programs;
   const systems = [p.regular && 'Regular', p.coop && 'Co-op'].filter(Boolean).join(', ');
   const open = openTo(p, byId);
-  const facts = [
-    ['Type', esc(p.type)],
-    p.faculty && ['Faculty', esc(p.faculty)],
-    p.field && p.type !== 'Degree Requirements' && ['Field', esc(p.field)],
-    systems && ['Study', esc(systems)],
-    p.online.length && ['Online', esc(p.online.join(' '))],
-    open && ['Open to', open],
-  ].filter(Boolean);
+  // (Its type is over its name, and its field is nearly always in it.)
+  const line = [p.faculty && esc(p.faculty), p.field && p.type !== 'Degree Requirements' && !p.name.toLowerCase().includes(p.field.toLowerCase()) && esc(p.field), systems && esc(systems.replace(', Co-op', ' or co-op'))].filter(Boolean);
+  const facts = [p.online.length && ['Online', esc(p.online.join(' '))], open && ['Open to', open]].filter(Boolean);
   const text = (f) => richText(p.text[f], { known, byId, cat });
   const prose = (f, heading, id) => {
     const h = text(f);
@@ -811,8 +806,10 @@ export function programPage({ p, programs, combos, cat, known, courses = null, s
   const rail = `<header class="course-head">
   <p class="kicker"><a href="/programs/">Programs</a> · ${esc(p.type)}</p>
   <h1>${h1}</h1>
-  <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
-  <p class="plan-link"><a href="/pathways/#add=${esc(p.slug)}">Map it out term by term in Pathways</a>${p.type === 'Degree Requirements' ? '' : ` <span class="t">or</span> <a href="/pathways/#show=${esc(p.slug)}">pick electives from its courses</a>${on ? ` <span class="t">or</span> <a href="${esc(on.href)}?p=${esc(p.slug)}">see what counts toward it in ${esc(on.name)}</a>` : ''}`}</p>
+  ${line.length ? `<p class="facts">${line.join(' <span aria-hidden="true">·</span> ')}</p>` : ''}
+  ${facts.length ? `<dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
+  <div class="do"><a class="plan-btn" href="/pathways/#add=${esc(p.slug)}">Plan it in Pathways</a>${on && p.type !== 'Degree Requirements' ? `<a class="plan-btn" href="${esc(on.href)}?p=${esc(p.slug)}" title="What counts toward it in ${esc(on.name)}">${esc(on.name)} courses</a>` : ''}</div>
+  ${p.type === 'Degree Requirements' ? '' : `<p class="t also"><a href="/pathways/#show=${esc(p.slug)}">Take electives from it</a> without the whole program</p>`}
 </header>
 ${p.text.specialNotice ? `<div class="gone-note">${text('specialNotice')}</div>` : ''}
 ${changes}`;
@@ -858,34 +855,40 @@ const facultyRank = (f) => {
 
 const DEGREE_ABBR = Object.fromEntries(Object.entries(DEGREES).map(([k, v]) => [v, { ba: 'BA', bsc: 'BSc', bmath: 'BMath', bcs: 'BCS', bes: 'BES', basc: 'BASc', bse: 'BSE', bki: 'BKI', bph: 'BPH', bsw: 'BSW', bbm: 'BBM' }[k]]));
 
-/** Majors that share a name ("Economics (Bachelor of Arts - Honours)", "… - Four-Year General") as one line. */
-function majorLines(list) {
+/**
+ * Majors that share a name ("Economics (Bachelor of Arts - Honours)", "… - Four-Year General") as one line. find: with
+ * what the page's own filter reads.
+ */
+function majorLines(list, { find = true } = {}) {
   const groups = new Map();
   for (const p of list) {
     const base = p.title.replace(/\s*\([^)]*\)\s*$/, '');
     if (!groups.has(base)) groups.set(base, []);
     groups.get(base).push(p);
   }
-  const search = (p) => `${p.name} ${p.type} ${p.field} ${p.faculty} ${p.coop ? 'co-op coop' : ''}`.toLowerCase();
+  const search = (ps) => (find ? ` data-s="${esc(ps.map((p) => `${p.name} ${p.type} ${p.field} ${p.faculty} ${p.coop ? 'co-op coop' : ''}`.toLowerCase()).join(' '))}"` : '');
   return [...groups]
     .map(([base, ps]) => {
-      if (ps.length === 1) return `<li data-s="${esc(search(ps[0]))}">${programLink(ps[0])}</li>`;
+      if (ps.length === 1) return `<li${search(ps)}>${programLink(ps[0])}</li>`;
       const parts = ps.map((p) => {
-        const paren = /\(([^)]*)\)\s*$/.exec(p.title)?.[1] ?? p.title;
+        // ("Business Specialization" is titled that in Computer Science's list and in Software Engineering's: its name says which.)
+        const paren = (/\(([^)]*)\)\s*$/.exec(p.title) ?? /\(([^)]*)\)\s*$/.exec(p.name))?.[1] ?? p.name;
         const [degree, ...rest] = paren.split(' - ');
         return { p, degree: /^bachelor of/i.test(degree) ? degree : '', kind: rest.length ? rest.join(' - ') : degree };
       });
       const degrees = new Set(parts.map((x) => x.degree).filter(Boolean));
       const label = (x) => (degrees.size > 1 && x.degree ? `${DEGREE_ABBR[x.degree.toLowerCase()] ?? x.degree} ${x.kind}` : x.kind);
-      return `<li data-s="${esc(ps.map(search).join(' '))}"><span class="pbase">${esc(base)}</span> ${parts.map((x) => `<a${label(x).length <= 24 ? ' class="pv"' : ''} href="/programs/${x.p.slug}/" title="${esc(x.p.name)}">${esc(label(x))}</a>`).join(' · ')}</li>`;
+      return `<li${search(ps)}><span class="pbase">${esc(base)}</span> ${parts.map((x) => `<a${label(x).length <= 24 ? ' class="pv"' : ''} href="/programs/${x.p.slug}/" title="${esc(x.p.name)}">${esc(label(x))}</a>`).join(' · ')}</li>`;
     })
     .join('');
 }
 
 /** "Faculty of Arts" → "faculty-of-arts": where the rail's list of faculties goes. */
 export const groupId = (f) => f.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
-/** The faculties with their counts, beside the lists (the phone's page has them in order, one under another). */
-export const groupJump = (list) => `<nav class="toc toc-side" aria-label="Faculties"><p class="toc-h">By faculty</p><ul>${list.map(([f, n]) => `<li><a href="#${groupId(f)}">${esc(f.replace(/^Faculty of /, ''))}</a> <span class="t">${n}</span></li>`).join('')}</ul></nav>`;
+/** The faculties with their counts, to jump by. */
+// (By the names people use, and not the handful of programs two faculties share: those are at the end of the list.)
+const shortFaculty = (f) => f.replace(/^Facult(?:y|ies) of /, '').replace(/^\w+ with (?:Conrad )?(.*?)(?: University(?: College)?| College)$/, '$1');
+export const groupJump = (list) => jumpTo('Faculties', list.filter(([, n]) => n > 5).map(([f, n]) => [groupId(f), esc(shortFaculty(f)), n]));
 
 export function programsIndexPage({ programs, cat, grad = false, builtAt, version }) {
   const byFaculty = new Map();
@@ -917,25 +920,13 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
     })
     .join('');
   const body = split(
-    `<h1>Programs</h1>
-<p class="lede">Every major, minor, option, specialization, diploma and certificate in the ${esc(cat.label)} Undergraduate Calendar: ${counts.map(([t, n]) => `${n} ${esc(typePlural(t).toLowerCase())}`).join(', ')}.</p>
-<p><a href="/pathways/">Map out your degree in Pathways</a> · <a href="/pathways/#browse">Pick electives from any of these there</a> · <a href="/programs/combinations/">What can’t be combined</a> · <a href="/changes/">What changed in the calendar</a>${grad ? ' · <a href="/programs/grad/">Graduate programs</a>' : ''}</p>
-<div class="pfilter"><label for="pf">Filter</label><input id="pf" type="search" placeholder="economics, minor, co-op…" autocomplete="off" spellcheck="false"></div>
-${facultyJump}`,
-    `${groups}
-<p class="none" id="pnone" hidden>No program matches.</p>`,
-  ) + `
-<script type="module">
-const box = document.getElementById('pf');
-const items = [...document.querySelectorAll('.plist li')];
-box.addEventListener('input', () => {
-  const words = box.value.toLowerCase().split(/\\s+/).filter(Boolean);
-  for (const li of items) li.hidden = !words.every((w) => li.dataset.s.includes(w));
-  for (const ul of document.querySelectorAll('.plist')) ul.previousElementSibling.hidden = ul.hidden = ![...ul.children].some((li) => !li.hidden);
-  for (const g of document.querySelectorAll('.pgroup')) g.hidden = ![...g.querySelectorAll('.plist li')].some((li) => !li.hidden);
-  document.getElementById('pnone').hidden = items.some((li) => !li.hidden);
-});
-</script>`;
+    `<header class="cal-head"><h1>Programs</h1>
+<p>What each of ${counts.filter(([t]) => t !== 'Degree Requirements').map(([t, n]) => `${n} ${esc(typePlural(t).toLowerCase())}`).join(', ').replace(/, ([^,]*)$/, ' and $1')} needs, by the ${esc(cat.label)} calendar.</p></header>
+${finder('.plist li', '.pgroup, .plist', 'economics, minor, co-op…')}
+${facultyJump}
+<p class="also">${grad ? '<a href="/programs/grad/">Graduate Programs</a> ' : ''}<a href="/programs/combinations/">What can’t be combined</a> <a href="/pathways/#browse">How much of each you have</a></p>`,
+    groups,
+  );
   return shell({
     title: 'Programs: majors, minors, options and specializations | uwloo',
     description: `All ${programs.list.length} undergraduate programs at the University of Waterloo, with their requirements: majors, minors, options, specializations, diplomas and certificates.`,
@@ -1004,15 +995,20 @@ export function countsSection(code, list, cat, fits = [], { grad = false } = {})
     ? `<details class="counts-g counts-w"${!list.length && more.length <= 12 ? ' open' : ''}><summary>Rules in words it fits <span class="t">${more.length}</span></summary><ul class="plinks">${more.map((x) => `<li>${programLink(x.p)} <span class="t">${esc(x.p.type)} · ${esc(x.rules.join('; '))}</span></li>`).join('')}</ul></details>`
     : '';
   const types = [...new Set([...TYPE_ORDER, ...list.map((x) => x.p.type)])].filter((t) => list.some((x) => x.p.type === t));
+  // Versions of one major that ask the same of it share a line, the way /programs/ has them: "Computer Science: BCS
+  // Honours · BMath Honours, choose 1 of 3".
   const group = (t) => {
-    const items = list
-      .filter((x) => x.p.type === t)
-      .sort((a, b) => a.p.name.localeCompare(b.p.name))
-      .map((x) => `<li>${programLink(x.p)} <span class="t">${esc(x.roles.join('; '))}</span></li>`);
-    const head = `${esc(typePlural(t))} <span class="t">${items.length}</span>`;
+    const of = list.filter((x) => x.p.type === t).sort((a, b) => a.p.name.localeCompare(b.p.name));
+    const by = new Map();
+    for (const x of of) {
+      const k = `${(x.p.title ?? x.p.name).replace(/\s*\([^)]*\)\s*$/, '')}|${x.roles.join('; ')}`;
+      by.set(k, [...(by.get(k) ?? []), x]);
+    }
+    const items = [...by.values()].map((xs) => (xs.length < 2 ? `<li>${programLink(xs[0].p)} <span class="t">${esc(xs[0].roles.join('; '))}</span></li>` : majorLines(xs.map((x) => x.p), { find: false }).replace(/<\/li>$/, ` <span class="t">${esc(xs[0].roles.join('; '))}</span></li>`)));
+    const head = `${esc(typePlural(t))} <span class="t">${of.length}</span>`;
     return items.length > 8 ? `<details class="counts-g"><summary>${head}</summary><ul class="plinks">${items.join('')}</ul></details>` : `<h3>${head}</h3><ul class="plinks">${items.join('')}</ul>`;
   };
   return `<section aria-labelledby="counts-h"><h2 id="counts-h">Counts toward</h2>
-<p class="t">${grad ? `Graduate programs in the ${esc(cat.label)} Graduate Calendar that name ${esc(fmtCode(code))}, in their course lists or their words. <a href="/programs/grad/">Every graduate program</a>.` : `Programs in the ${esc(cat.label)} Undergraduate Calendar that list ${esc(fmtCode(code))} by name${more.length ? ', then ones whose rules in words it fits (“units of a subject at a level”)' : ''}. <a href="/pathways/#course=${esc(code)}">Pathways</a> puts it in your grid toward any of them.`}</p>
+<p class="t">${grad ? `Graduate programs that name it, by the ${esc(cat.label)} Graduate Calendar. <a href="/programs/grad/">Every graduate program</a>.` : `Programs that name it${more.length ? ', then rules in words it fits' : ''}, by the ${esc(cat.label)} calendar. <a href="/pathways/">Pathways</a> shows which of them it finishes for you.`}</p>
 <div class="counts">${types.map(group).join('')}${words}</div></section>`;
 }

@@ -97,7 +97,7 @@ async function search(q, { push = false } = {}) {
   if (push && location.pathname + location.search !== url) history.pushState(null, '', url);
   document.title = q ? `${q} · Search courses | uwloo` : 'Search courses by topic | uwloo';
   if (!q) {
-    out.innerHTML = `<p class="sx-try">Try ${EXAMPLES.map((e) => `<a href="/search/?q=${encodeURIComponent(e)}" data-q="${esc(e)}">${esc(e)}</a>`).join(' · ')}</p>`;
+    out.innerHTML = `<p class="sx-try">Try ${EXAMPLES.map((e) => `<a href="/search/?q=${encodeURIComponent(e)}" data-q="${esc(e)}">${esc(e)}</a>`).join(' ')}</p>`;
     last = null;
     return;
   }

@@ -21,18 +21,11 @@ const user = (name) => (name ? `<a class="rd-user" href="${R}/user/${encodeURICo
 const postUrl = (e) => `${R}/r/uwaterloo/comments/${e.post}/`;
 const commentUrl = (e, id, context) => `${R}/r/uwaterloo/comments/${e.post}/_/${id}/${context ? `?context=${context}` : ''}`;
 
-/** Where "View on Reddit" goes: the thread starter's branch (post + every reply above the mention). */
+/** Where a thread's title goes: the thread starter's branch (post + every reply above the mention). */
 export function threadUrl(e) {
   if (e.starter) return commentUrl(e, e.starter);
   if (e.comment) return commentUrl(e, e.comment, 3);
   return postUrl(e);
-}
-
-function removeUrl(e, code, repo) {
-  const ids = [e.comment && `comment ${e.comment}`, e.starter && `thread starter ${e.starter}`, `post ${e.post}`].filter(Boolean);
-  const title = `Remove Reddit quote ${e.comment ?? e.post} (${code})`;
-  const body = `Please remove this from uwloo.ca:\n${threadUrl(e)}\n\nIds: ${ids.join(', ')}\n\nWhich part (the post, the thread starter, the reply, or all of it)?\n`;
-  return `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
 }
 
 /**
@@ -40,8 +33,8 @@ function removeUrl(e, code, repo) {
  * the post itself names the course) and each reply that does, under the comment that started its branch.
  */
 /** One mention on its own (a thread of one). */
-export function entryHtml(e, code, opts) {
-  return threadHtml(groupThreads([e])[0], code, opts);
+export function entryHtml(e) {
+  return threadHtml(groupThreads([e])[0]);
 }
 
 export function groupThreads(entries) {
@@ -88,7 +81,7 @@ const quote = (author, text, cls) =>
   `<p class="rd-q ${cls}">${user(author)}: ${text === '[deleted]' ? '<span class="t">[deleted]</span>' : `“${esc(text)}”`}</p>`;
 
 /** One thread card. */
-export function threadHtml(th, code, { repo = 'UmarPatel77/uwloo.ca' } = {}) {
+export function threadHtml(th) {
   const parts = [];
   if (th.post_text) {
     // The post's author is credited when the post itself names the course; otherwise it's context only.
@@ -105,17 +98,16 @@ export function threadHtml(th, code, { repo = 'UmarPatel77/uwloo.ca' } = {}) {
       links.push(r);
     }
   }
+  // The title goes to the mention itself: its branch of the thread, or the post when it's the post that names the course.
   const view = links.length ? threadUrl(links[0]) : `${R}/r/uwaterloo/comments/${th.post}/`;
-  const remove = removeUrl(links[0] ?? { post: th.post }, code, repo);
   return `<article class="rd">
-  <p class="rd-head"><time datetime="${new Date(th.t * 1000).toISOString().slice(0, 10)}">${day(th.t)}</time> <a href="${R}/r/uwaterloo/comments/${th.post}/">${esc(th.title)}</a> <span class="t">${plural(th.score, 'point')}, ${plural(th.n, 'comment')}</span></p>
+  <p class="rd-head"><time datetime="${new Date(th.t * 1000).toISOString().slice(0, 10)}">${day(th.t)}</time> <a href="${view}">${esc(th.title)}</a> <span class="t">${plural(th.score, 'point')}, ${plural(th.n, 'comment')}</span></p>
   ${parts.join('\n  ')}
-  <p class="entry-links"><a href="${view}">View on Reddit</a><a href="${remove}">Remove this</a></p>
 </article>`;
 }
 
 /** Threads under term headings (by latest activity), newest first. `limit` caps the number of threads. */
-export function listHtml(entries, code, opts = {}) {
+export function listHtml(entries, opts = {}) {
   const threads = groupThreads(entries).slice(0, opts.limit ?? Infinity);
   let out = '';
   let term = null;
@@ -125,7 +117,7 @@ export function listHtml(entries, code, opts = {}) {
       out += `<h3 class="rd-term">${t}</h3>`;
       term = t;
     }
-    out += threadHtml(th, code, opts);
+    out += threadHtml(th);
   }
   return out;
 }
@@ -141,7 +133,7 @@ if (typeof document !== 'undefined') {
         const res = await fetch(btn.dataset.src);
         if (!res.ok) throw new Error(res.status);
         const all = await res.json();
-        document.getElementById('reddit-list').innerHTML = listHtml(all, btn.dataset.code, { repo: btn.dataset.repo });
+        document.getElementById('reddit-list').innerHTML = listHtml(all);
         btn.remove();
       } catch {
         btn.disabled = false;

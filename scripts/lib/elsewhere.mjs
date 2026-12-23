@@ -14,7 +14,7 @@
 // time (model), so a better reading needs no new fetch. An approval is what one student was given once: the
 // pages say so themselves, and every page here repeats it. Nothing is a promise of credit.
 
-import { split } from './layout.mjs';
+import { finder, split } from './layout.mjs';
 import { giveNote, shell } from './render.mjs';
 import { esc, find, findAll, fmtCode, norm, parseHtml, textOf } from './requisites.mjs';
 
@@ -1109,37 +1109,27 @@ export function elsewherePage({ model: m, read = {}, known, laurier = [], builtA
       (c) => `<section aria-labelledby="${id(c)}" class="tp-term"><h2 id="${id(c)}">${esc(c)}</h2>
 <ul class="tpl el-schools">${byCountry
         .get(c)
-        .map((s) => `<li><span class="tpt"><a href="/exchange/${s.slug}/">${esc(s.name)}</a></span><span class="t">${countsBy(s)}</span></li>`)
+        .map((s) => `<li data-s="${esc(`${s.name} ${c}`.toLowerCase())}"><span class="tpt"><a href="/exchange/${s.slug}/">${esc(s.name)}</a></span><span class="t">${countsBy(s)}</span></li>`)
         .join('')}</ul></section>`,
     )
     .join('\n');
   const have = ORDER.filter((by) => [...m.schools.values()].some((s) => s.by.includes(by)));
   const body = split(
     `<header class="cal-head">
-  <h1>Courses at Other Universities</h1>
-  <p>Going on exchange, or taking a course somewhere else for Waterloo credit? These are courses at ${num(total.schools)} universities and colleges that have stood for a Waterloo course before, and which one: ${num(total.courses)} courses, from ${have.length === 1 ? 'one list' : `${have.length} lists`} that Waterloo and Athabasca publish.</p>
+  <h1>Exchange and Transfer</h1>
+  <p>${num(total.courses)} courses at ${num(total.schools)} universities and colleges that Waterloo has counted before, and what each counted as here.</p>
   ${giveNote('Hope your time is wondrous and rewarding!')}
 </header>
-<nav class="toc" aria-labelledby="toc-h"><p class="toc-h" id="toc-h">On this page</p>
-<ul>
-<li><a href="#schools">Schools by country</a></li>
-<li><a href="#how-h">How a course from elsewhere counts</a></li>
-<li><a href="#rules-h">Each faculty’s rules</a></li>
-<li><a href="#lists-h">What each list means</a></li>
-<li><a href="#work-h">On a work term or beside a study term?</a></li>
-${m.clears?.size ? '<li><a href="#fail-h">First-Year Engineering</a></li>' : ''}
-${laurier.length ? '<li><a href="#laurier-h">At Laurier</a></li>' : ''}
-<li><a href="#src-h">Where these come from</a></li>
-</ul>
-</nav>
-<p class="plan-link"><a href="/pathways/#away">Plan a term elsewhere in Pathways</a> <span class="t">Pick a school, see which of its courses fill what your plans still need, and put them in a term.</span></p>`,
-    `<ul class="el-kinds">
-${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).join('\n')}
-</ul>
-<p class="plinks tp-jump" id="schools"><span class="t">Schools by country:</span> ${countries.map((c) => `<a href="#${id(c)}">${esc(c)}</a>`).join(' ')}</p>
+${finder('.el-schools li', '.el-countries .tp-term', 'leeds, japan, athabasca, or cs488…', { code: '/exchange/' })}
+<div class="do"><a class="plan-btn" href="/pathways/#away" title="Pick a school, see which of its courses fill what your plans still need, and put them in a term">Plan a term away in Pathways</a></div>
+<p class="also" id="toc-h"><a href="#how-h">How a course counts</a> <a href="#rules-h">Each faculty’s rules</a> <a href="#lists-h">What each list means</a> <a href="#work-h">On a work term</a>${m.clears?.size ? ' <a href="#fail-h">First-year Engineering</a>' : ''}${laurier.length ? ' <a href="#laurier-h">At Laurier</a>' : ''} <a href="#src-h">Where these come from</a></p>`,
+    `<div id="schools"></div>
 <div class="el-countries">
 ${sections}
 </div>
+<ul class="el-kinds">
+${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).join('\n')}
+</ul>
 <section aria-labelledby="how-h"><h2 id="how-h">How a course from elsewhere counts</h2>
 <ul class="el-how">
 <li><b>It’s approved course by course.</b> Waterloo’s department for the subject decides what a course counts as: an exact equivalent (CS 488), or an unspecified one (CS 4XX), a course in that subject at that level with no exact match here. Mathematics says an unspecified credit can fill a general requirement (“a 400-level CS course”) and can’t replace a course a plan names. <a href="${MATH_RULES}">Mathematics’ exchange rules</a></li>

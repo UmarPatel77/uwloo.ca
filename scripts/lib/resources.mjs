@@ -405,11 +405,8 @@ export function partTitle(l) {
   }
 }
 
-function foundItem(l, code, repo) {
+function foundItem(l) {
   const bits = [esc(KINDS[l.kind] ?? 'Link'), l.term && esc(termName(l.term)), esc(host(l.url)), viaHtml(l.via?.[0])].filter(Boolean);
-  const target = l.group ? `${l.dir}*` : l.url;
-  const remove = issueUrl(repo, `Remove link (${fmtCode(code)})`, `Please stop listing this on uwloo.ca:\n${target}\n\nCourse: ${fmtCode(code)}\nWhy (you made it, it's wrong, it's out of date, something else):\n`);
-  const rm = `<a class="rm" href="${esc(remove)}" title="Ask for ${l.group ? 'these links' : 'this link'} to be removed">Remove</a>`;
   if (l.group) {
     const parts = l.items
       .map((x) => `<li><a href="${esc(x.status === 'archived' ? x.archived : x.url)}">${esc(partTitle(x))}</a>${x.status === 'archived' ? ' <span class="t">(archived copy)</span>' : ''}</li>`)
@@ -417,38 +414,38 @@ function foundItem(l, code, repo) {
     if (l.lead) {
       // The course site, with what's under it folded away.
       const href = l.lead.status === 'archived' ? l.lead.archived : l.lead.url;
-      return `<li class="found-set"><a class="found-title" href="${esc(href)}">${esc(l.title)}</a> <span class="t">${bits.join(' · ')}</span> ${rm}<details><summary>${esc(l.noun)} from this site</summary><ol class="found-parts">${parts}</ol></details></li>`;
+      return `<li class="found-set"><a class="found-title" href="${esc(href)}">${esc(l.title)}</a> <span class="t">${bits.join(' · ')}</span><details><summary>${esc(l.noun)} from this site</summary><ol class="found-parts">${parts}</ol></details></li>`;
     }
-    return `<li class="found-set"><details><summary><span class="found-title">${esc(l.title)}</span> <span class="t">${bits.slice(1).join(' · ')}</span></summary><ol class="found-parts">${parts}</ol></details> ${rm}</li>`;
+    return `<li class="found-set"><details><summary><span class="found-title">${esc(l.title)}</span> <span class="t">${bits.slice(1).join(' · ')}</span></summary><ol class="found-parts">${parts}</ol></details></li>`;
   }
   const href = l.status === 'archived' ? l.archived : l.url;
   if (l.status === 'archived') bits.push(`gone now; <a href="${esc(l.archived)}">archived copy</a>${l.archived_on ? ` from ${esc(monthYear(l.archived_on))}` : ''}`);
-  return `<li><a class="found-title" href="${esc(href)}">${esc(partTitle(l))}</a> <span class="t">${bits.join(' · ')}</span> ${rm}</li>`;
+  return `<li><a class="found-title" href="${esc(href)}">${esc(partTitle(l))}</a> <span class="t">${bits.join(' · ')}</span></li>`;
 }
 
 /** "Around the web": what the link finder found for this course, best first. */
-function foundHtml(code, found, repo) {
+function foundHtml(code, found, { alone = true } = {}) {
   if (!found?.length) return '';
   const sorted = sortFound(groupFound(found));
   const shown = sorted.slice(0, FOUND_SHOWN);
   const rest = sorted.slice(FOUND_SHOWN);
-  return `<h3 class="found-h">Around the web</h3>
-  <p class="t found-note">Found by uwloo’s <a href="/about/links/">link finder</a>, which checks that each page names ${esc(fmtCode(code))}.</p>
-  <ul class="found">${shown.map((l) => foundItem(l, code, repo)).join('')}</ul>
-  ${rest.length ? `<details class="found-more"><summary>${rest.length} more link${rest.length === 1 ? '' : 's'}</summary><ul class="found">${rest.map((l) => foundItem(l, code, repo)).join('')}</ul></details>` : ''}`;
+  return `${alone ? '' : '<h3 class="found-h">Around the web</h3>'}
+  <ul class="found">${shown.map(foundItem).join('')}</ul>
+  ${rest.length ? `<details class="found-more"><summary>${rest.length} more link${rest.length === 1 ? '' : 's'}</summary><ul class="found">${rest.map(foundItem).join('')}</ul></details>` : ''}`;
 }
 
 /** The "Resources" section on a course page, or '' when there's nothing for it. */
 export function resourcesSection(code, list, { known, repo, found = [] }) {
   const curated = list ?? [];
   const mine = new Set(curated.flatMap((e) => e.parts.map((p) => p.url).filter(Boolean)));
-  const extra = found.filter((l) => !mine.has(l.url));
+  // ("Redirect Notice" is Google's page on the way to a link, not a page about the course.)
+  const extra = found.filter((l) => !mine.has(l.url) && !/^redirect notice$/i.test(l.title ?? ''));
   if (!curated.length && !extra.length) return '';
   return `<section class="resources" aria-labelledby="res-h">
   <h2 id="res-h">Resources</h2>
   ${curated.length ? `<ul class="res-list">${sortResources(curated).map((e) => itemHtml(e, code, known, repo)).join('\n')}</ul>` : ''}
-  ${foundHtml(code, extra, repo)}
-  <p class="t res-foot">${curated.length ? 'PDFs here are shared with permission of the people who made them; links go where they posted them. ' : ''}<a href="${esc(suggestUrl(code, repo))}">Suggest a resource</a>.</p>
+  ${foundHtml(code, extra, { alone: !curated.length })}
+  <p class="t res-foot">${curated.length ? 'PDFs here are shared with permission of the people who made them; links go where they posted them. ' : ''}${extra.length ? `Links from uwloo’s <a href="/about/links/">link finder</a>: each page names ${esc(fmtCode(code))}. ` : ''}<a href="${esc(suggestUrl(code, repo))}">Suggest one</a>.</p>
 </section>`;
 }
 
@@ -470,7 +467,7 @@ export function linksAboutPage({ meta, repo, builtAt, version }) {
 <p>The finder identifies itself as <code>uwloo-links/1.0 (+https://uwloo.ca/about/links/)</code>, follows <code>robots.txt</code>, and fetches one page at a time from each site with a pause in between. Most pages are fetched once every few weeks. To keep it off your site:</p>
 <pre>User-agent: uwloo-links
 Disallow: /</pre>
-<p>To have a link taken down, use the “Remove” link next to it, or <a href="https://github.com/${esc(repo)}/issues/new?title=${encodeURIComponent('Remove links')}">open an issue</a>. Removed links and sites are listed in <code>data/links/removed.txt</code> and never come back.</p>`;
+<p>To have a link taken down, use the link at the end of the course’s page, or <a href="https://github.com/${esc(repo)}/issues/new?title=${encodeURIComponent('Remove links')}">open an issue</a>. Removed links and sites are listed in <code>data/links/removed.txt</code> and never come back.</p>`;
   const body = `<article class="about">\n${split(rail, sheet)}\n</article>`;
   return shell({ title: 'Link finder | uwloo', description: 'How uwloo finds course resources around the web, and how to opt out.', path: '/about/links/', body, builtAt, version });
 }

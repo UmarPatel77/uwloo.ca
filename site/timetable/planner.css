@@ -21,15 +21,16 @@
 
 .pl button, .pl select { font: inherit; color: inherit; }
 .pl select { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 0.3rem 0.4rem; max-width: 100%; }
-.pl-head h1 { font-size: clamp(2.2rem, 7vw, 4rem); font-weight: 850; font-stretch: 62.5%; margin: 0.5rem 0 0; letter-spacing: -0.01em; }
+.pl-head h1 { font-size: clamp(2.2rem, 7vw, 4rem); font-weight: 850; font-stretch: 62.5%; line-height: 0.95; margin: 0; letter-spacing: -0.01em; }
+.pl-head .lede { margin-top: 0.5rem; }
 
 /* term switch */
-.pl-terms { display: inline-flex; margin: 1.4rem 0 0; border: 1px solid var(--rule); border-radius: 999px; padding: 3px; gap: 2px; }
+.pl-terms { display: inline-flex; margin: 0.9rem 0 0; border: 1px solid var(--rule); border-radius: 999px; padding: 3px; gap: 2px; }
 .pl-terms button { border: 0; background: none; padding: 0.35rem 0.95rem; border-radius: 999px; cursor: pointer; font-weight: 600; }
 .pl-terms button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
 /* adding courses */
-.pl-add { position: relative; margin: 1.2rem 0 0; max-width: 40rem; }
+.pl-add { position: relative; margin: 0.7rem 0 0; max-width: 40rem; }
 .pl-add label { display: block; color: var(--muted); margin-bottom: 0.35rem; }
 .pl-box { display: flex; align-items: center; border-bottom: 4px solid var(--gold); }
 .pl-box input { flex: 1; min-width: 0; font: inherit; font-size: clamp(1.6rem, 6vw, 2.4rem); font-weight: 800; font-stretch: 62.5%; color: var(--ink); background: transparent; border: 0; padding: 0.2rem 0; }
@@ -43,7 +44,10 @@
 .pl-sugg li b { font-stretch: 75%; white-space: nowrap; }
 .pl-sugg li span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-sugg li[aria-selected="true"] { background: var(--soft); }
-.pl-chips { list-style: none; padding: 0; margin: 0.9rem 0 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pl-chips { list-style: none; padding: 0; margin: 0.7rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pl-chips:empty { display: none; }
+.pl-pick { margin: 0.7rem 0 0; font-size: 0.95rem; }
+.pl-said { margin: 0.7rem 0 0; padding: 0.5rem 0.8rem; background: var(--soft); border-left: 4px solid var(--gold); font-size: 0.95rem; }
 .pl-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4rem; max-width: 100%; padding: 0.35rem 0.35rem 0.35rem 0.7rem; border-radius: 8px; border-left: 5px solid var(--cc); background: color-mix(in srgb, var(--cc) 10%, var(--paper)); }
 .pl-chip a { text-decoration: none; min-width: 0; flex: 1 1 0; }
 .pl-chip a b { font-stretch: 75%; }
@@ -54,21 +58,25 @@
 .pl-chip button:hover { background: var(--soft); color: var(--ink); }
 
 /* preferences */
-.pl-prefs { margin: 1.2rem 0 0; border: 1px solid var(--rule); border-radius: 10px; padding: 0.2rem 1rem 0.9rem; }
-.pl-prefs summary { cursor: pointer; font-weight: 700; padding: 0.6rem 0; }
+.pl-prefs { margin: 0.7rem 0 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.pl-prefs[open] { padding-bottom: 0.9rem; }
+.pl-prefs summary { cursor: pointer; font-weight: 700; padding: 0.5rem 0; }
+.pl-prefs summary .t { font-weight: 500; font-size: 0.9rem; }
 .pl-pgrid { display: flex; flex-wrap: wrap; gap: 0.8rem 1.6rem; align-items: center; }
 .pl-pgrid label { display: flex; gap: 0.5rem; align-items: center; }
 .pl-off { display: flex; gap: 4px; align-items: center; }
 .pl-off span { margin-right: 0.35rem; }
-.pl-off button, #pl-blockmode { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: 0.3rem 0.55rem; cursor: pointer; min-width: 2.2rem; font-weight: 600; }
-.pl-off button[aria-pressed="true"], #pl-blockmode[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.pl-off button { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: 0.3rem 0.55rem; cursor: pointer; min-width: 2.2rem; font-weight: 600; }
+.pl-off button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+#pl-blockmode { border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 0.18em; font-size: 0.95rem; }
+#pl-blockmode[aria-pressed="true"] { font-weight: 700; text-decoration-color: var(--gold); text-decoration-thickness: 3px; }
 .pl-checks { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; margin-top: 0.9rem; }
 .pl-checks label { display: block; padding-left: 1.5em; text-indent: -1.5em; }
 .pl-checks input { margin: 0 0.45em 0 0; }
 .pl-checks input { accent-color: var(--ink); }
 .pl-busyrow { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: center; margin-top: 0.9rem; padding-top: 0.8rem; border-top: 1px solid var(--rule); }
-.pl-blockhint { font-size: 0.9rem; flex: 1 1 14rem; }
-.pl-busyform { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.pl-busyform { display: flex; gap: 0.3rem; flex-wrap: wrap; align-items: center; }
+.pl-busyform > span { margin-right: 0.35rem; }
 .pl-busyform button { border: 1px solid var(--rule); background: none; border-radius: 6px; padding: 0.3rem 0.6rem; cursor: pointer; }
 .pl-blocklist { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; flex-basis: 100%; }
 .pl-blocklist:empty { display: none; }
@@ -76,7 +84,7 @@
 .pl-blocklist button { border: 0; background: none; cursor: pointer; color: var(--muted); }
 
 /* results */
-.pl-out { margin-top: 1.6rem; transition: opacity 0.15s; }
+.pl-out { margin-top: 1.1rem; transition: opacity 0.15s; }
 .pl-busy-on .pl-out { opacity: 0.55; }
 .pl-msg { font-size: 1.05rem; }
 .pl-none { border-left: 5px solid var(--gold); padding: 0.1rem 0 0.1rem 1rem; margin-bottom: 1rem; }
@@ -111,11 +119,23 @@
   .pl-grid { grid-template-columns: 2.3rem repeat(var(--n), minmax(0, 1fr)); gap: 0 2px; }
   .pl-blk { padding: 0.1rem 0.2rem; font-size: 0.7rem; border-left-width: 3px; }
   .pl-blk b { font-size: 0.72rem; display: block; }
-  .pl-blk span { font-size: 0.66rem; }
   .pl-blk em { font-size: 0.66rem; color: var(--muted); }
   .pl-hours span { font-size: 0.64rem; right: 0.15rem; }
+  /* A phone's day is as wide as a course's name: where it sits says when, and the sections below say it in words. */
+  .pl-blk span { display: none; }
+  .pl-chip { padding: 0.25rem 0.15rem 0.25rem 0.5rem; }
+  .pl-chip a span { display: none; }
 }
 .pl-online { margin: 0.6rem 0 0; }
+/* What to take to Quest, under the week: each course's class numbers, then the buttons. */
+.pl-enrol { margin-top: 1rem; }
+.pl-nums { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1.3rem; font-variant-numeric: tabular-nums; }
+.pl-nums li { white-space: nowrap; }
+.pl-nums b { font-stretch: 75%; }
+.pl-nums span:not(.pl-dot) { font-weight: 700; }
+.pl-oh .t { font-weight: 500; font-size: 0.9rem; margin-left: 0.3rem; }
+.pl-from { border: 1px solid var(--ink); background: none; border-radius: 8px; padding: 0.35rem 0.8rem; font-weight: 700; cursor: pointer; }
+.pl-from:hover { background: var(--soft); }
 .pl-tests { margin-top: 1rem; }
 .pl-tests h3, .pl-oh { font-size: 1rem; margin: 1.2rem 0 0.4rem; }
 .pl-tests ul { list-style: none; padding: 0; margin: 0; columns: 2 18rem; }
@@ -124,7 +144,7 @@
 .pl-dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 3px; background: var(--cc); margin-right: 0.45em; vertical-align: 0.02em; }
 
 /* sections table */
-.pl-table { border-collapse: collapse; width: 100%; margin-top: 1.2rem; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+.pl-table { border-collapse: collapse; width: 100%; margin-top: 0.4rem; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
 .pl-table caption { text-align: left; color: var(--muted); padding-bottom: 0.45rem; }
 .pl-table th, .pl-table td { text-align: left; padding: 0.45rem 0.8rem 0.45rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .pl-table thead th { color: var(--muted); font-weight: 600; border-bottom: 2px solid var(--ink); white-space: nowrap; }
@@ -147,7 +167,7 @@ tr.pl-flash td, tr.pl-flash th { background: color-mix(in srgb, var(--gold) 30%,
   .pl-table .pl-cls::before { content: "Class "; font-weight: 400; color: var(--muted); }
   .pl-table select { width: 100%; }
 }
-.pl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 1.1rem 0 0.4rem; }
+.pl-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.7rem 0 0.4rem; }
 .pl-icsd { display: inline-flex; gap: 0.3rem; align-items: center; font-size: 0.88rem; margin-left: -0.15rem; }
 .pl-dates { margin: 0.6rem 0 0.8rem; }
 .pl-dates summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; }

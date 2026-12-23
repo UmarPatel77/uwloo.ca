@@ -150,33 +150,44 @@ function clip(text) {
   return `${esc(cut)}…`;
 }
 
-function removeUrl(t, c, repo) {
-  const title = `Remove UW Flow comment ${t.id} (${fmtCode(c)})`;
-  const body = `Please remove this UW Flow comment from uwloo.ca/${slug(c)}/:\n\nReview id: ${t.id}\n\n> ${t.text.slice(0, 200)}\n`;
-  return `https://github.com/${repo}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
-}
-
-/** "Reviewed on UW Flow": ratings, then the most helpful comments. Folds like the r/uwaterloo section. */
-export function flowSection(c, f, { repo }) {
-  if (!f || !(f.ratings > 0 || f.top.length)) return '';
-  const url = `https://uwflow.com/course/${slug(c)}`;
-  const stats = [
-    [pct(f.liked), 'liked it'],
+const flowUrl = (c) => `https://uwflow.com/course/${slug(c)}`;
+const statsOf = (f) =>
+  [
+    [pct(f.liked), 'liked'],
     [pct(f.easy), 'easy'],
     [pct(f.useful), 'useful'],
   ].filter(([v]) => v);
+
+/** What people look for first, under a course's name: "86% liked  67% easy  84% useful, 1,179 ratings on UW Flow". */
+export function flowLine(c, f) {
+  const stats = f?.ratings > 0 ? statsOf(f) : [];
+  if (!stats.length) return '';
+  const to = f.top.length ? '#flow-h' : flowUrl(c);
+  return `<p class="rate"><a href="${to}">${stats.map(([v, w]) => `<span><b>${v}</b> ${w}</span>`).join(' ')}</a> <span class="t">${n(f.ratings, 'rating')} on UW Flow</span></p>`;
+}
+
+/**
+ * "Reviews on UW Flow": the most helpful comments. Folds like the r/uwaterloo section. stats: with the numbers, for a
+ * page that doesn't have them under its name.
+ */
+export function flowSection(c, f, { stats: withStats = false } = {}) {
+  if (!f || !(f.top.length || (withStats && f.ratings > 0))) return '';
+  const url = flowUrl(c);
+  const stats = withStats ? statsOf(f) : [];
   const counts = [f.ratings && n(f.ratings, 'rating'), f.comments && n(f.comments, 'comment')].filter(Boolean).join(' and ');
+  // (A comment that's a bare link says nothing here.)
   const items = f.top
+    .filter((t) => t.text.replace(/https?:\S+/g, '').trim().length > 3)
     .map((t) => {
       const bits = [month(t.date), t.liked === 1 ? 'liked it' : t.liked === 0 ? 'didn’t like it' : null, t.up ? `${t.up} found this helpful` : null].filter(Boolean).join(' · ');
       return `<li><p class="rd-q flow-q">${clip(t.text).replace(/\n+/g, '<br>')}</p>
-  <p class="entry-links"><span class="t">${esc(bits)}</span><a href="${url}">On UW Flow</a><a href="${removeUrl(t, c, repo)}">Remove this</a></p></li>`;
+  <p class="entry-links"><span class="t">${esc(bits)}</span></p></li>`;
     })
     .join('\n');
   return `<section class="uwflow" aria-labelledby="flow-h"><details class="rd-fold" data-fold="uwflow" open>
-  <summary><h2 id="flow-h">Reviewed on UW Flow</h2></summary>
+  <summary><h2 id="flow-h">Reviews on UW Flow</h2></summary>
   ${stats.length ? `<p class="flow-stats">${stats.map(([v, w]) => `<span><b>${v}</b> ${w}</span>`).join('')}</p>` : ''}
-  <p class="t">${counts ? `From ${counts} on UW Flow. ` : ''}${f.top.length ? 'The most helpful comments, quoted as written, without names. ' : ''}<a href="${url}">Read them all on UW Flow</a>.</p>
+  <p class="t">${withStats && counts ? `From ${counts}. ` : ''}${f.top.length ? `The most helpful${f.comments ? ` of ${n(f.comments, 'comment')}` : ''}, as written. ` : ''}<a href="${url}">Read them all</a>.</p>
   ${items ? `<ul class="flow-list">${items}</ul>` : ''}
 </details></section>`;
 }

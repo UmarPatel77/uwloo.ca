@@ -12,6 +12,7 @@
 import { esc } from './requisites.mjs';
 import { shell } from './render.mjs';
 import { termName } from './terms.mjs';
+import { termSlug } from './termpages.mjs';
 
 const BIT = { M: 1, T: 2, W: 4, Th: 8, F: 16, Sa: 32, Su: 64 };
 const maskOf = (days) => (String(days ?? '').match(/Th|Sa|Su|M|T|W|F/g) ?? []).reduce((m, d) => m | BIT[d], 0);
@@ -161,8 +162,7 @@ const TIMES = (from, to, step = 60) => {
 const label = (m) => `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} ${m < 720 ? 'am' : 'pm'}`;
 
 /** The planner page. terms: [{term, name, asOf, from, courses}], oldest first. planner.js picks the default. */
-// termLinks: a line to the terms' course lists (/2627w/); termIndex: every term since 2001, after the planner.
-export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex = '' }) {
+export function plannerPage({ terms, builtAt, version }) {
   const def = terms.at(-1)?.term ?? '';
   const days = [
     ['M', 1, 'Monday'],
@@ -171,23 +171,25 @@ export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex
     ['Th', 8, 'Thursday'],
     ['F', 16, 'Friday'],
   ];
+  const last = terms.at(-1);
   const body = terms.length
     ? `<div class="pl split" id="planner" data-v="${esc(version)}" data-default="${esc(def)}" data-terms="${esc(JSON.stringify(terms.map(({ term, name, asOf, from }) => ({ term, name, asOf, from }))))}">
 <div class="rail">
 <header class="pl-head">
-  <h1>Plan a Timetable</h1>
-  <p class="lede">Add up to 8 courses. uwloo tries every combination of their sections and shows the timetables that fit, best first.</p>
-  ${termLinks}
+  <h1><span id="pl-name">${esc(last.name)}</span> Timetable</h1>
+  <p class="lede" id="pl-intro">Add up to 8 courses and see every schedule that fits, best first. Already enrolled? Copy your whole class schedule page in Quest and paste it in the box.</p>
 </header>
 <div class="pl-terms" role="group" aria-label="Term">${terms.map((t) => `<button type="button" data-term="${esc(t.term)}" aria-pressed="${t.term === def}">${esc(t.name)}</button>`).join('')}</div>
 <form class="pl-add" id="pl-add" role="search" autocomplete="off">
-  <label for="pl-q">Add a course</label>
+  <label class="vh" for="pl-q">Add a course</label>
   <div class="pl-box"><input id="pl-q" placeholder="cs136, math138, …" autocapitalize="none" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="pl-sugg" aria-expanded="false"><button type="submit">Add</button></div>
   <ul id="pl-sugg" class="pl-sugg" role="listbox" aria-label="Matching courses" hidden></ul>
 </form>
 <ul class="pl-chips" id="pl-chips" aria-label="Your courses"></ul>
-<details class="pl-prefs" open>
-  <summary>What matters to you</summary>
+<p class="pl-said" id="pl-said" role="status" hidden></p>
+<p class="pl-pick"><a id="pl-pick" href="/${termSlug(last.term)}/">Find one: easy, online, your breadth…</a></p>
+<details class="pl-prefs">
+  <summary>Preferences <span class="t" id="pl-prefsum"></span></summary>
   <div class="pl-pgrid">
     <label>Start after <select id="pl-start"><option value="">Any time</option>${TIMES(510, 750).map((m) => `<option value="${m}">${label(m)}</option>`).join('')}</select></label>
     <label>Finish by <select id="pl-end"><option value="">Any time</option>${TIMES(870, 1230).map((m) => `<option value="${m}">${label(m)}</option>`).join('')}</select></label>
@@ -196,32 +198,31 @@ export function plannerPage({ terms, builtAt, version, termLinks = '', termIndex
   <div class="pl-checks">
     <label><input type="checkbox" id="pl-compact"> Short gaps between classes</label>
     <label><input type="checkbox" id="pl-fewer"> Fewer days on campus</label>
-    <label><input type="checkbox" id="pl-lunch"> Time for lunch <span class="t">(45 min between 11:30 and 1:30)</span></label>
+    <label><input type="checkbox" id="pl-lunch"> 45 minutes for lunch <span class="t">(11:30 to 1:30)</span></label>
     <label><input type="checkbox" id="pl-full"> Skip full sections</label>
   </div>
   <div class="pl-busyrow">
-    <button type="button" id="pl-blockmode" aria-pressed="false">Block off time</button>
-    <span class="t pl-blockhint">Then drag down a day on the timetable, for work or anything else you can’t move.</span>
     <form id="pl-busyform" class="pl-busyform">
+      <span>Busy</span>
       <label class="vh" for="pl-bday">Day</label><select id="pl-bday">${days.map(([d, bit]) => `<option value="${bit}">${d}</option>`).join('')}<option value="31">M–F</option></select>
       <label class="vh" for="pl-bfrom">From</label><select id="pl-bfrom">${TIMES(480, 1260, 30).map((m) => `<option value="${m}"${m === 720 ? ' selected' : ''}>${label(m)}</option>`).join('')}</select>
       <label class="vh" for="pl-bto">To</label><select id="pl-bto">${TIMES(510, 1320, 30).map((m) => `<option value="${m}"${m === 780 ? ' selected' : ''}>${label(m)}</option>`).join('')}</select>
-      <button type="submit">Add busy time</button>
+      <button type="submit">Add</button>
     </form>
+    <button type="button" id="pl-blockmode" aria-pressed="false">or draw it on the week</button>
     <ul id="pl-blocks" class="pl-blocklist" aria-label="Busy times"></ul>
   </div>
 </details>
 </div>
 <div class="sheet">
 <section class="pl-out" id="pl-out" aria-label="Timetables"><p class="pl-msg">Loading the class schedule…</p></section>
-<noscript><p class="pl-msg">The planner needs JavaScript. Each course’s page still lists its sections.</p></noscript>
+<noscript><p class="pl-msg">The timetable needs JavaScript. Each course’s page still lists its sections.</p></noscript>
 </div>
 </div>
-${termIndex}
 <script type="module" src="/timetable/planner.js?v=${esc(version)}"></script>`
-    : `<h1>Plan a Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>${termLinks}${termIndex}`;
+    : `<h1>Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>`;
   return shell({
-    title: 'Plan a Timetable | uwloo',
+    title: `${last ? `${last.name} timetable` : 'Timetable'} | uwloo`,
     description: 'Add up to 8 Waterloo courses and see every timetable that fits, ranked by start times, days off and gaps. Copy the class numbers into Quest.',
     path: '/timetable/',
     body,

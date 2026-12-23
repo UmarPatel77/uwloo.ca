@@ -1,12 +1,13 @@
 /* A term's courses (/2627w/): the panel of filters, the subjects, and the rows. Loaded on those pages only. */
 .tm-dates { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; margin: 0.7rem 0 0; font-size: 0.92rem; font-stretch: 87.5%; color: var(--muted); max-width: none; }
 .tm-dates b { color: var(--ink); font-weight: 650; }
-.tm-go { margin: 0.7rem 0 0; }
+/* The term's dates are beside the list where there's a beside, and under it on a phone, where the list comes first. */
+.tm-side { display: none; }
 
 /* The panel. A chip is a filter that's on or off; the number in it is how many courses it would leave. */
-.tm-find { margin: 1.2rem 0 0; }
+.tm-find { margin: 0.9rem 0 0; }
 .tm-find label { display: block; color: var(--muted); font-size: 0.95rem; margin-bottom: 0.3rem; }
-.tm-find input[type="search"] { width: 100%; font: inherit; font-size: 1.05rem; padding: 0.55rem 0.7rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--soft); color: var(--ink); }
+.tm-find input[type="search"] { width: 100%; font: inherit; font-size: 1.02rem; padding: 0.5rem 0.7rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--soft); color: var(--ink); }
 .tf-row { margin-top: 0.85rem; }
 .tf-n { display: block; font-size: 0.86rem; font-weight: 700; font-stretch: 87.5%; margin-bottom: 0.3rem; }
 .tf-n .t { font-weight: 400; }
@@ -28,23 +29,32 @@
 .tf-c i { font-style: normal; font-size: 0.9em; color: var(--muted); }
 .tf-c button[aria-pressed="true"] i { color: inherit; }
 /* Your program: a search, then the plans picked and what each asks for. */
-.tf-prog { margin-top: 1.1rem; padding: 0.8rem 0 0.9rem; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.tm-find .tf-prog label { font-size: 0.86rem; font-weight: 700; font-stretch: 87.5%; color: var(--ink); }
-.tm-find .tf-prog label .t { font-weight: 400; }
+.tf-prog { margin-top: 0.5rem; }
 .tf-prog .tf-c:not(:empty) { margin-top: 0.4rem; }
 .tf-prog .tf-row .tf-c { margin-top: 0; }
 .tf-prog p { margin: 0.8rem 0 0; font-size: 0.88rem; line-height: 1.45; }
 .tf-plan { font-weight: 600; }
 .tm-c { display: block; color: var(--ink); }
 .tm-px + i + .tm-c { margin-top: 0; }
-.tf-now { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; font-size: 0.92rem; position: sticky; bottom: 0; z-index: 2; max-width: none; margin: 1rem 0 0; padding: 0.55rem 0; background: var(--paper); border-top: 1px solid var(--rule); }
+/* How many so far, at the foot of the screen while the list is still below it (app.js says when: .below). */
+.tf-now { display: none; }
+.tf-now.below { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: center; font-size: 0.95rem; position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; max-width: none; margin: 0; padding: 0.55rem var(--pad); background: var(--paper); border-top: 2px solid var(--ink); }
+.tf-now span { font-weight: 700; margin-right: auto; }
 
 /* Above the list: how many, and in what order. */
-.tm-top { margin-top: 1.4rem; scroll-margin-top: 0.6rem; }
+.tm-top { margin-top: 1.1rem; scroll-margin-top: 0.6rem; }
 .tm-topline { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; }
 .tm-top h2 { font-size: 1.3rem; font-stretch: 87.5%; margin: 0; }
 .tm-top h2:focus { outline: none; }
-.tm-top .tf-row { margin: 0.5rem 0 0.9rem; }
+.tm-top .tf-row { margin: 0.45rem 0 0.9rem; }
+.tm-top .tf-c { align-items: center; }
+.tm-top .tf-n { margin: 0 0.15rem 0 0; }
+/* What's in your timetable so far, at the foot of the screen while you go down the list. */
+.tm-cart { position: sticky; bottom: 0; z-index: 2; max-width: none; margin: 1.2rem 0 0; padding: 0.55rem 0; background: var(--paper); border-top: 2px solid var(--ink); }
+.tm-cart a { display: flex; gap: 0.6rem; align-items: baseline; text-decoration: none; white-space: nowrap; }
+.tm-cart b { flex: none; }
+.tm-cart span { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--muted); }
+.tm-cart i { flex: none; margin-left: auto; font-style: normal; font-weight: 700; }
 
 /* Subjects, by faculty: a contents list, each one opening into its courses. */
 .tm-f > h2 { color: var(--ink); }
@@ -111,14 +121,10 @@
 /* Beside the list, the count is above it already, and the order goes on the same line. */
 @supports (container-type: inline-size) {
   @media (min-width: 68rem) {
-    #tm-now { display: none; }
+    #tm-now.below, .tm-under { display: none; }
+    .tm-side { display: flex; }
     .sheet > .tm-top { margin-top: 0; }
   }
 }
-@container sheet (min-width: 50rem) {
-  .tm-top .tf-row { display: flex; gap: 0.7rem; align-items: baseline; }
-  .tm-top .tf-n { margin: 0; }
-}
 .tm-res > p { margin: 1rem 0 0; }
 .tm-foot { margin-top: 2.2rem; padding-top: 0.8rem; border-top: 1px solid var(--rule); }
-[data-tm][hidden], .tf-prog input[hidden], .tm-res[hidden], #tm-all[hidden], .tm-top[hidden], .tm-acts[hidden], .tf-now[hidden], .tf-now [hidden], #tm-more[hidden] { display: none; }

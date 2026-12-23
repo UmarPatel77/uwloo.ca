@@ -1423,7 +1423,7 @@ export function pathwaysPage({ cat, builtAt, version, curTerm }) {
   const body = `<div class="pw" id="pathways" data-v="${esc(version)}" data-term="${esc(curTerm)}">
 <header class="pw-head">
   <h1>Pathways</h1>
-  <p class="lede">Map out your whole degree, term by term: pick your plans and fill in their courses, then make it yours. See what each course counts toward, and what you’d still need for anything else.</p>
+  <p class="lede">Your degree, term by term: what each course counts toward, and what’s left.</p>
   ${giveNote('You’re a Genius')}
 </header>
 <noscript><p class="pl-msg">Pathways needs JavaScript. Every program’s requirements are on its page under <a href="/programs/">Programs</a>.</p></noscript>

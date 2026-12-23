@@ -4,7 +4,7 @@
 //   a subject page's "Changed in 2026–27" list, a course page's note and its list of calendar versions.
 import { kindOf, phrases } from './changes.mjs';
 import { FACULTY_NAMES } from './opendata.mjs';
-import { split, stacks } from './layout.mjs';
+import { finder, jumpTo, split, stacks } from './layout.mjs';
 import { giveNote, shell } from './render.mjs';
 import { esc, fmtCode, hrefFor, slug } from './requisites.mjs';
 import { num } from './fmt.mjs';
@@ -87,7 +87,11 @@ function lines(list, known, { id = true } = {}) {
   const rows = list.filter((e) => !reqsOnly(e)).map((e) => line(e, known, { id }));
   if (!quiet.length) return rows.join('');
   const link = codeLink(known);
-  const one = (e) => link(e.code).replace(/^<(a|span) /, (m, tag) => `<${tag} ${id ? `id="${esc(e.code)}" ` : ''}title="${esc(`${e.title}: ${entryText(e)}`)}" `);
+  // "CS 105, 106, 114": the subject is the list's own, so it's said once.
+  const one = (e, i) =>
+    link(e.code)
+      .replace(/^<(a|span) /, (m, tag) => `<${tag} ${id ? `id="${esc(e.code)}" ` : ''}title="${esc(`${e.title}: ${entryText(e)}`)}"${i ? ` aria-label="${esc(fmtCode(e.code))}"` : ''} `)
+      .replace(`>${esc(fmtCode(e.code))}<`, (m) => (i ? `>${esc(fmtCode(e.code).split(' ')[1])}<` : m));
   const search = `${quiet.map((e) => `${e.code} ${fmtCode(e.code)}`).join(' ')} requisites prerequisites corequisites antirequisites changed`.toLowerCase();
   return `${rows.join('')}<li class="reqs" data-s="${esc(search)}"><span class="ct">Requisites changed${rows.length ? ', nothing else' : ''}</span> <span class="cw">${quiet.map(one).join(', ')}</span></li>`;
 }
@@ -117,6 +121,7 @@ export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf 
     .map((f) => ({ f, name: f ? FACULTY_NAMES[f] : 'Other subjects', subjects: subjects.filter((s) => (facultyOf(s) ?? null) === f) }))
     .filter((g) => g.subjects.length);
   const one = groups.length === 1 && !groups[0].f; // no faculties to go by (a build without Open Data): one list
+  const facId = (g) => `fac-${g.f ?? 'other'}`;
   const subjectHtml = (s) => {
     const list = bySubject.get(s);
     const page = d.to.pageSubjects?.has(s) ? `/${d.to.yearCode}/${slug(s)}/` : null;
@@ -133,43 +138,21 @@ export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf 
   ${yearsNav(diffs, d)}
 </header>
 ${note ? `<p class="t chg-note">${note}</p>` : ''}
-${all.length ? `<div class="pfilter"><label for="cf">Filter</label><input id="cf" type="search" placeholder="geog, 416, units, new, gone…" autocomplete="off" spellcheck="false"></div>
-<nav class="tm-jump chg-jump" aria-label="Subjects">${groups.flatMap((g) => g.subjects).sort().map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</nav>` : ''}`,
+${all.length ? `${finder('.chg li', '.chg-keys, .chg-fac, .chg-subj', 'geog, 416, units, new, gone…')}
+${one ? '' : jumpTo('Faculties', groups.map((g) => [facId(g), esc(g.name), g.subjects.reduce((n, s) => n + bySubject.get(s).length, 0)]))}
+<nav class="chg-jump" aria-label="Subjects">${groups.flatMap((g) => g.subjects).sort().map((s) => `<a href="#${esc(s)}">${esc(s)}</a>`).join(' ')}</nav>` : ''}`,
     `${
   key.length
-    ? `<section aria-labelledby="key-h"><h2 id="key-h">Check these against your plan</h2>
+    ? `<section class="chg-keys" aria-labelledby="key-h"><h2 id="key-h">Check these against your plan</h2>
 <p class="t">Courses worth a different number of units, or no longer listed under one of their subjects. If your plan counts one, ask your advisor how it counts for you: which calendar’s rules you follow depends on when you started.</p>
 <ul class="chg chg-key">${key.map((e) => line(e, known, { id: false })).join('')}</ul></section>`
     : ''
 }
 ${all.length ? `<h2 id="all-h">Every change, by subject</h2>
-${groups.map((g) => `<section class="chg-fac${g.f ? ` f-${g.f}` : ''}">${one ? '' : `<h2 class="chg-fach">${esc(g.name)}</h2>`}${g.subjects.map(subjectHtml).join('')}</section>`).join('\n')}
-<p class="none" id="cnone" hidden>No change matches.</p>` : ''}
+${groups.map((g) => `<section class="chg-fac${g.f ? ` f-${g.f}` : ''}">${one ? '' : `<h2 class="chg-fach" id="${facId(g)}">${esc(g.name)}</h2>`}${g.subjects.map(subjectHtml).join('')}</section>`).join('\n')}` : ''}
 <p class="t chg-foot">Compared by uwloo from the calendars themselves; the <a href="/${d.to.yearCode}/">${esc(d.to.label)} calendar</a> is the authority. A course’s own page lists every calendar it’s been in. <a href="/changes/">How this is made, and other years</a>.</p>
 <p class="t chg-data">This page as data: <a href="/changes/${d.to.yearCode}.json">${d.to.yearCode}.json</a> · <a href="/changes/#data-h">what’s in it</a></p>`,
-  ) + `
-${all.length ? `<script type="module">
-const box = document.getElementById('cf');
-const items = [...document.querySelectorAll('.chg-key li, .chg-subj li')];
-const jumps = new Map([...document.querySelectorAll('.chg-jump a')].map((a) => [a.getAttribute('href').slice(1), a]));
-const first = document.querySelector('.chg-key')?.parentElement;
-const apply = () => {
-  const words = box.value.toLowerCase().split(/\\s+/).filter(Boolean);
-  for (const li of items) li.hidden = !words.every((w) => li.dataset.s.includes(w));
-  const none = (el) => ![...el.querySelectorAll('li')].some((li) => !li.hidden);
-  if (first) first.hidden = none(first);
-  for (const s of document.querySelectorAll('.chg-subj')) {
-    s.hidden = none(s);
-    if (jumps.has(s.id)) jumps.get(s.id).hidden = s.hidden;
-  }
-  for (const f of document.querySelectorAll('.chg-fac')) f.hidden = none(f);
-  document.getElementById('cnone').hidden = items.some((li) => !li.hidden);
-};
-box.addEventListener('input', apply);
-// /changes/2627/?q=geog starts filtered.
-const q = new URLSearchParams(location.search).get('q');
-if (q) { box.value = q; apply(); }
-</script>` : ''}`;
+  );
   return shell({
     title: `What ${d.pending ? 'changes' : 'changed'} in the ${d.to.label} calendar | uwloo`,
     description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars: units, cross-listings, new codes, courses gone, titles and requisites, by subject.`,
@@ -192,7 +175,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
   const body = split(
     `<header class="cal-head">
   <h1>Calendar Changes</h1>
-  <p>What changed in each Undergraduate Calendar, course by course: units, cross-listings, codes, titles, requisites and consent to enrol.</p>
+  <p>What’s new, gone, renumbered or worth different units in each Undergraduate Calendar, course by course.</p>
   ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
 <ul class="plinks chg-years">${rows}</ul>`,
@@ -258,7 +241,8 @@ export function programChangesSection(d, codes, known, most = 8) {
   if (!d) return '';
   const year = `<a href="/changes/${d.to.yearCode}/">${d.pending ? 'What changes' : 'What changed'} in ${esc(d.to.label)}</a>`;
   const list = [...new Set(codes)].map((c) => d.items.get(c)).filter((e) => e && felt(e)).sort(byCode);
-  if (!list.length) return `<p class="chg-link t">None of the courses it names ${d.pending ? 'changes' : 'changed'} units or codes in ${esc(d.to.label)}. ${year}</p>`;
+  // (Nothing changed for it: nothing to say.)
+  if (!list.length) return '';
   return `<section class="subj-chg" aria-labelledby="pc-h"><h2 id="pc-h">${plural(list.length, 'course')} it names ${d.pending ? (list.length === 1 ? 'changes' : 'change') : 'changed'} in ${esc(d.to.label)}</h2>${d.pending ? `<p class="t">In effect ${effective(d.to)}.</p>` : ''}
 <ul class="chg">${list.slice(0, most).map((e) => line(e, known, { id: false })).join('')}</ul>
 <p class="t">${list.length > most ? `And ${list.length - most} more. ` : ''}${year} <span class="t">· A plan follows the calendar of the year you started or declared it: ask your advisor how a changed course counts for you.</span></p></section>`;
@@ -280,15 +264,20 @@ export function courseChangeNote({ code, into, intoDiff, out, outDiff, next, nex
     const words = next.state === 'gone' ? (next.how ? entryWords(next, known) : 'it leaves the calendar') : entryWords(next, known);
     bits.push(`<p class="chg-note"><b>Changing in ${esc(nextDiff.to.label)}</b> (in effect September 1, ${nextDiff.to.start}): ${words}.${more(nextDiff)}</p>`);
   }
-  if (into && (into.state === 'same' || into.was || into.of)) bits.push(`<p class="chg-note"><b>${intoDiff.pending ? 'Changing' : 'Changed'} in ${esc(intoDiff.to.label)}${when(intoDiff)}:</b> ${entryWords(into, known)}.${more(intoDiff)}</p>`);
+  if (into && (into.state === 'same' || into.was || into.of) && !reqsOnly(into)) bits.push(`<p class="chg-note"><b>${intoDiff.pending ? 'Changing' : 'Changed'} in ${esc(intoDiff.to.label)}${when(intoDiff)}:</b> ${entryWords(into, known)}.${more(intoDiff)}</p>`);
   else if (into?.state === 'new' && intoDiff.to.status !== 'future') bits.push(`<p class="chg-note"><b>New in ${esc(intoDiff.to.label)}${when(intoDiff)}.</b>${more(intoDiff)}</p>`);
   return bits.join('\n');
 }
+
+/** Requisites changed and nothing else: the parts, for a tag beside each one's heading. {parts: ['anti'], text, href} */
+export const courseChangeTag = ({ code, into, intoDiff }) =>
+  into && reqsOnly(into) ? { parts: into.reqs, text: `${intoDiff.pending ? 'changing' : 'changed'} in ${intoDiff.to.label}`, href: `/changes/${intoDiff.to.yearCode}/#${code}` } : null;
 
 /** For a page of a course that's in no calendar uwloo builds pages from: where it went, when a comparison knows. */
 export function carriedOnNote(code, gone, known) {
   if (!gone?.entry.how) return '';
   const e = gone.entry;
-  const where = e.how === 'renumbered' ? `It became ${e.to.map(codeLink(known)).join(' and ')}` : `The course carried on as ${e.to.map(codeLink(known)).join(' and ')} (this listing of it was dropped)`;
-  return `<p class="chg-note">${where} in ${esc(gone.diff.to.label)}. <a href="/changes/${gone.diff.to.yearCode}/#${esc(code)}">${esc(gone.diff.to.label)} changes</a></p>`;
+  const to = e.to.map(codeLink(known)).join(' and ');
+  const where = e.how === 'renumbered' ? `<b>It’s ${to} now</b>, renumbered in` : `<b>It carries on as ${to}</b>: this listing of it was dropped in`;
+  return `<p class="chg-note">${where} ${esc(gone.diff.to.label)}. <a href="/changes/${gone.diff.to.yearCode}/#${esc(code)}">${esc(gone.diff.to.label)} changes</a></p>`;
 }

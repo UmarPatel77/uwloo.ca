@@ -623,7 +623,7 @@ const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,119}$/;
 const TICK_OK = /^[a-z0-9-]{1,120}:[\w.:|-]{1,80}$/; // "french-minor:0.2.1": a plan and a rule's place in it
 const GRADE_MARKS = new Set(['CR', 'NCR', 'WD', 'WF', 'INC', 'AEG', 'DNW', 'FTC', 'IP', 'NMR', 'MM', 'UR']);
 const isObj = (x) => x != null && typeof x === 'object' && !Array.isArray(x);
-const cleanCode = (x) => (typeof x === 'string' && CODE_OK.test(x) ? x : '');
+export const cleanCode = (x) => (typeof x === 'string' && CODE_OK.test(x) ? x : '');
 const cleanGrade = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) || GRADE_MARKS.has(v);
 
 /** Where a course is taken when it isn't at Waterloo, in a cell's override (away.js): "<school>:<its code there>". */

@@ -6,7 +6,7 @@
 
 const TAGS = /<[^>]+>/g;
 /** A heading's words: no counts or asides (.t) and no pills (.kd), which are for beside the heading itself. */
-const words = (h) => h.replace(/<span class="(?:t|kd[^"]*)"[^>]*>[\s\S]*?<\/span>/g, '').replace(TAGS, '').replace(/\s+/g, ' ').trim();
+const words = (h) => h.replace(/<(span|a) class="(?:t|kd[^"]*|chg-tag)"[^>]*>[\s\S]*?<\/\1>/g, '').replace(TAGS, '').replace(/\s+/g, ' ').trim();
 
 /** "On this page": a link to every <h2 id> in the sheet. Shown beside it only (a phone has the page's own order). */
 export function contents(sheet, min = 4) {
@@ -24,6 +24,20 @@ ${rail}${toc ? `\n${contents(sheet)}` : ''}
 ${sheet}
 </div>
 </div>`;
+
+/**
+ * A box that narrows a page's own list as you type; app.js does the narrowing. list: the lines' selector (a line is
+ * found by data-s, or its words); groups: what to hide once it has no line left; ask: the box's placeholder. code: an
+ * address a course code typed goes to instead (/exchange/cs488).
+ */
+export const finder = (list, groups, ask, { code = '' } = {}) =>
+  `<div class="pfilter"><label class="vh" for="pf">Narrow the list</label><input id="pf" type="search" placeholder="${ask}" autocomplete="off" autocapitalize="none" spellcheck="false" data-find="${list}" data-groups="${groups}"${code ? ` data-code="${code}"` : ''}><p class="t" id="pf-none" role="status" hidden></p></div>`;
+
+/** A list's groups as links with their counts: in a row on a phone, down the rail beside the list. groups: [[id, name, n]] */
+export const jumpTo = (label, groups) =>
+  groups.length < 2
+    ? ''
+    : `<nav class="jumps" aria-label="${label}">${groups.map(([id, name, n]) => `<a href="#${id}">${name}${n ? ` <span class="t">${n}</span>` : ''}</a>`).join('')}</nav>`;
 
 /** Where to cut a run of sections so its first part has a bit over half of the words (the first stack is the wider). */
 function halves(html) {
