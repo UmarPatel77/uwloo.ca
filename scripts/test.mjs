@@ -32,25 +32,65 @@ test('academic year codes', () => {
 const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs', 'math'], gradTerms: ['1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'] };
 const to = (p) => resolve(p, meta).to;
 
-test('the header: what most people come for, then a way to the rest, each marked on its own pages', async () => {
+test('the header: what most people come for, then More, which opens over the page you’re on', async () => {
   const { setNow, shell } = await import('./lib/render.mjs');
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
-  const links = (html) => [...html.matchAll(/<a class="nav-plan[^"]*" href="[^"]+"( aria-current="page")?>([A-Za-z]+)/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
+  const links = (html) => [...html.matchAll(/<(?:a|summary) class="nav-plan"(?: href="[^"]+")?( aria-current="\w+")?>([A-Za-z]+)/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
   assert.deepEqual(links(page('/cs135/')), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More']);
-  for (const p of ['/2627w/', '/0102f/', '/terms/']) assert.deepEqual(links(page(p)), ['Courses*', 'Timetable', 'Pathways', 'Programs', 'More'], p);
+  for (const p of ['/2627w/', '/0102f/']) assert.deepEqual(links(page(p)), ['Courses*', 'Timetable', 'Pathways', 'Programs', 'More'], p);
   assert.equal(links(page('/programs/h-economics/'))[3], 'Programs*');
-  for (const p of ['/exchange/', '/exchange/athabasca-university/', '/cpa/', '/changes/2627/', '/topics/', '/support/']) assert.deepEqual(links(page(p)), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More*'], p);
+  for (const p of ['/exchange/', '/exchange/athabasca-university/', '/cpa/', '/changes/2627/', '/topics/', '/terms/', '/support/']) assert.deepEqual(links(page(p)), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More*'], p);
   // Courses goes to the term people are choosing for, once the build has said which.
   assert.match(page('/'), /<a class="nav-plan" href="\/terms\/">Courses<\/a>/);
   setNow({ term: '1271', name: 'Winter 2027', href: '/2627w/' });
   assert.match(page('/'), /<a class="nav-plan" href="\/2627w\/">Courses<\/a>/);
   setNow(null);
+  // More is a panel in the page, not a link to somewhere else: the rest of the site by what you'd want it for, each
+  // under the name its page has, and the colours. It opens without JavaScript, and /#more opens it (site/app.js).
+  const menu = /<details class="menu" id="more">.*?<\/details>/.exec(page('/cs135/'))[0];
+  assert.doesNotMatch(page('/cs135/'), /href="\/#more"/);
+  assert.deepEqual([...menu.matchAll(/<p>(\w+)<\/p>/g)].map((m) => m[1]), ['Find', 'Plan', 'uwloo']);
+  assert.deepEqual([...menu.matchAll(/<a href="([^"]+)">([^<]+)<small>[^<]+<\/small>/g)].map((m) => [m[1], m[2]]), [['/topics/', 'Topics Courses'], ['/terms/', 'Past Terms'], ['/programs/grad/', 'Graduate Programs'], ['/exchange/', 'Exchange and Transfer'], ['/changes/', 'Calendar Changes'], ['/support/', 'Support uwloo']]);
+  assert.match(page('/changes/2627/'), /<a href="\/changes\/" aria-current="page">Calendar Changes/, 'where you are, in it too');
+  assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /<a href="\/changes\/">Calendar Changes/, 'a page with no path of its own');
+  const app = readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
+  assert.match(app, /location\.hash === '#more'\) menu\.open = true/);
   // The box is the search, so there's no link to a second one; the home page has its own, and hides this one.
   assert.doesNotMatch(page('/cs135/'), /href="\/search\/"/);
   assert.match(page('/'), /<body class="home">/);
   assert.match(readFileSync(new URL('../site/style.css', import.meta.url), 'utf8'), /\.home \.jump \{ display: none; \}/);
-  assert.match(page('/cs135/'), /<nav class="nav" aria-label="Sections"><a class="nav-plan"[\s\S]*<a class="nav-plan" href="\/#more">More<\/a><\/nav>\n  <form class="jump"/, 'the five in a nav of their own, so a narrow window can give them a row');
-  assert.match(page('/cs135/'), /<label class="vh" for="q">A course code, or what a course is about<\/label>/, 'the box takes words as well: they go to the search');
+  assert.match(page('/cs135/'), /<nav class="nav" aria-label="Sections"><a class="nav-plan"[\s\S]*<\/details><\/nav>\n  <form class="jump"/, 'the five in a nav of their own, so a narrow window can give them a row');
+  assert.match(page('/cs135/'), /<label class="vh" for="q">A course code, or what a course is about<\/label>\n    <input id="q" name="q" placeholder="Search courses"/, 'the box takes words as well: they go to the search');
+  assert.match(page('/cs135/'), /<footer>[\s\S]*Rebuilt daily; last [A-Z][a-z]{2}/, 'how often, and when last');
+});
+
+test('the header stays as you scroll, and what sticks to the top sits under it', () => {
+  const css = ['style.css', 'pathways/app.css', 'terms/app.css', 'timetable/planner.css', 'search/app.css'].map((f) => [f, readFileSync(new URL(`../site/${f}`, import.meta.url), 'utf8')]);
+  const all = css.map(([, t]) => t).join('\n');
+  assert.match(css[0][1], /\.bar \{\n  position: sticky;\n  top: 0;/);
+  assert.match(css[0][1], /:where\(main\) :where\(\[id\], a, button, input, select, textarea, summary\) \{ scroll-margin-top: calc\(var\(--bar\) \+ 0\.75rem\); \}/, 'a jump down the page lands below it');
+  for (const m of all.matchAll(/scroll-margin-top: ([^;]+);/g)) assert.match(m[1], /^calc\(var\(--bar\) \+ [\d.]+rem\)$/, 'and one with its own distance counts from under it');
+  assert.doesNotMatch(all, /scroll-padding-top/, 'which would nudge the page whenever a link in the header has the focus');
+  for (const [, sel, rule] of all.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*position: sticky[^{}]*)\}/g)) {
+    // (The grid's own headings stick inside the grid's box.)
+    if (sel.trim() === '.bar' || /\.pw-grid/.test(sel) || /bottom: 0/.test(rule)) continue;
+    assert.match(rule, /top: var\(--bar\)/, sel.trim());
+    if (/max-height/.test(rule)) assert.match(rule, /max-height: calc\(100vh - var\(--bar\)\)/, sel.trim());
+  }
+});
+
+test('colour and type say one thing each: yellow is where you are, condensed is a title or a code', () => {
+  // (What the page looked like to a student it was shown to, Dec 2026: "too many highlight colours competing", and
+  // "don't overuse the condensed bold font".)
+  const rules = (f) => [...readFileSync(new URL(`../site/${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim().replace(/\s+/g, ' '), m[2]]);
+  const yellow = { 'style.css': [/^:root/, /:focus-visible$/, /^\.mark$/, /\[aria-current\]$/, /^\.give-bmc$/, /^\.strip li\.now$/], 'pathways/app.css': [/^:root/, /^\.pw-ovrtag$/, /^0%$/, /focus-visible/], 'timetable/planner.css': [/^tr\.pl-flash/], 'terms/app.css': [], 'search/app.css': [] };
+  for (const [f, ok] of Object.entries(yellow)) for (const [sel, rule] of rules(f)) if (/--gold\b/.test(rule)) assert.ok(ok.some((re) => sel.split(', ').every((x) => re.test(x))), `${f}: ${sel} is yellow`);
+  const narrow = /font-stretch: (?:6|7|8)\d(?:\.\d)?%/;
+  const codes = { 'style.css': [/^\.mark$/, /h1/, /^\.code$/, /^\.cc$/, /^\.nav-plan$/, /^\.give$/], 'pathways/app.css': [/h1$/, /^\.pw-(?:in|chip|old|new|cr b|dc b|opt b|chg li a|presugg li b)$/, /^\.pw \.pw-exc$/, /tchart/], 'timetable/planner.css': [/h1$/, / b$/, /tbody th$/], 'terms/app.css': [], 'search/app.css': [/h1$/, /^\.sx-code$/] };
+  for (const [f, ok] of Object.entries(codes)) for (const [sel, rule] of rules(f)) if (narrow.test(rule)) assert.ok(ok.some((re) => sel.split(', ').some((x) => re.test(x))), `${f}: ${sel} is condensed`);
+  // A faculty's name has the colour its courses' codes do, wherever both are: that's the key.
+  const style = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
+  for (const re of [/\.fac \{[^}]*color: var\(--fac\)/, /\.home-f h3 \{[^}]*color: var\(--fac\)/, /\.home-f \.cc \{ color: var\(--fac\)/, /\.chg-fach \{[^}]*color: var\(--fac\)/, /\.entry h2 \.cc \{[^}]*color: var\(--fac\)/]) assert.match(style, re);
 });
 
 test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of every page, on the home page and at /support/', async () => {
@@ -67,7 +107,7 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   }
   // The header's come last, after the box; a phone shows the drawings alone, so each link names itself.
   assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><button type="button" class="theme" data-theme-flip[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><\/button><\/span>\n<\/header>/);
-  assert.match(part(page, '<footer>', '</footer>'), /<a href="\/support\/">Support uwloo<\/a><\/p>\n  <p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span><\/p>/);
+  assert.match(part(page, '<footer>', '</footer>'), /\n  <p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span><\/p>/);
   assert.match(giveLinks(), /<span>Sponsor<\/span>/);
   assert.match(giveLinks({ long: true }), /<span>Sponsor on GitHub<\/span>/);
   const ctx = { builtAt: new Date('2026-12-01'), version: 'v' };
@@ -80,18 +120,33 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   assert.ok(support.includes('salook.pl?level=under&amp;sess=[4#’s]&amp;subject=[subj]</pre>'));
   assert.match(support, /I hope you have a ‘study room’ so-to-speak where you don’t feel constantly agitated\.<\/p>\n<p>I’ve actually cut out coffee I can’t lie, <a href="https:\/\/buymeacoffee\.com\/umarhq">buymeacoffee<\/a> will go \(after credit cards\) towards opulence i\.e\. clothes, and bootstrapping more projects for society\. Oh and books\.<\/p>\n<\/section>/, 'where Buy Me a Coffee goes, right after');
   assert.match(support, /<link rel="canonical" href="https:\/\/uwloo\.ca\/support\/"/);
-  const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], courseCount: 10 });
-  assert.match(home, /<section id="more"[\s\S]*<a href="\/support\/">Support uwloo<\/a> <span>Free, no ads, nothing to sign up for\. If it saved you time: <span class="give-set"><a class="give give-gh"/);
+  const home = homePage({ ...ctx, current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [] });
+  assert.match(home, /<h2 id="give-h"><a href="\/support\/">Support uwloo<\/a><\/h2><p>Free, no ads, nothing to sign up for\. If it saved you time: <span class="give-set"><a class="give give-gh"/);
   for (const p of ['/sponsor', '/sponsors/', '/donate', '/coffee', '/bmc', '/bmac', '/tip', '/support/anything']) assert.equal(to(p), '/support/', p);
 });
 
-test('every page links the rest of the site from its footer, under the names those pages have', async () => {
-  const { shell } = await import('./lib/render.mjs');
-  const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
-  const foot = /<p class="foot-links">(.*)<\/p>/.exec(page('/cs135/'))[1];
-  assert.deepEqual([...foot.matchAll(/<a href="([^"]+)">([^<]+)/g)].map((m) => [m[1], m[2]]), [['/exchange/', 'Exchange and Transfer'], ['/changes/', 'Calendar Changes'], ['/topics/', 'Topics Courses'], ['/programs/grad/', 'Graduate Programs'], ['/terms/', 'Past Terms'], ['/support/', 'Support uwloo']]);
-  assert.match(page('/cs135/'), /<footer>[\s\S]*Rebuilt daily; last [A-Z][a-z]{2}/, 'how often, and when last');
-  assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /href="\/changes\/">Calendar Changes/, 'a page with no path of its own');
+test('the home page: what uwloo is, a box to search with, and the term people are choosing for', async () => {
+  const { homePage } = await import('./lib/render.mjs');
+  const { nextDates, quickPicks } = await import('./lib/termpages.mjs');
+  const dates = [['Classes begin', '', '2027-01-11', '2027-01-11', ''], ['Add Period ends', '', '2027-01-22', '2027-01-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
+  assert.equal(nextDates(dates, new Date('2026-12-24T12:00:00Z')), 'Classes start Jan 11. Last day to add is Jan 22.');
+  assert.equal(nextDates(dates, new Date('2027-01-15T12:00:00Z')), 'Last day to add is Jan 22. Exams are Apr 15 to Apr 29.', 'the next two');
+  assert.equal(nextDates([], new Date('2027-01-15T12:00:00Z')), '');
+  // What's asked for most, each with how many the term's page will show for it; one with none isn't offered.
+  const courses = ['CS100', 'CS135', 'CS240'].map((code) => ({ code, rows: [['LEC 001', 100, 90, '', '', '']] }));
+  const facts = (c) => ({ meets: [{ slots: [[1, 600, 680]], online: false, room: 10 }], needs: { kind: c === 'CS240' ? 'courses' : 'none' }, flow: { easy: c === 'CS100' ? 0.9 : 0.2, liked: 0.5, useful: 0.5, ratings: 50 }, units: 0.5, lists: 0, topics: [] });
+  const picks = quickPicks({ term: '1271', courses, source: { kind: 'live' }, facts });
+  assert.deepEqual(picks, [{ href: '/2627w/?easy', label: 'Easy', n: 1 }, { href: '/2627w/?nopre', label: 'No prereqs', n: 2 }, { href: '/2627w/?open', label: 'Open seats', n: 3 }]);
+  assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
+  const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11.', picks });
+  const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
+  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Plan Your Courses at Waterloo<\/h1>\n<p class="lede">A free, unofficial course planner for Waterloo students\.<\/p>\n<form class="go"/);
+  assert.match(main, /<input id="home-q" name="q" placeholder="cs 135, calculus, film…"[^>]*>\n  <button type="submit">Search<\/button>/);
+  assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t">Classes start Jan 11\.<\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
+  assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027"><span data-yours="timetable">Plan one term in <a href="\/timetable\/">Timetable<\/a>\.<\/span> <span data-yours="pathways">Plan your whole degree in <a href="\/pathways\/">Pathways<\/a>\.<\/span><\/p>/, 'what the header’s two names are, until there’s something of yours in them');
+  assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
+  assert.doesNotMatch(main, /id="more"|<a href="\/(?:programs|exchange|topics|changes)\//, 'no list of links the header has already');
+  assert.doesNotMatch(home, /<title>[^<]*short/i, 'a course planner, not a link shortener');
 });
 
 test('page titles are in title case, and the home page keeps the CPA list out of the way', async () => {
@@ -100,9 +155,8 @@ test('page titles are in title case, and the home page keeps the CPA list out of
   const small = /^(?:a|and|at|by|in|of|on|the|to|what|uwloo(?:’s)?)$/;
   for (const f of (await readdir('scripts/lib')).filter((x) => x.endsWith('.mjs'))) {
     const src = await readFile(`scripts/lib/${f}`, 'utf8');
-    for (const [, h] of src.matchAll(/<h1(?: class="vh")?>([^`\n]*?)<\/h1>/g)) {
+    for (const [, h] of src.matchAll(/<h1>([^`\n]*?)<\/h1>/g)) {
       const words = h.replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ').split(/[^\p{L}’]+/u).filter(Boolean);
-      if (/class="vh"/.test(src.slice(src.indexOf(h) - 20, src.indexOf(h)))) continue; // read aloud, never shown
       assert.deepEqual(words.filter((w) => /^\p{Ll}/u.test(w) && !small.test(w)), [], `${f}: ${h}`);
     }
   }
@@ -1167,7 +1221,7 @@ test('links: found links render on course pages', async () => {
   ];
   const sec = resourcesSection('CS341', [], { known: new Set(['CS341']), repo: 'me/repo', found });
   assert.doesNotMatch(sec, /Around the web|>Remove</, 'a list alone needs no second heading; one line at the end of the page takes requests');
-  assert.match(sec, /<a href="\/about\/links\/">link finder<\/a>: each page names CS 341\./);
+  assert.match(sec, /Links are from uwloo’s <a href="\/about\/links\/">link finder<\/a>\./);
   assert.ok(sec.indexOf('CS 341: Algorithms') < sec.indexOf('CS 341 &lt;notes&gt;'), 'the course website first');
   assert.match(sec, /from <a href="https:\/\/example\.com\/">Ana Lee’s site<\/a>, CS webring/);
   assert.match(sec, /posted on <a href="https:\/\/www\.reddit\.com\/r\/uwaterloo\/comments\/abc\/">r\/uwaterloo<\/a> Mar 2016/);
@@ -2254,11 +2308,11 @@ test('programs: prose links, and the pages', () => {
   const page = PR.programPage({ p: minor, programs: progs, combos: new Map(), cat, known, builtAt: new Date('2026-11-25T12:00:00Z'), version: 'v' });
   assert.match(page, /<link rel="canonical" href="https:\/\/uwloo\.ca\/programs\/economics-minor\/">/);
   assert.match(page, /<h2 id="dec-h">Declaring<\/h2>/);
-  assert.match(page, /Nothing in the calendar’s table of invalid credential combinations/);
+  assert.match(page, /<p class="none">Nothing listed\. The <a href="\/programs\/combinations\/">general rules<\/a> still apply/);
   assert.match(page, /catalog#\/programs\/p1">Economics Minor<\/a>/);
   const index = PR.programsIndexPage({ programs: progs, cat, builtAt: new Date(), version: 'v' });
   assert.match(index, /<span class="pbase">Economics<\/span> <a class="pv" href="\/programs\/4g-economics\/" title="Economics \(Bachelor of Arts - Four-Year General\)">Four-Year General<\/a> · <a class="pv" href="\/programs\/h-economics\/" title="Economics \(Bachelor of Arts - Honours\)">Honours<\/a>/);
-  assert.match(index, /1 minor/);
+  assert.match(index, /<p>Requirements for every undergrad program, [^<]+\.<\/p>/);
 });
 
 test('programs: degree names, renamed specializations, and the "and Financial Management" rule', () => {
@@ -2405,7 +2459,7 @@ test('programs and pathways: the calendar’s general rules on combining credent
   assert.match(PR.programPage({ p: minor, programs: progs, combos: byProgram, on: { name: 'Winter 2027', href: '/2627w/' }, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' }), /<a class="plan-btn" href="\/2627w\/\?p=[a-z-]+" title="What counts toward it in Winter 2027">Winter 2027 courses<\/a>/);
   const page = PR.programPage({ p: minor, programs: progs, combos: byProgram, cat: { label: '2026–27', pageUrl: 'x' }, known: new Set(), builtAt: new Date(), version: 'v' });
   assert.match(page, /<li>A minor in the same subject as a major <span class="t">\(<a href="\/programs\/h-economics\/">Economics \(Bachelor of Arts - Honours\)<\/a>, <a href="\/programs\/3g-economics\/">/);
-  assert.match(page, /From the calendar’s <a href="\/programs\/combinations\/">general rules on combining credentials<\/a>/);
+  assert.match(page, /From the calendar’s <a href="\/programs\/combinations\/">general rules<\/a>\. Confirm with an advisor/);
   assert.equal(PW.pathwaysPrograms({ programs: progs, combos: byProgram }).find((p) => p.c === 'Economics Minor').cant, undefined);
 });
 
@@ -2587,11 +2641,11 @@ test('every plan’s rules in words, as courses: program, course and subject pag
 
   const prog = (slug, name, type) => ({ slug, name, type });
   const counts = countsSection('ECON361', [], { label: '2026–27' }, [{ p: prog('economics-minor', 'Economics Minor', 'Minor'), rules: ['Complete 2.0 additional units of ECON courses at the 200-level or above'] }]);
-  assert.match(counts, /Rules in words it fits <span class="t">1<\/span>/);
+  assert.match(counts, /Fits a rule in <span class="t">1<\/span>/);
   assert.match(counts, /Economics Minor<\/a> <span class="t">Minor · Complete 2.0/);
   assert.equal(countsSection('ECON999', [], { label: '2026–27' }, []), '');
   const sp = subjectPlansSection('ECON', [{ p: prog('economics-minor', 'Economics Minor', 'Minor'), named: 3, words: ['Complete 2.0 additional units of ECON courses at the 200-level or above'] }]);
-  assert.match(sp, /Programs built on ECON courses<\/h2> <span class="t">1: 1 minor</);
+  assert.match(sp, /Programs built on ECON courses<\/h2> <span class="t">1<\/span>/);
   assert.match(sp, /names 3 ECON courses; 2.0 additional units/);
   assert.match(sp, /href="\/pathways\/#show=economics-minor"/);
 });
@@ -2650,8 +2704,8 @@ test('graduate programs: names, pages, counts toward, Pathways’ list', async (
   assert.ok(list.every((g) => g.s && g.n && g.t && g.d));
   assert.ok(Object.values(ct).every((t) => t.startsWith('Title ')));
   const one = [...counts.entries()][0];
-  assert.match(countsSection(one[0], one[1], { label: 'Fall 2026' }, [], { grad: true }), /Graduate programs that name it, by the Fall 2026 Graduate Calendar\./);
-  assert.match(countsSection('ECON101', [{ p: { slug: 'h-economics', name: 'Economics (BA Honours)', type: 'Major' }, roles: ['Required'] }], { label: '2026–27' }), /Programs that name it, by the 2026–27 calendar\. <a href="\/pathways\/">Pathways<\/a> shows which of them it finishes for you\./);
+  assert.match(countsSection(one[0], one[1], { label: 'Fall 2026' }, [], { grad: true }), /By the Fall 2026 Graduate Calendar\./);
+  assert.match(countsSection('ECON101', [{ p: { slug: 'h-economics', name: 'Economics (BA Honours)', type: 'Major' }, roles: ['Required'] }], { label: '2026–27' }), /By the 2026–27 calendar\. <a href="\/pathways\/">Pathways<\/a> shows what it finishes for you\./);
 });
 
 test('pathways: overrides — counts as, what overlaps, who to ask', () => {
@@ -5083,7 +5137,7 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.equal(subjectChangesSection(d, 'CS', known), '<p class="chg-link t">Nothing uwloo compares changed for CS in 2026–27. <a href="/changes/2627/">What changed in other subjects</a></p>');
   assert.equal(subjectChangesSection(null, 'CS', known), '');
   // The line a year's own page carries, with its numbers.
-  assert.equal(yearChangesLink(d), '<p class="chg-link"><a href="/changes/2627/">What changed in 2026–27</a> <span class="t">against 2025–26: 1 course worth different units, 2 cross-listings added or dropped, 1 code renumbered, 1 course gone, and more</span></p>');
+  assert.equal(yearChangesLink(d), '<p class="chg-link"><a href="/changes/2627/">What changed in 2026–27</a> <span class="t">1 course worth different units, 2 cross-listings added or dropped</span></p>');
   assert.equal(yearChangesLink(null), '');
   // A program's page lists its own courses that changed in a way a plan can feel, and links the year either way.
   const prog = programChangesSection(d, ['AVIA416', 'GEOG416', 'AVIA470', 'MSE211', 'CS135', 'AVIA416'], known);
@@ -5123,9 +5177,9 @@ test('changelog: a course page’s note, a subject’s list and the year’s pag
   assert.equal(still.items.size, 0);
   assert.deepEqual(statWords(still), []);
   const quiet = changesYearPage({ diff: still, diffs: [d, still], known, builtAt: new Date('2027-12-01'), version: 'v' });
-  assert.match(quiet, /course by course\. Nothing that uwloo compares changed\./);
+  assert.match(quiet, /Course by course, against 2026–27\. Nothing that uwloo compares changed\./);
   assert.doesNotMatch(quiet, /Check these against your plan/);
-  assert.match(changesIndexPage({ diffs: [d, still], builtAt: new Date('2027-12-01'), version: 'v' }), /against 2026–27: nothing uwloo compares changed/);
+  assert.match(changesIndexPage({ diffs: [d, still], builtAt: new Date('2027-12-01'), version: 'v' }), /2027–28<\/a> <span class="t">nothing uwloo compares changed/);
   // Kinds left out are said on the page.
   d.skipped = [{ kind: 'listings', n: 900 }];
   assert.match(changesYearPage({ diff: d, diffs: [d], known, builtAt: new Date('2026-12-01'), version: 'v' }), /Not compared for this year: cross-listings\./);
@@ -5375,7 +5429,7 @@ test('topics: kept rows, merged by term, and what the site makes of them', async
   // /topics/.
   const page = topicsPage({ topics, curTerm: '1269', titleOf: (c) => titles[c], facultyOf: (c) => (c.startsWith('CS') ? 'mat' : 'eng'), sources: { 'cs-grad': { read: '2026-12-01' } }, official, builtAt: new Date(), version: 'v' });
   assert.match(page, /<li><span class="tpc"><a class="cc" href="\/cs886\/#topics-h">CS 886<\/a> <span class="t">SEM 001<\/span><\/span><span class="tpt"><a href="https:\/\/x\.ca\/886">Learning Theory<\/a><small>Advanced Topics in Artificial Intelligence<\/small><\/span><\/li>/);
-  assert.match(page, /<h3>Engineering<\/h3>[\s\S]*ECE 750[\s\S]*Topic 29/);
+  assert.match(page, /<h3 class="fac f-eng">Engineering<\/h3>\n<ul class="tpl f-eng">[\s\S]*ECE 750[\s\S]*Topic 29/);
   assert.match(page, /read 2026-12-01/);
   const bySubject = topicsPage({ topics, curTerm: '1269', titleOf: (c) => titles[c], facultyOf: () => null, subjectName: (s) => ({ CS: 'Computer Science' })[s], builtAt: new Date(), version: 'v' });
   assert.match(bySubject, /<h3>CS · Computer Science<\/h3>/, 'by subject when faculties aren’t known');
@@ -5879,7 +5933,7 @@ test('elsewhere: both faculties’ rows as one list, and what the site shows of 
   assert.match(school, /<b>GENE 22C<\/b> <span class="t el-note">complementary studies elective \(list C\)<\/span>/);
   assert.match(school, /Last taken January 2025, 2 times/);
   const hub = L.elsewherePage({ model: m, read: { math: '2026-12-08' }, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
-  assert.match(hub, /courses at 3 universities/);
+  assert.match(hub, /courses Waterloo has accepted from 3 other schools\./);
   assert.match(hub, /<h2 id="c-singapore">Singapore<\/h2>/);
   assert.match(hub, /<span class="kdn"><b class="kd kd-abroad">Abroad<\/b> \d+<\/span>/, 'a school by the kind of route, not by who listed it');
   assert.match(hub, /id="lop-h"/, 'the Letter of Permission, for /cpa/ to point at');
@@ -6262,10 +6316,10 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.match(page, /Clears a failed<\/th>/);
   assert.match(page, /<b>MATH 270<\/b><\/td><td><a class="cc" href="\/ae115\/">AE 115<\/a>, <a class="cc" href="\/cive115\/">CIVE 115<\/a>, <a class="cc" href="\/math115\/">MATH 115<\/a><\/td>/, 'a run of courses on one line');
   assert.match(page, /<span class="t el-when">PharmD: Calculus 1<\/span>/);
-  assert.match(page, /It runs the other way/);
+  assert.match(page, /It shows Athabasca sees the two as a match, not that Waterloo will\./);
   assert.match(page, /Decided for courses from September 2008/);
   const sec = L.elsewhereSection('MATH117', m.byCourse.get('MATH117'));
-  assert.match(sec, /1 course at 1 school\./, 'one course on two lists is one course');
+  assert.match(sec, /1 course at 1 school has counted as /, 'one course on two lists is one course');
   assert.equal(sec.match(/<tr><td>/g).length, 1);
   assert.match(sec, /<b>MATH 265<\/b><span class="t el-when"><b class="kd kd-lop">Letter of Permission<\/b> First-Year Engineering: clears a failed course, on a Letter of Permission<\/span><span class="t el-when"><b class="kd kd-prereq">PharmD prerequisite<\/b> Pharmacy: meets the same PharmD prerequisite \(Calculus 1\)<\/span><\/td>/);
   assert.match(sec, /From First-Year Engineering and Pharmacy\./);
@@ -6273,7 +6327,7 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.match(hub, /<h2 id="c-canada">Canada<\/h2>/);
   assert.match(hub, /<b class="kd kd-lop">Letter of Permission<\/b> 3<\/span> <span class="kdn"><b class="kd kd-prereq">PharmD prerequisite<\/b> 6<\/span> <span class="kdn"><b class="kd kd-theirs">Athabasca’s decision<\/b> 2<\/span>/, 'each school by the kinds of route it has');
   assert.match(hub, /id="rules-h">Each faculty’s rules/);
-  assert.match(hub, /It can’t be used for any Faculty of Mathematics course/);
+  assert.match(hub, /For any Faculty of Mathematics course, exchange is the way/);
   assert.match(hub, /School of Pharmacy: acceptable courses for PharmD admission<\/a> <span class="t">read 2026-12-08<\/span>/);
   assert.doesNotMatch(hub, /Engineering: course packages/, 'only the lists it has');
   for (const html of [page, sec, hub]) assert.doesNotMatch(html, /undefined|\[object/);
@@ -6353,10 +6407,10 @@ test('elsewhere: a course Laurier teaches says how to get into it', async () => 
   assert.match(hub, /<h2 id="laurier-h">At Laurier<\/h2>/);
   assert.match(hub, /a Laurier course ends in W: <a class="cc" href="\/bus231w\/">BUS 231W<\/a>, <a class="cc" href="\/econ120w\/">ECON 120W<\/a>\./, 'the calendar’s Laurier courses, in order');
   assert.match(hub, /<p class="also" id="toc-h">.*<a href="#laurier-h">At Laurier<\/a>/, 'in the contents');
-  assert.match(hub, /Laurier courses go by cross-registration instead \(<a href="#laurier-h">At Laurier<\/a>\)\./);
+  assert.match(hub, /Laurier courses use cross-registration instead \(<a href="#laurier-h">At Laurier<\/a>\)\./);
   const none = L.elsewherePage({ model: m, known, builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' });
   assert.doesNotMatch(none, /id="laurier-h"|href="#laurier-h"/, 'no Laurier courses given: no section, and no link to one');
-  assert.match(none, /Laurier courses go by cross-registration instead\./);
+  assert.match(none, /Laurier courses use cross-registration instead\./);
 });
 
 test('elsewhere: the monthly reader reads the other four lists too', async () => {
@@ -6658,7 +6712,7 @@ test('light or dark: a choice is applied before the page is drawn, and the style
   assert.ok(page.includes(THEME_BOOT) && page.indexOf(THEME_BOOT) < page.indexOf('rel="stylesheet"'), 'set before any stylesheet loads, so the other colours never flash');
   assert.match(THEME_BOOT, /localStorage\.getItem\('uwloo\.theme'\)/);
   assert.match(page, /<span class="give-set">.*<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours"/s);
-  assert.match(page, /<p class="theme-row">Light or dark: <button type="button" data-theme-set="" aria-pressed="true">Same as my device<\/button><button type="button" data-theme-set="light" aria-pressed="false">Light<\/button><button type="button" data-theme-set="dark" aria-pressed="false">Dark<\/button><\/p>\s*<\/footer>/);
+  assert.match(page, /<p class="theme-row">Colours <button type="button" data-theme-set="" aria-pressed="true" title="Same as my device">Auto<\/button> <button type="button" data-theme-set="light" aria-pressed="false">Light<\/button> <button type="button" data-theme-set="dark" aria-pressed="false">Dark<\/button><\/p><\/div><\/details>/, 'all three at the end of More');
   // Every dark rule comes twice with the same declarations: for the device's setting unless Light was picked, and
   // for Dark picked here.
   const decls = (block) => [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => `${m[1]}:${m[2].trim()}`);
@@ -6978,14 +7032,14 @@ test('a line of thanks at the top of Pathways, Exchange, Calendar Changes and th
   // Exchange: the line under its heading, then what's on the page, in the page's order.
   const L = await import('./lib/elsewhere.mjs');
   const hub = L.elsewherePage({ ...ctx, model: L.model({}) });
-  assert.match(hub, /<h1>Exchange and Transfer<\/h1>\n  <p>[^\n]*what each counted as here\.<\/p>\n  <p class="give-note"><span class="give-msg">Hope your time is wondrous and rewarding!<\/span>/);
+  assert.match(hub, /<h1>Exchange and Transfer<\/h1>\n  <p>[^\n]*other schools\.<\/p>\n  <p class="give-note"><span class="give-msg">Hope your time is wondrous and rewarding!<\/span>/);
   assert.match(hub, /<input id="pf" type="search"[^>]* data-find="\.el-schools li"[^>]* data-code="\/exchange\/">/, 'a school or country typed, or a course’s own list');
   const toc = /<p class="also" id="toc-h">.*<\/p>/.exec(hub)[0];
   assert.deepEqual([...toc.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]), ['how-h', 'rules-h', 'lists-h', 'work-h', 'src-h']);
   const at = (id) => hub.indexOf(`id="${id}"`);
   assert.ok(['schools', 'how-h', 'rules-h', 'lists-h', 'work-h', 'src-h'].every((id, i, a) => at(id) > 0 && (i === 0 || at(a[i - 1]) < at(id))), 'sections in that order');
   assert.match(hub, /<h2 id="work-h">On a work term or beside a study term\?<\/h2>\n<p>On a work term, Co-op allows one course besides your PD course/);
-  assert.match(hub, /exchange is the way, and a failed MATH, CS or STAT course is taken again at Waterloo\./);
+  assert.match(hub, /exchange is the way; a failed MATH, CS or STAT course is taken again at Waterloo\./);
 });
 
 test('pathways: XX credits count as courses of their subject (non-math, math, depth)', () => {
@@ -7427,7 +7481,7 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const top = page.slice(page.indexOf('class="tm-find"'), page.indexOf('<details class="tf-more tf-all">'));
   assert.deepEqual([...top.matchAll(/data-k="(\w+)"/g)].map((m) => m[1]), ['easy', 'liked', 'useful', 'online', 'nopre', 'open', 'noask']);
   assert.match(page, /<p class="tm-cart" id="tm-cart" hidden><a href="\/timetable\/\?t=1269"><\/a><\/p>/, 'what’s in your timetable, as you go down the list');
-  assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Rebuilt daily\. Not listed: 1 course by individual arrangement only/);
+  assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Not listed: 1 course arranged for one student\./);
   // A row: when it meets (in one piece), its seats and who they're for, ratings, and what it needs.
   const li = (c) => new RegExp(`<li><a class="cc" href="/${c}/.*?</li>`).exec(page)[0].replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
   assert.equal(li('cs135'), '<li><a class="cc" href="/cs135/#sec-1269">CS 135</a><span class="tm-t">Designing Functional Programs</span><span class="tm-w">TTh 10:00–11:20 am or online</span><span class="tm-s">20 of 450 open, all reserved<br>Easy 71% · liked 90% <span class="t">(1,234)</span></span><span class="tm-m">No prerequisites · <span class="tm-p">Topics: A; B; C<span class="tm-px">; D; E</span><i> and 2 more</i></span></span></li>');
@@ -7454,13 +7508,13 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const modules = T.termPage({ term: '1269', courses: [{ code: 'ACINTY600', rows: [['OLN 081', 9999, 12, '', '', '']] }], have, source: { kind: 'live' }, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
   assert.match(modules, /12 in it, no limit on seats/, 'Quest’s 9,999 isn’t a number of seats');
   const soon = T.termPage({ term: '1275', courses: [], have, source: null, titleOf: () => '', hrefOf: () => null, subjectName: () => null, builtAt: new Date(), version: 'v1' });
-  assert.match(soon, /Spring 2027’s classes aren’t out yet\./);
-  assert.match(soon, /what ran a year before: <a href="\/2526s\/">Spring 2026<\/a>/);
+  assert.match(soon, /Not out yet\. This page fills in once Waterloo lists Spring 2027’s classes\./);
+  assert.match(soon, /What ran a year before: <a href="\/2526s\/">Spring 2026<\/a>/);
   // The terms' own page, newest year first. The timetable links to its term's list instead of carrying them all.
   const idx = T.termsPage({ have, now: { name: 'Winter 2027', href: '/2627w/' }, builtAt: new Date(), version: 'v1' });
   assert.ok(idx.indexOf('2026–27') < idx.indexOf('2025–26'));
   assert.match(idx, /<li><span class="tm-y">2025–26<\/span> <span class="t">Fall<\/span> <span class="t">Winter<\/span> <span><a href="\/2526s\/">Spring<\/a><\/span><\/li>/);
-  assert.match(idx, /<a class="nav-plan" href="[^"]+" aria-current="page">Courses/);
+  assert.match(idx, /<h1>Past Terms<\/h1>/, 'under the name More has for it');
   const { plannerPage } = await import('./lib/planner.mjs');
   const tt = plannerPage({ terms: [{ term: '1269', name: 'Fall 2026', asOf: null, from: '2026-09-09', courses: 1 }], builtAt: new Date(), version: 'v1' });
   assert.match(tt, /<h1><span id="pl-name">Fall 2026<\/span> Timetable<\/h1>/);
@@ -7524,7 +7578,13 @@ test('course pages: what people ask first comes first', async () => {
   const page = R.coursePage({ ...base, sectionsByTerm: [sec('1269', false), sec('1271', true), sec('1275', false, true)] });
   const order = ['RATED', 'About it.', 'id="pre-h"', 'id="anti-h"', 'In the calendar’s own words', 'id="leads-h"', 'id="sec-1271"', 'id="sec-1269"', 'COUNTS', 'REVIEWS', 'THREADS', 'Ask for it to come down'].map((x) => page.indexOf(x));
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || order[i - 1] < x)), `in the order people ask: ${order}`);
-  assert.match(page, /<p class="facts">0\.50 units <span aria-hidden="true">·<\/span> Mathematics <span aria-hidden="true">·<\/span> <a href="\/2627\/cs\/">Computer Science<\/a>[^\n]*also SE 136<\/p>/);
+  assert.match(page, /<p class="facts">0\.50 units <span aria-hidden="true">·<\/span> <b class="fac">Mathematics<\/b> <span aria-hidden="true">·<\/span> <a href="\/2627\/cs\/">Computer Science<\/a>[^\n]*also SE 136<\/p>/);
+  // Between the courses either side of it, the subject, at this course.
+  const between = R.coursePage({ ...base, subjectHref: '/2627/cs/#CS136', beside: { prev: 'CS135', next: 'CS137' }, sectionsByTerm: [] });
+  assert.match(between, /<nav class="beside" aria-label="CS courses"><a href="\/cs135\/" rel="prev">← 135<\/a><a class="up" href="\/2627\/cs\/#CS136">Computer Science<\/a><a href="\/cs137\/" rel="next">137 →<\/a><\/nav>\n<header class="course-head">/);
+  assert.match(between, /<b class="fac">Mathematics<\/b>[^\n]*also SE 136<\/p>/, 'said once');
+  assert.doesNotMatch(between, /<p class="facts">[^\n]*Computer Science/);
+  assert.match(R.coursePage({ ...base, beside: { prev: null, next: 'CS137' }, sectionsByTerm: [] }), /aria-label="CS courses"><a class="up"/, 'the first has none before it');
   // The term you can get into is open; one that's over, or isn't out yet, waits under its heading.
   assert.match(page, /<section aria-labelledby="sec-1271">\s*<h2 id="sec-1271">Winter 2027 sections<\/h2>/);
   assert.match(page, /<details class="fold"><summary><h2 id="sec-1269">Fall 2026 sections<\/h2> <span class="t">1 lecture, 1 tutorial<\/span><\/summary>/);
@@ -7982,7 +8042,7 @@ test('term pages: who needs permission, and a preliminary term', async () => {
   const args = { courses: [{ code: 'PSCI424', rows: [['PRA 001', 38, 0, '', '', '']] }, { code: 'PSCI101', rows: [['LEC 001', 100, 0, '', '', '']] }], have, titleOf: () => 't', hrefOf: () => null, subjectName: () => null, permission: (c) => (c === 'PSCI424' ? 'D' : ''), builtAt: new Date('2026-12-22T15:00:00Z'), version: 'v' };
   const page = T.termPage({ term: '1275', source: { kind: 'prelim', asOf: '2026-12-22T15:00:00Z' }, ...args });
   assert.match(page, /Preliminary, from Waterloo’s Schedule of Classes, read Dec/);
-  assert.match(page, /<p class="tm-note">Preliminary: courses, seats and times can change until enrolment opens\.<\/p>/);
+  assert.match(page, /<p class="tm-note">Preliminary: this can change until enrolment opens\.<\/p>/);
   assert.match(page, /PSCI 424<\/span>[^\n]*?38 seats · 1 section<\/span><span class="tm-m"><b>department consent<\/b>/);
   assert.match(page, /Times not posted yet/);
   assert.match(page, /data-k="noask">No permission needed|data-k="noask"[^>]*>No permission needed/);

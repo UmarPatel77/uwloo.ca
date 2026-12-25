@@ -225,7 +225,7 @@ ${ug.length ? `<section aria-labelledby="ug-h"><h2 id="ug-h">${esc(subject || p.
   const body = `<article class="course program grad">\n${split(rail, sheet, { toc: true })}\n</article>`;
   return shell({
     title: `${p.name} | uwloo`,
-    description: `${p.name} at the University of Waterloo: its study options, courses, milestones and admission requirements, from the ${cat.label} Graduate Calendar.`,
+    description: `${p.name} at the University of Waterloo: what it requires, from the ${cat.label} Graduate Calendar.`,
     path: programPath(p),
     body,
     builtAt,
@@ -250,8 +250,6 @@ export function gradProgramsIndexPage({ programs, cat, builtAt, version }) {
     if (!fields.has(p.field)) fields.set(p.field, []);
     fields.get(p.field).push(p);
   }
-  const counts = GRAD_TYPES.map((t) => [t, programs.list.filter((p) => p.type === t).length]).filter(([, n]) => n);
-  const plural = (t, n) => (t === "Master's" ? (n === 1 ? 'master’s' : 'master’s programs') : t === 'PhD' ? (n === 1 ? 'PhD' : 'PhDs') : n === 1 ? t.toLowerCase() : `${t.toLowerCase()}s`);
   const search = (p) => `${p.name} ${p.type} ${p.field} ${p.faculty} ${p.unit} ${p.kinds.join(' ')} ${p.options.join(' ')} ${p.coop ? 'co-op coop' : ''}`.toLowerCase();
   const faculties = [...byFaculty].sort((a, b) => facultyRank(a[0]) - facultyRank(b[0]) || a[0].localeCompare(b[0]));
   const facultyJump = groupJump(faculties.map(([f, fields]) => [f, [...fields.values()].reduce((k, ps) => k + ps.length, 0)]));
@@ -270,15 +268,15 @@ export function gradProgramsIndexPage({ programs, cat, builtAt, version }) {
     .join('');
   const body = split(
     `<header class="cal-head"><h1>Graduate Programs</h1>
-<p>${counts.map(([t, n]) => `${n} ${plural(t, n)}`).join(', ')}: study options, courses, milestones and admission, by the ${esc(cat.label)} Graduate Calendar.</p></header>
+<p>Requirements for every master’s and PhD, ${esc(cat.label)}.</p></header>
 ${finder('.plist li', '.pgroup, .plist', 'computer science, PhD, co-op, online…')}
 ${facultyJump}
-<p class="also"><a href="/programs/">Undergraduate programs</a> <a href="/pathways/#grad">Beside your own plans, in Pathways</a></p>`,
+<p class="also"><a href="/programs/">Undergraduate Programs</a></p>`,
     groups,
   );
   return shell({
-    title: 'Graduate Programs: master’s, PhDs and diplomas | uwloo',
-    description: `All ${programs.list.length} graduate programs at the University of Waterloo, with their study options, courses and milestones.`,
+    title: 'Graduate Programs: master’s and PhDs | uwloo',
+    description: `The requirements of all ${programs.list.length} graduate programs at the University of Waterloo.`,
     path: '/programs/grad/',
     body,
     builtAt,

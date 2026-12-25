@@ -445,7 +445,7 @@ export function resourcesSection(code, list, { known, repo, found = [] }) {
   <h2 id="res-h">Resources</h2>
   ${curated.length ? `<ul class="res-list">${sortResources(curated).map((e) => itemHtml(e, code, known, repo)).join('\n')}</ul>` : ''}
   ${foundHtml(code, extra, { alone: !curated.length })}
-  <p class="t res-foot">${curated.length ? 'PDFs here are shared with permission of the people who made them; links go where they posted them. ' : ''}${extra.length ? `Links from uwloo’s <a href="/about/links/">link finder</a>: each page names ${esc(fmtCode(code))}. ` : ''}<a href="${esc(suggestUrl(code, repo))}">Suggest one</a>.</p>
+  <p class="t res-foot">${curated.length ? 'PDFs are shared with permission. ' : ''}${extra.length ? 'Links are from uwloo’s <a href="/about/links/">link finder</a>. ' : ''}<a href="${esc(suggestUrl(code, repo))}">Suggest one</a>.</p>
 </section>`;
 }
 

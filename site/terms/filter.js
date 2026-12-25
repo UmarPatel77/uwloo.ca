@@ -137,3 +137,14 @@ export function fromQuery(search, lists = []) {
   s.sort = SORTS.includes(p.get('sort')) ? p.get('sort') : '';
   return s;
 }
+/**
+ * Of the filters an address asks for, the ones this page has: a term's links to the others carry its filters, and the
+ * next may have no ratings yet, or no seats left to count. has(k, v): whether the page has that chip (k 'sort': that order).
+ */
+export function kept(s, has) {
+  const out = { ...s };
+  for (const k of [...SWITCHES, 'off', 'from', 'to']) if (s[k] && !has(k)) out[k] = 0;
+  for (const k of ['l', 'as', 'u', 'f']) out[k] = s[k].filter((v) => has(k, String(v)));
+  if (s.sort && !has('sort', s.sort)) out.sort = '';
+  return out;
+}

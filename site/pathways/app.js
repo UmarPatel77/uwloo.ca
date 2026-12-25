@@ -169,7 +169,7 @@ function calLink() {
   if (!LAST_CHANGE) return '';
   const yy = (n) => String(n % 100).padStart(2, '0');
   if (calYear < LAST_CHANGE) return ` · <a class="pw-callink" href="/changes/" title="Your plans’ rules are the ${esc(labelOf(calYear))} calendar’s; courses run as today’s has them">what’s changed since</a>`;
-  return CH[calYear] ? ` · <a class="pw-callink" href="/changes/${yy(calYear)}${yy(calYear + 1)}/">what changed in it</a>` : '';
+  return CH[calYear] ? ` · <a class="pw-callink" href="/changes/${yy(calYear)}${yy(calYear + 1)}/">what changed</a>` : '';
 }
 /** "2026–27 changes", linked to the changelog's line for a course: the last calendar that changed it. */
 function changeLink(code, x) {
@@ -1053,7 +1053,7 @@ ${codes.length ? `<p class="t">New codes: ${more(codes, 10, (it) => `${esc(fmt(i
   // room).
   return `<div class="pw-plans"><div class="pw-pick"><ul>${chips}</ul>
 <form class="pw-addplan" id="pw-addplan" autocomplete="off"><label class="vh" for="pw-pq">Add a plan</label><div class="pw-pqbox"><input id="pw-pq" placeholder="${esc(planType ? `Search ${kindName(planType).toLowerCase()}, or pick from the list` : A.plans.length ? 'Add a minor, option, specialization…' : 'Your major: math/cpa, cs, afm…')}" role="combobox" aria-expanded="false" aria-controls="pw-psugg" aria-autocomplete="list" spellcheck="false"><div class="pw-pop">${kindChips()}<ul id="pw-psugg" class="pw-sugg" role="listbox" hidden></ul></div></div></form>
-<p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Browse them all ↓</button> <span class="t" id="pw-extease">${esc(exTease || 'every major, minor and option, by faculty')}</span></p>
+<p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Browse them all ↓</button> <span class="t" id="pw-extease">${esc(exTease)}</span></p>
 ${barHtml()}</div>
 <div class="pw-do">${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill" title="Every course your plans require goes in its year, and you pick where there’s a choice; or the whole degree, in the fewest courses">Fill in courses…</button> <button type="button" class="pw-findbtn" data-act="find" title="Courses that would count toward what your plans still need">Find courses…</button> <button type="button" class="pw-findbtn" data-act="away" title="An exchange term, or a course at another university on a Letter of Permission: what Waterloo has counted before, and what it would fill in your plans. Also the CPA’s courses">Exchange…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="A field your program doesn’t cover (astrophysics, music theory, machine learning): its deep courses you can reach from where you are, and what each needs first">Explore a field…</button></p>' : ''}
 ${undo ? `<p class="pw-offer" role="status"><span>${undo.text ? esc(undo.text) : `Added ${plural(undo.n, 'course')} from ${undo.names.length > 2 ? `${undo.names.length} plans` : esc(undo.names.join(' and '))}.`}</span> <button type="button" class="pw-linkbtn" data-act="undo">Undo</button></p>` : offered ? `<p class="pw-offer" role="status"><span>Added <b>${esc(offered.n)}</b>.</span>${coop} <button type="button" class="pw-fillbtn" data-act="fill" data-only="${esc(offered.s)}">Fill in its courses</button> <button type="button" class="pw-linkbtn" data-act="nooffer">Not now</button></p>` : ''}
@@ -1143,7 +1143,7 @@ function preRowHtml() {
   if (over) say(`<b class="bad">${esc(cap.text)}.</b> You have ${units(fromExams)} from results: take off the ones you’d decline.`);
   const noteHtml = notes.length ? `<p class="pw-prenote">${notes.join(' ')}</p>` : '';
   const load = total ? `${A.pre.reduce((t, x) => t + x.codes.length, 0)} <span class="t">· ${units(total)}u</span>${over ? `<small title="${esc(`${cap.text}. You choose which credits to accept: take some off.`)}">over ${units(cap.units)}u</small>` : ''}` : '';
-  return `<tr class="pw-pre${A.pre.length ? '' : ' empty'}"><th scope="row">${PRE_ROW}</th><td class="pw-lv"><span class="pw-prekind" title="Credits you came in with: courses you don’t take here. They count toward your plans and as prerequisites, with no grade and nothing in your averages.">Credit</span></td><td colspan="${SLOTS}" class="pw-precell"><div class="pw-prebox">${chips}<input id="pw-prein" class="pw-prein" placeholder="${A.pre.length ? 'Add another…' : 'Credits coming in: AP, IB, A Level, CAPE or a course (“ap calc bc”, “ib chem”, “MATH 137”)'}" aria-label="Add a credit you came in with: an AP, IB, A Level or CAPE result, or a course" spellcheck="false" autocomplete="off"></div>${noteHtml}</td><td class="pw-load${over ? ' over' : ''}">${load}</td></tr>`;
+  return `<tr class="pw-pre${A.pre.length ? '' : ' empty'}"><th scope="row">${PRE_ROW}</th><td class="pw-lv"><span class="pw-prekind" title="Credits you came in with: courses you don’t take here. They count toward your plans and as prerequisites, with no grade and nothing in your averages.">Credit</span></td><td colspan="${SLOTS}" class="pw-precell"><div class="pw-prebox">${chips}<input id="pw-prein" class="pw-prein" placeholder="${A.pre.length ? 'Add another…' : 'Credits coming in: “ap calc bc”, “ib chem”, “MATH 137”'}" aria-label="Add a credit you came in with: an AP, IB, A Level or CAPE result, or a course" spellcheck="false" autocomplete="off"></div>${noteHtml}</td><td class="pw-load${over ? ' over' : ''}">${load}</td></tr>`;
 }
 
 function gridHtml() {
@@ -2008,10 +2008,11 @@ function revealCard(r = null) {
   if (!card?.firstElementChild) return;
   const top = (el) => el.getBoundingClientRect().top + scrollY;
   const hint = app.querySelector('.pw-rowtools');
-  const from = top(hint ?? card) - 12;
+  const under = parseFloat(getComputedStyle(card).scrollMarginTop) || 12; // the header, which stays
+  const from = top(hint ?? card) - under;
   const end = top(card) + card.offsetHeight + 12;
   const row = r != null ? app.querySelector(`.pw-in[data-r="${r}"]`)?.closest('tr') : null;
-  const y = row && end - (top(row) - 12) <= innerHeight ? top(row) - 12 : from;
+  const y = row && end - (top(row) - under) <= innerHeight ? top(row) - under : from;
   scrollTo({ top: Math.max(0, y), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
@@ -2238,14 +2239,14 @@ function exploreShell() {
   const view = exView();
   const facs = [...new Set(byField().map((g) => g.group || OTHER))];
   return `<section class="pw-explore" id="pw-explore" aria-labelledby="pw-still-h">
-<div class="pw-stillbar"><h2 id="pw-still-h">Every major, minor and option</h2> <span class="t">What goes with yours, and how much of each your grid covers.</span>
+<div class="pw-stillbar"><h2 id="pw-still-h">Every plan</h2> <span class="t">How much of each your grid already covers.</span>
 <div class="pw-exbar"><div class="pw-tabs" role="group" aria-label="Show"><button type="button" data-dir="all" aria-pressed="${view === 'all'}">All, by field</button>${types.map((t) => `<button type="button" data-dir="${t}" aria-pressed="${view === t}">${word(t)}</button>`).join('')}<button type="button" data-dir="deep" aria-pressed="${view === 'deep'}" title="A field your program doesn’t cover, worked out for you: the deep courses you can reach and what they take first">Explore a field</button><button type="button" data-dir="grad" aria-pressed="${view === 'grad'}">Graduate</button></div>
 <label>Show <select id="pw-exfac"><option value="">All faculties</option><optgroup label="One faculty">${facs.map((g) => `<option value="${esc(g)}"${state.exfac === g ? ' selected' : ''}>${esc(g)}</option>`).join('')}</optgroup><optgroup label="A first-year entry program">${E.ENTRY_PROGRAMS.map((e) => `<option value="entry:${esc(e.name)}"${state.exfac === `entry:${e.name}` ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</optgroup></select></label>
 <span class="pw-exopts" id="pw-exopts"${view === 'all' || view === 'grad' || view === 'deep' ? ' hidden' : ''}><label>Order <select id="pw-exorder"><option value="fac"${state.exorder !== 'near' ? ' selected' : ''}>by faculty</option><option value="near"${state.exorder === 'near' ? ' selected' : ''}>closest first</option></select></label>
 <label>Counting <select id="pw-cut"><option value="-1"${state.cut === -1 ? ' selected' : ''}>the whole grid</option>${study.map((x) => `<option value="${x.i}"${state.cut === x.i ? ' selected' : ''}>through ${esc(A.lv[x.i])} (${esc(E.termName(termOf(x.i)))})</option>`).join('')}</select></label></span></div>
 <p class="pw-exlast" id="pw-exlast" role="status"></p></div>
 <div class="pw-exlist" id="pw-dirlist" tabindex="-1">${exCache.key === exKey() ? exCache.html : '<p class="t">Working it out…</p>'}</div>
-<p class="t pw-exfoot">Tap a plan for its courses: add the plan, or put any of its courses in your grid without taking it (electives from a minor). Majors, Minors and the rest show how much of each your grid covers; Graduate has every master’s, PhD and diploma. Each plan’s page has all its rules; <a href="/programs/">every plan, by faculty</a>, <a href="/programs/grad/">graduate programs</a>.</p></section>`;
+<p class="t pw-exfoot">Tap a plan to see its courses. Add the plan, or just take some of its courses as electives.</p></section>`;
 }
 
 // ---------------- graduate programs ----------------
@@ -2625,16 +2626,16 @@ function renderDirections() {
   }
   if (view === 'grad') {
     if (!GRAD) {
-      tease.textContent = 'every master’s, PhD and graduate diploma, by faculty and field';
+      tease.textContent = 'every graduate program';
       show('<p class="t">Loading the graduate programs…</p>');
       loadGrad().then(() => exView() === 'grad' && renderDirections());
       return;
     }
-    tease.textContent = teaseYours.length ? `With your plans: ${teaseYours.slice(0, 2).join(' · ')}` : `${plural(GRAD.list.length, 'graduate program')} in the ${GRAD.cat} Graduate Calendar, by faculty and field`;
+    tease.textContent = teaseYours.length ? `With your plans: ${teaseYours.slice(0, 2).join(' · ')}` : `${plural(GRAD.list.length, 'graduate program')}, ${GRAD.cat}`;
     return show(gradHtml());
   }
   if (view === 'all') {
-    tease.textContent = teaseYours.length ? `With your plans: ${teaseYours.slice(0, 2).join(' · ')}` : `${P.filter((p) => p.t !== 'Degree Requirements').length} plans by faculty and field: every major, minor, specialization, option and diploma`;
+    tease.textContent = teaseYours.length ? `With your plans: ${teaseYours.slice(0, 2).join(' · ')}` : `${P.filter((p) => p.t !== 'Degree Requirements').length} plans`;
     show(allHtml(withYours));
     return;
   }
@@ -3910,7 +3911,7 @@ function renderTerms() {
     .join('')}</select></label> <label>from <select id="pw-tfrom" data-tp="from">${terms.kinds.map((_, i) => `<option value="${i}"${i === terms.from ? ' selected' : ''}>${i ? esc(E.termName(termAt(i))) : 'the start'}</option>`).join('')}</select></label></p>`;
   const changed = rows.length !== state.rows.length || rows.some((r, i) => r.k !== state.rows[i]?.k) || terms.start !== state.start;
   dlgTerms.innerHTML = `<div class="pw-fillin">
-<div class="pw-fillhead"><h2 id="pw-terms-h">Your terms</h2><p class="t">Study, work or off, term by term. An 8-month work term is two in a row. Courses planned for a study term go with it (3A’s go wherever 3A lands); terms already done (✓) keep theirs.</p><button type="button" class="pw-x" data-tx aria-label="Close">×</button></div>
+<div class="pw-fillhead"><h2 id="pw-terms-h">Your terms</h2><p class="t">Study, work or off, term by term. A study term’s courses move with it; terms already done (✓) keep theirs.</p><button type="button" class="pw-x" data-tx aria-label="Close">×</button></div>
 <div class="pw-termsbody">${pat}${chart}${sum}<p class="t pw-tmore"><button type="button" class="pw-linkbtn" data-tyear>Add a year</button></p></div>
 <div class="pw-fillfoot"><span class="t">${changed ? 'Not saved yet.' : 'These are your terms now.'}</span><div class="pw-deepacts"><button type="button" data-tx>Cancel</button> <button type="button" class="pw-primary" data-tuse${changed ? '' : ' disabled'}>Use these terms</button></div></div>
 </div>`;
@@ -4895,7 +4896,7 @@ function renderDeep() {
     ? `<label>Terms put in <select data-dp="terms"><option value="auto"${deep.terms === 'auto' ? ' selected' : ''}>as many as it takes</option>${Array.from({ length: DEEP_MAX }, (_, k) => k + 1).map((k) => `<option value="${k}"${String(deep.terms) === String(k) ? ' selected' : ''}>${k}</option>`).join('')}</select></label>`
     : '';
   dlgDeep.innerHTML = `<div class="pw-fillin">
-<div class="pw-fillhead"><h2 id="pw-deep-h">Explore a field</h2><p class="t">The deep courses in a field you can reach from where you are, what each needs first, term by term, and what’s closed to you and why. Nothing goes in that doesn’t lead somewhere.</p><button type="button" class="pw-x" data-dx aria-label="Close">×</button></div>
+<div class="pw-fillhead"><h2 id="pw-deep-h">Explore a field</h2><p class="t">The deepest courses in a field you can reach from where you are, and what each needs first.</p><button type="button" class="pw-x" data-dx aria-label="Close">×</button></div>
 <div class="pw-deepbody">${ask}${paces}${body}</div>
 <div class="pw-fillfoot"><div class="pw-fillopts"><label>From <select data-dp="from">${study.map((i) => `<option value="${i}"${i === deep.from ? ' selected' : ''}>${esc(A.lv[i])} (${esc(E.termName(termOf(i)))})</option>`).join('')}</select></label>${termsBox}</div>
 <div class="pw-deepacts"><button type="button" data-dx>Cancel</button> <button type="button" class="pw-primary" data-dadd${n ? '' : ' disabled'}>${n ? `Add ${plural(n, 'course')}${L.insert ? `, put in ${plural(L.insert, 'term')}` : L.grow ? `, add ${plural(L.grow, 'term')}` : ''}${moved ? `, move ${moved} of yours up` : ''}` : 'Add'}</button></div></div>
@@ -5261,7 +5262,7 @@ function awayRowDefault() {
 function openAway(school = null, q = '') {
   awayUi = { school: school ?? awayUi?.school ?? '', q, by: '', row: awayRowDefault(), last: null, shown: 80 };
   dlgAway.innerHTML = `<div class="pw-fillin">
-<div class="pw-fillhead"><h2 id="pw-away-h">Exchange and Transfer</h2><p class="t">An exchange term, or a course at another university on a Letter of Permission, in a study term or a work term. What Waterloo counted before is a guide, not a promise: your faculty approves your own courses. ${HOW_COUNTS}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
+<div class="pw-fillhead"><h2 id="pw-away-h">Exchange and Transfer</h2><p class="t">Courses Waterloo has accepted from other schools. It’s a guide, not a promise: your own faculty approves yours. ${HOW_COUNTS}</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
 <div id="pw-awbody" class="pw-awbody"><p class="pw-fnone t">Reading the lists…</p></div>
 </div>`;
   if (!dlgAway.open) dlgAway.showModal();
@@ -5321,7 +5322,7 @@ function renderAwayList() {
     // No school picked: what was typed is looked for at every school.
     if (!W.queryOf(awayUi.q).length) {
       const n = [...AWAY.schools.values()].filter((x) => x.rows.length).length;
-      box.innerHTML = `<p class="pw-fnone">Pick a school, or search all ${n} at once: a course code here or there, a title, a school or a country. These are courses that have stood for a Waterloo course before, from exchange approvals, Letter of Permission lists, Pharmacy’s prerequisites, college guides and Athabasca’s own decisions${AWAY.read?.math ? ` (read ${esc(AWAY.read.math)})` : ''}. <a href="/exchange/" target="_blank" rel="noopener">Browse them all</a></p>`;
+      box.innerHTML = `<p class="pw-fnone">Pick a school, or search all ${n} at once: a code, a title or a country. <a href="/exchange/" target="_blank" rel="noopener">Browse them all</a></p>`;
       return;
     }
     const groups = W.finderAll(AWAY, opts);
@@ -5558,7 +5559,7 @@ const SEASONS = { F: 'Fall', W: 'Winter', S: 'Spring' };
 function openFind(req = 'all') {
   find = { req, level: '', season: '', recent: true, prereq: false, multi: false, q: '', shown: 60, last: null };
   dlgFind.innerHTML = `<div class="pw-fillin">
-<div class="pw-fillhead"><h2 id="pw-find-h">Find courses</h2><p class="t">Courses that would count toward what your plans still need. Add puts one in your grid, in its year, after its prerequisites, in a term it runs. Free electives left? <button type="button" class="pw-linkbtn" data-fminors>See the minors your grid is closest to</button>, and pick from their courses.</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
+<div class="pw-fillhead"><h2 id="pw-find-h">Find courses</h2><p class="t">Courses that count toward what your plans still need. Add puts one in a term it fits. Free electives left? <button type="button" class="pw-linkbtn" data-fminors>See the minors your grid is closest to</button>, and pick from their courses.</p><button type="button" class="pw-x" data-fclose aria-label="Close">×</button></div>
 <div class="pw-ffilters">
 <label class="pw-freq">For <select id="pw-freq"></select></label>
 <label>Level <select id="pw-flevel"><option value="">Any</option><option value="1">100</option><option value="2">200</option><option value="3">300</option><option value="4">400 and up</option></select></label>

@@ -919,7 +919,7 @@ function countsAs(hit, { known, titleOf }, { note = hit.note } = {}) {
   return `${main}${note ? `${hit.codes.length === 2 ? '<br>' : ' '}<span class="t el-note">${esc(note)}</span>` : ''}`;
 }
 const hostCell = (c) => `${c.code ? `<b>${esc(c.code)}</b>` : ''}${c.code && c.title ? ' ' : ''}${esc(c.title)}`;
-const SAID = 'What one student was approved for is a guide, not a promise: your own courses are approved by your faculty.';
+const SAID = 'It’s a guide, not a promise: your own faculty approves your courses.';
 
 /** Who says a course elsewhere stands for a Waterloo course, and how, in a few words. */
 export function said(hit) {
@@ -968,10 +968,10 @@ export function elsewhereSection(code, hits, { shown = 8 } = {}) {
   const rest = rows.slice(shown);
   return `<section aria-labelledby="abroad-h" class="el-sec">
   <h2 id="abroad-h">At other universities</h2>
-  <p class="t">Courses elsewhere that have stood for ${esc(fmtCode(code))}: ${plural(rows.length, 'course')} at ${plural(schools, 'school')}. Each line says who matched them, and for what.</p>
+  <p class="t">${plural(rows.length, 'course')} at ${plural(schools, 'school')} ${rows.length === 1 ? 'has' : 'have'} counted as ${esc(fmtCode(code))}. ${SAID}</p>
   ${table(rows.slice(0, shown))}
   ${rest.length ? `<details class="ver-old"><summary>${plural(rest.length, 'more course')}</summary>${table(rest)}</details>` : ''}
-  <p class="t tp-src">From ${listOf(from)}. A guide, not a promise: your own faculty approves a course before you take it. <a href="/exchange/">Every school, and what each list means</a></p>
+  <p class="t tp-src">From ${listOf(from)}. <a href="/exchange/">Every school</a></p>
 </section>`;
 }
 
@@ -1117,10 +1117,10 @@ export function elsewherePage({ model: m, read = {}, known, laurier = [], builtA
   const body = split(
     `<header class="cal-head">
   <h1>Exchange and Transfer</h1>
-  <p>${num(total.courses)} courses at ${num(total.schools)} universities and colleges that Waterloo has counted before, and what each counted as here.</p>
+  <p>${num(total.courses)} courses Waterloo has accepted from ${num(total.schools)} other schools.</p>
   ${giveNote('Hope your time is wondrous and rewarding!')}
 </header>
-${finder('.el-schools li', '.el-countries .tp-term', 'leeds, japan, athabasca, or cs488…', { code: '/exchange/' })}
+${finder('.el-schools li', '.el-countries .tp-term', 'leeds, japan, cs 488…', { code: '/exchange/' })}
 <div class="do"><a class="plan-btn" href="/pathways/#away" title="Pick a school, see which of its courses fill what your plans still need, and put them in a term">Plan a term away in Pathways</a></div>
 <p class="also" id="toc-h"><a href="#how-h">How a course counts</a> <a href="#rules-h">Each faculty’s rules</a> <a href="#lists-h">What each list means</a> <a href="#work-h">On a work term</a>${m.clears?.size ? ' <a href="#fail-h">First-year Engineering</a>' : ''}${laurier.length ? ' <a href="#laurier-h">At Laurier</a>' : ''} <a href="#src-h">Where these come from</a></p>`,
     `<div id="schools"></div>
@@ -1132,33 +1132,33 @@ ${KIND_ORDER.map((k) => `<li>${kd(k)} <span>${esc(KINDS[k].what)}</span></li>`).
 </ul>
 <section aria-labelledby="how-h"><h2 id="how-h">How a course from elsewhere counts</h2>
 <ul class="el-how">
-<li><b>It’s approved course by course.</b> Waterloo’s department for the subject decides what a course counts as: an exact equivalent (CS 488), or an unspecified one (CS 4XX), a course in that subject at that level with no exact match here. Mathematics says an unspecified credit can fill a general requirement (“a 400-level CS course”) and can’t replace a course a plan names. <a href="${MATH_RULES}">Mathematics’ exchange rules</a></li>
-<li><b>These lists are what was approved before.</b> ${SAID} Mathematics says a course already on its exchange list needs no new request; anything else needs its Course Approval Request before you go.</li>
-<li><b>It comes back as a transfer credit.</b> It counts toward your degree and as a prerequisite, and its grade isn’t factored into your Waterloo averages. In Mathematics, one exchange term brings back 2.5 units at most, and students who already hold more than 7.5 units of transfer credit can’t go on exchange. <a href="${NO_GRADE_URL}">Psychology’s notes on exchange grades</a></li>
-<li id="lop-h"><b>Not on exchange? A Letter of Permission.</b> For a course at another university (Athabasca’s online courses, a summer course near home), Waterloo’s form has to be in, with your advisor’s approval and the department’s for each course, before the course starts ($30). You need 60% for the credit, and the other university sends your transcript to Waterloo afterwards. Laurier courses go by cross-registration instead${laurier.length ? ' (<a href="#laurier-h">At Laurier</a>)' : ''}. <a href="${LOP_URL}">The Registrar’s Letter of Permission page</a></li>
-<li><b>At another Ontario university or college.</b> Waterloo points to ONTransfer’s course-to-course guide for how courses elsewhere in Ontario have transferred here. <a href="${TRANSFER_URL}">Waterloo’s transfer credit policies</a> · <a href="https://www.ontransfer.ca/i/ontransfer+search_course_transfers">ONTransfer’s search</a></li>
-<li><b>For a professional designation.</b> One body’s list is here so far: <a href="/cpa/">the courses CPA Ontario asks for</a>, at Waterloo and at Athabasca.</li>
+<li><b>It’s approved course by course.</b> The subject’s department decides: an exact match (CS 488), or an unspecified course at that level (CS 4XX). In Mathematics, an unspecified credit can fill a general requirement (“a 400-level CS course”) but can’t replace a course your plan names. <a href="${MATH_RULES}">Mathematics’ exchange rules</a></li>
+<li><b>These lists are what was approved before.</b> ${SAID} In Mathematics, a course already on its exchange list needs no new request; anything else needs a Course Approval Request before you go.</li>
+<li><b>It comes back as a transfer credit.</b> It counts toward your degree and as a prerequisite, but not in your averages. In Mathematics, one exchange term brings back 2.5 units at most, and you can’t go if you already hold more than 7.5 units of transfer credit. <a href="${NO_GRADE_URL}">Psychology’s notes on exchange grades</a></li>
+<li id="lop-h"><b>Not on exchange? A Letter of Permission.</b> It’s for one course at another university, like Athabasca’s online ones. Waterloo’s form ($30) has to be in before the course starts, approved by your advisor and by the department for each course. You need 60% for the credit, and the other university sends Waterloo your transcript. Laurier courses use cross-registration instead${laurier.length ? ' (<a href="#laurier-h">At Laurier</a>)' : ''}. <a href="${LOP_URL}">The Registrar’s Letter of Permission page</a></li>
+<li><b>At another Ontario university or college.</b> ONTransfer’s guide shows how courses elsewhere in Ontario have transferred here. <a href="${TRANSFER_URL}">Waterloo’s transfer credit policies</a> · <a href="https://www.ontransfer.ca/i/ontransfer+search_course_transfers">ONTransfer’s search</a></li>
+<li><b>For a CPA.</b> <a href="/cpa/">The courses CPA Ontario asks for</a>, at Waterloo and at Athabasca.</li>
 </ul>
 </section>
 <section aria-labelledby="rules-h"><h2 id="rules-h">Each faculty’s rules</h2>
 <ul class="el-how">
-<li><b>Mathematics.</b> A Letter of Permission is for non-math courses, in a term off campus, that your plan doesn’t explicitly require. It can’t be used for any Faculty of Mathematics course: for those, exchange is the way, and a failed MATH, CS or STAT course is taken again at Waterloo. 60% or better is recorded as a credit, anything less as a transfer failure. <a href="${RULES.math}">Mathematics’ page</a></li>
+<li><b>Mathematics.</b> A Letter of Permission is only for non-math courses your plan doesn’t explicitly require, in a term off campus. For any Faculty of Mathematics course, exchange is the way; a failed MATH, CS or STAT course is taken again at Waterloo. Under 60% is recorded as a transfer failure. <a href="${RULES.math}">Mathematics’ page</a></li>
 <li><b>Engineering.</b> Your advisor approves it before the course starts. It can replace a failed or dropped course or lighten a later term; it can’t replace a whole academic level or stand in for an exchange. 60 is the minimum, and the grade stays out of your averages. <a href="${RULES.eng}">Engineering’s page</a> · <a href="${FIRST_URL}">Clearing a failed 1A or 1B course</a></li>
 <li><b>Arts.</b> After four Waterloo courses, in Satisfactory standing. Professional courses (education, nursing, library science) aren’t eligible. 60% is recorded as CR. <a href="${RULES.arts}">Arts’ page</a></li>
 <li><b>Accounting and Financial Management.</b> Exchange is the 4A fall term, on electives only: AFM core and specialization courses can’t be taken abroad, and an SAF advisor approves the courses first. <a href="${RULES.saf}">SAF’s page</a></li>
-<li><b>Psychology.</b> Grades for Psychology courses taken on a Letter of Permission, cross-registration or exchange stay out of your averages, and courses graded credit/no-credit or pass/fail aren’t accepted. Its examples of schools with online courses: Athabasca, Guelph, Laurier, Thompson Rivers and Western. <a href="${RULES.psych}">Psychology’s page</a></li>
+<li><b>Psychology.</b> Grades from elsewhere stay out of your averages, and courses graded pass/fail or credit/no-credit aren’t accepted. For online courses it suggests Athabasca, Guelph, Laurier, Thompson Rivers and Western. <a href="${RULES.psych}">Psychology’s page</a></li>
 <li><b>Science.</b> For an exchange, each subject has its own advisor (BIOL, CHEM, EARTH and so on) who assesses the course; the answers go back through Science’s exchange transfer credit form. <a href="${RULES.science}">Science’s page</a></li>
 <li><b>Health.</b> In Satisfactory standing or better, approved before each course, 60% or higher for the credit, and 5.0 units at most this way. <a href="${RULES.health}">The 2023–24 calendar’s rule</a></li>
 </ul>
-<p class="t">Summed up from each faculty’s own page; Environment’s rule is in the calendar. The pages and your advisor have the final word.</p>
+<p class="t">Summed up from each faculty’s own page; Environment’s rule is in the calendar. Your advisor has the final word.</p>
 </section>
 <section aria-labelledby="lists-h"><h2 id="lists-h">What each list means</h2>
 <ul class="el-how">
 <li>${kd('abroad')} <b>Mathematics</b> and <b>Engineering</b>: exchange. Mathematics lists what it has approved for a course at a partner university; Engineering lists what its students took there, program by program, and what each course counted as.</li>
 <li>${kd('lop')} <b>First-Year Engineering</b>: the courses at Athabasca, Thompson Rivers and a few other universities that clear a failed 1A or 1B course, on a Letter of Permission approved before you enrol.</li>
-<li>${kd('prereq')} <b>Pharmacy</b>: the courses at thirty Canadian universities that the School of Pharmacy takes for each PharmD prerequisite, beside the Waterloo courses that meet the same one (BIOL 130 for Cell Biology). That’s for getting into the PharmD. For credit toward a Waterloo degree, the subject’s department still decides.</li>
+<li>${kd('prereq')} <b>Pharmacy</b>: the courses at thirty Canadian universities that meet each PharmD prerequisite, beside the Waterloo courses that do (BIOL 130 for Cell Biology). For credit toward a Waterloo degree, the subject’s department still decides.</li>
 <li>${kd('college')} <b>College guide</b>: Waterloo’s unofficial transfer guides for college students entering Recreation and Leisure Studies or Social Development Studies: the credit a college course has been given, normally with 70% or better.</li>
-<li>${kd('theirs')} <b>Athabasca</b>: Athabasca University’s own decisions on Waterloo courses (it gives MATH 265 for MATH 137). The other way round from the rest: it shows Athabasca sees two courses as a match, not that Waterloo will.</li>
+<li>${kd('theirs')} <b>Athabasca</b>: Athabasca University’s own decisions on Waterloo courses (it gives MATH 265 for MATH 137). It shows Athabasca sees two courses as a match, not that Waterloo will.</li>
 </ul>
 </section>
 ${workSection()}
@@ -1168,17 +1168,17 @@ ${laurierPart(laurier, known)}
 <ul class="tp-srcs">
 ${have.map((by) => `<li><a href="${esc(SOURCES[by].url)}">${esc(SOURCES[by].title)}</a>${read[by] ? ` <span class="t">read ${esc(read[by])}</span>` : ''}</li>`).join('\n')}
 </ul>
-<p class="t">Read monthly. Arts, Science, Health and Environment assess exchange courses the same way, on request; uwloo hasn’t found a list from them, so ask their exchange advisors. Unofficial: the faculties’ own pages and your advisor have the final word.</p>
+<p class="t">Read monthly. uwloo hasn’t found a list from Arts, Science, Health or Environment: ask their exchange advisors.</p>
 <h3 id="theirs-h">Other schools’ lists that name Waterloo’s courses</h3>
 <ul class="tp-srcs">
 ${THEIR_LISTS.map(([url, name, what]) => `<li><a href="${esc(url)}">${esc(name)}</a> <span class="t">${esc(what)}</span></li>`).join('\n')}
 </ul>
-<p class="t">Theirs to keep up, and about what they accept: linked here, not read by uwloo (apart from Athabasca’s decisions above).</p>
+<p class="t">These say what those schools accept. uwloo links them, and reads only Athabasca’s.</p>
 </section>`,
   );
   return shell({
     title: 'Courses at Other Universities: what counts at Waterloo | uwloo',
-    description: `Exchange, Letter of Permission and transfer courses that have stood for a Waterloo course: ${num(total.courses)} courses at ${num(total.schools)} universities and colleges, and the Waterloo course for each.`,
+    description: `${num(total.courses)} courses the University of Waterloo has accepted from ${num(total.schools)} other schools, and what each counted as.`,
     path: '/exchange/',
     body,
     builtAt,
@@ -1206,7 +1206,7 @@ export function schoolPage(s, { known, titleOf, builtAt, version }) {
   const parts = [];
   const add = (by, id, count, text, body) => parts.push(`<section aria-labelledby="${id}-h"><h2 id="${id}-h">${esc(SOURCES[by].name)} ${kd(kindOf({ by }, s))} <span class="t">${count}</span></h2>\n<p class="t">${text}</p>\n${body}</section>`);
   const math = of('math');
-  if (math.length) add('math', 'math', plural(math.length, 'approval'), `What the Faculty of Mathematics has approved for its students: computer science, statistics, actuarial science and the other Mathematics subjects. A course on this list needs no new request from a Mathematics student. <a href="${MATH_URL}">Mathematics’ list</a>`, table(math, 'Counts as', {
+  if (math.length) add('math', 'math', plural(math.length, 'approval'), `Approved by the Faculty of Mathematics, whose students need no new request for these. <a href="${MATH_URL}">Mathematics’ list</a>`, table(math, 'Counts as', {
         under: (h, c) => {
           const two = otherWays(c, [h]);
           return [h.when ? `Approved ${esc(dayWords(h.when))}${h.n > 1 ? `, ${h.n} times` : ''}` : '', two.length ? twoWays(two) : ''];
@@ -1222,7 +1222,7 @@ export function schoolPage(s, { known, titleOf, builtAt, version }) {
       'eng',
       'eng',
       `${courses(eng)} students took`,
-      `What Engineering students took here and what each course counted as in their program, with the latest term it was taken. GENE codes are how Engineering records an elective taken on exchange. ${s.via ? `These were taken online during an exchange at ${esc(nameOnly(s.via))}. ` : ''}${s.url.eng ? `<a href="${esc(s.url.eng)}">Engineering’s page for ${esc(nameOnly(s.via ?? s.name))}</a>` : ''}`,
+      `What Engineering students took here, and what it counted as in their program. GENE codes are exchange electives. ${s.via ? `These were taken online during an exchange at ${esc(nameOnly(s.via))}. ` : ''}${s.url.eng ? `<a href="${esc(s.url.eng)}">Engineering’s page for ${esc(nameOnly(s.via ?? s.name))}</a>` : ''}`,
       `${names.length > 1 ? `<p class="plinks tp-jump">${names.map((p, i) => `<a href="#p${i}">${esc(p)}</a>`).join(' ')}</p>` : ''}
 <div class="el-progs">
 ${names.map((p, i) => `<div class="el-prog"><h3 id="p${i}">${esc(p)}</h3>\n${table(progs.get(p), 'Counted as', { under: dated('Last taken') })}</div>`).join('\n')}
@@ -1230,27 +1230,27 @@ ${names.map((p, i) => `<div class="el-prog"><h3 id="p${i}">${esc(p)}</h3>\n${tab
     );
   }
   const first = of('first');
-  if (first.length) add('first', 'first', courses(first), `Courses the First-Year Engineering Office accepts for clearing a failed 1A or 1B course. Each needs a Letter of Permission, approved before you enrol. <a href="${FIRST_URL}">Engineering’s list</a> · <a href="/exchange/#lop-h">Letters of Permission</a>`, table(first, 'Clears a failed'));
+  if (first.length) add('first', 'first', courses(first), `These clear a failed 1A or 1B course in Engineering, on a Letter of Permission approved before you enrol. <a href="${FIRST_URL}">Engineering’s list</a> · <a href="/exchange/#lop-h">Letters of Permission</a>`, table(first, 'Clears a failed'));
   const pharm = of('pharm');
-  if (pharm.length) add('pharm', 'pharm', courses(pharm), `Courses the School of Pharmacy takes for its PharmD prerequisites, beside the Waterloo courses that meet the same one. A pair in one line (“+”) is taken together. This is for getting into the PharmD; for credit toward a Waterloo degree, the subject’s department decides. <a href="${PHARM_URL}">Pharmacy’s list</a>`, table(pharm, 'Same prerequisite as', { note: () => '', under: (h) => `PharmD: ${esc(h.note)}` }));
+  if (pharm.length) add('pharm', 'pharm', courses(pharm), `These meet a PharmD prerequisite, beside the Waterloo course that meets the same one. Courses joined by “+” are taken together. For credit toward a Waterloo degree, the subject’s department decides. <a href="${PHARM_URL}">Pharmacy’s list</a>`, table(pharm, 'Same prerequisite as', { note: () => '', under: (h) => `PharmD: ${esc(h.note)}` }));
   const college = of('college');
-  if (college.length) add('college', 'college', courses(college), `From Waterloo’s unofficial course transfer guides for college students entering a Waterloo program: the credit a course here has been given, normally with 70% or better. Courses joined by “+” earn one credit together. ${s.url.college ? `<a href="${esc(s.url.college)}">The guide</a>` : ''}`, table(college, 'Waterloo credit', { under: (h) => (h.how ? esc(h.how[0].toUpperCase() + h.how.slice(1)) : '') }));
+  if (college.length) add('college', 'college', courses(college), `From Waterloo’s unofficial guides for college students entering a Waterloo program, normally with 70% or better. Courses joined by “+” earn one credit together. ${s.url.college ? `<a href="${esc(s.url.college)}">The guide</a>` : ''}`, table(college, 'Waterloo credit', { under: (h) => (h.how ? esc(h.how[0].toUpperCase() + h.how.slice(1)) : '') }));
   const au = of('au');
-  if (au.length) add('au', 'au', courses(au), `What Athabasca gives for Waterloo’s courses, from its own transfer credit search. It runs the other way (a Waterloo course taken to Athabasca), so it shows that Athabasca sees the two as a match, not that Waterloo will. <a href="${AU_PAGE}">Athabasca’s search</a>`, table(au, 'Given for Waterloo’s', { under: dated('Decided for courses from', { times: false }) }));
+  if (au.length) add('au', 'au', courses(au), `What Athabasca gives for Waterloo’s courses. It shows Athabasca sees the two as a match, not that Waterloo will. <a href="${AU_PAGE}">Athabasca’s search</a>`, table(au, 'Given for Waterloo’s', { under: dated('Decided for courses from', { times: false }) }));
   const body = split(
     `<header class="cal-head">
   <p class="t"><a href="/exchange/">Courses at Other Universities</a>${s.country ? ` › ${esc(s.country)}` : ''}</p>
   <h1>${esc(s.name)}</h1>
-  <p>Courses here that have stood for a Waterloo course before, and which one. ${SAID}</p>
+  <p>Courses here that Waterloo has accepted before. ${SAID}</p>
 </header>
 <p class="plan-link"><a href="/pathways/#away=${s.slug}">Plan a term here in Pathways</a> <span class="t">See which of these fill what your plans still need.</span></p>
 ${parts.length > 1 ? `<p class="plinks tp-jump">${ORDER.filter((by) => of(by).length).map((by) => `<a href="#${by}-h">${esc(SOURCES[by].name)}</a>`).join(' ')}</p>` : ''}`,
     `${parts.join('\n')}
-<p class="t"><a href="/exchange/#lists-h">What each list means</a> · <a href="/exchange/#how-h">How a course from elsewhere counts</a>: approval, transfer credit, Letters of Permission.</p>`,
+<p class="t"><a href="/exchange/#lists-h">What each list means</a> · <a href="/exchange/#how-h">How a course from elsewhere counts</a></p>`,
   );
   return shell({
     title: `${nameOnly(s.name)}: courses that count at Waterloo | uwloo`,
-    description: `${plural(s.courses.length, 'course')} at ${nameOnly(s.name)} that have stood for a Waterloo course, on exchange, a Letter of Permission or for a prerequisite, and which one.`,
+    description: `${plural(s.courses.length, 'course')} at ${nameOnly(s.name)} that the University of Waterloo has accepted, and what each counted as.`,
     path: `/exchange/${s.slug}/`,
     body,
     builtAt,
@@ -1299,7 +1299,7 @@ export function cpaPage({ cpa, known, titleOf, builtAt, version }) {
   const body = split(
     `<header class="cal-head">
   <h1>CPA Courses, at Waterloo and at Athabasca</h1>
-  <p>To start CPA Ontario’s Professional Program without writing its Knowledge Assessment, you need 15 university courses: seven it names and eight more business courses. Here are the seven, the Waterloo courses in each area, and the Athabasca University courses another CPA body lists for them.</p>
+  <p>To start CPA Ontario’s Professional Program without its Knowledge Assessment, you need 15 university courses: seven it names, and eight more in business.</p>
 </header>`,
     `<section aria-labelledby="seven-h"><h2 id="seven-h">The seven named courses</h2>
 <ol class="el-cpal">${rows}</ol>
@@ -1330,7 +1330,7 @@ ${carleton}
   );
   return shell({
     title: 'CPA courses at Waterloo and Athabasca | uwloo',
-    description: 'The 15 courses CPA Ontario asks for before its Professional Program: the seven it names, the Waterloo AFM courses in each area, and Athabasca University’s courses for them.',
+    description: 'The 15 courses CPA Ontario asks for before its Professional Program, at Waterloo and at Athabasca University.',
     path: '/cpa/',
     body,
     builtAt,

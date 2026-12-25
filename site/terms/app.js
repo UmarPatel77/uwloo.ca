@@ -1,7 +1,7 @@
 // A term's courses (/2627w/): find one, or narrow the list to what suits you. The page works without this file as a
 // list of subjects to open; this adds the filters. What matches what is filter.js; what a saved degree plan or
 // timetable says is yours.js, read only when someone asks for it. The filters are kept in the address, so a view can be
-// sent to someone, and Back returns to it.
+// sent to someone and Back returns to it, and in the links to the other terms, so the next one opens the same way.
 const V = new URL(import.meta.url).search;
 const F = await import(`/terms/filter.js${V}`);
 const Plans = await import(`/timetable/plans.js${V}`);
@@ -27,7 +27,11 @@ const rows = [...all.querySelectorAll('.tm-l > li')].map((li, at) => {
   return { li, at, key, code: key.toLowerCase(), text, l: num < 100 ? '' : num >= 500 ? '5' : String(num)[0], f: li.closest('.tm-g').dataset.f, d: data.r[at] };
 });
 
-let s = F.fromQuery(location.search, [...bitOf.keys()]);
+// (The ones that go by what's yours have no chip until it's been read: setYours.)
+const chipFor = (k, v) => ['ready', 'counts', 'fits', 'fresh'].includes(k) || Boolean((k === 'sort' ? $('tm-top') : box).querySelector(k === 'sort' ? `[data-sort="${v}"]` : `[data-k="${k}"]${v === undefined ? '' : `[data-v="${v}"]`}`));
+let s = F.kept(F.fromQuery(location.search, [...bitOf.keys()]), chipFor);
+if (!Prog) s.need = s.p = [];
+const others = [...document.querySelectorAll('.tm-nav a')].filter((a) => a.pathname !== location.pathname);
 let shown = PAGE;
 let mine = null; // {taken, ready, counts, fits}: from what's saved in this browser, once it's been read
 let hits = [];
@@ -125,7 +129,9 @@ function draw({ keep = false } = {}) {
     d.querySelector('summary small').textContent = k ? `${k} on` : '';
   }
   countChips();
-  history.replaceState(history.state, '', `${location.pathname}${F.toQuery(s)}${on ? '' : location.hash}`);
+  const asked = F.toQuery(s);
+  history.replaceState(history.state, '', `${location.pathname}${asked}${on ? '' : location.hash}`);
+  for (const a of others) a.search = asked;
 }
 
 $('tm-more').addEventListener('click', () => {

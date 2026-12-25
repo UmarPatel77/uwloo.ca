@@ -407,19 +407,18 @@ export function searchDocs({ primary, older = [], retired = new Map(), reddit = 
 
 export function searchPage({ builtAt, version, count }) {
   const body = `<div class="sx" id="search" data-v="${esc(version)}">
-<h1 class="vh">Search Waterloo courses by what they’re about</h1>
 <form class="sx-form" action="/search/" role="search">
-  <label for="sx-q" class="sx-label">Search courses by what they’re about</label>
-  <div class="sx-box"><input id="sx-q" name="q" type="search" placeholder="dynamic programming, latin, fourier series, game theory…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sx-sugg"><button type="submit">Search</button></div>
+  <h1><label for="sx-q" class="sx-label">Search Courses by Topic</label></h1>
+  <div class="sx-box"><input id="sx-q" name="q" type="search" placeholder="game theory, latin, film…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sx-sugg"><button type="submit">Search</button></div>
   <ul id="sx-sugg" class="sx-sugg" role="listbox" hidden></ul>
 </form>
-<p class="sx-lede t">${count.toLocaleString('en-CA')} courses, by their descriptions, course websites and r/uwaterloo. Related ideas count too.</p>
+<p class="sx-lede t">Finds a course by what it’s about, in ${count.toLocaleString('en-CA')} courses. Related ideas count too.</p>
 <div id="sx-out" aria-live="polite"><noscript><p>Search needs JavaScript. <a href="/">Look up a course by its code</a> instead.</p></noscript></div>
 </div>
 <script type="module" src="/search/app.js?v=${esc(version)}"></script>`;
   return shell({
     title: 'Search courses by topic | uwloo',
-    description: 'Search University of Waterloo courses by topic: calendar descriptions, course websites and r/uwaterloo, with related ideas.',
+    description: 'Search University of Waterloo courses by what they’re about.',
     path: '/search/',
     body,
     builtAt,

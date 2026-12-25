@@ -1,26 +1,26 @@
 /* A term's courses (/2627w/): the panel of filters, the subjects, and the rows. Loaded on those pages only. */
-.tm-dates { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; margin: 0.7rem 0 0; font-size: 0.92rem; font-stretch: 87.5%; color: var(--muted); max-width: none; }
-.tm-dates b { color: var(--ink); font-weight: 650; }
+.tm-dates { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; margin: 0.7rem 0 0; font-size: 0.92rem; color: var(--muted); max-width: none; }
+.tm-dates b { color: var(--ink); font-weight: 600; }
 /* The term's dates are beside the list where there's a beside, and under it on a phone, where the list comes first. */
 .tm-side { display: none; }
 
 /* The panel. A chip is a filter that's on or off; the number in it is how many courses it would leave. */
 .tm-find { margin: 0.9rem 0 0; }
 .tm-find label { display: block; color: var(--muted); font-size: 0.95rem; margin-bottom: 0.3rem; }
-.tm-find input[type="search"] { width: 100%; font: inherit; font-size: 1.02rem; padding: 0.5rem 0.7rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--soft); color: var(--ink); }
+.tm-find input[type="search"] { width: 100%; font: inherit; font-size: 1.02rem; padding: 0.5rem 0.9rem 0.5rem 2.35rem; border: 1px solid var(--rule); border-radius: 999px; background: var(--card) var(--glass) no-repeat 0.8rem 50% / 1.05rem; color: var(--ink); }
 .tf-row { margin-top: 0.85rem; }
-.tf-n { display: block; font-size: 0.86rem; font-weight: 700; font-stretch: 87.5%; margin-bottom: 0.3rem; }
+.tf-n { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.3rem; }
 .tf-n .t { font-weight: 400; }
 .tf-c { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.tf-c button, .tf-now button, #tm-more { font: inherit; font-size: 0.9rem; line-height: 1.3; padding: 0.3rem 0.7rem; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; text-align: left; }
+.tf-c button, .tf-now button, #tm-more { font: inherit; font-size: 0.9rem; line-height: 1.3; padding: 0.32rem 0.75rem; border: 1px solid transparent; border-radius: 999px; background: var(--card); color: var(--ink); cursor: pointer; text-align: left; }
 .tf-c button:hover, .tf-now button:hover, #tm-more:hover { border-color: var(--ink); }
 .tf-c button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .tf-c small { margin-left: 0.4rem; font-size: 0.82em; font-variant-numeric: tabular-nums; color: var(--muted); }
 .tf-c small:empty { display: none; }
 .tf-c button[aria-pressed="true"] small { color: inherit; }
-.tf-c button.none { border-style: dashed; color: var(--muted); }
+.tf-c button.none { border: 1px dashed var(--rule); background: none; color: var(--muted); }
 .tf-more { margin-top: 0.9rem; border-top: 1px solid var(--rule); }
-.tf-more > summary { cursor: pointer; padding: 0.6rem 0 0; font-weight: 700; font-stretch: 87.5%; }
+.tf-more > summary { cursor: pointer; padding: 0.6rem 0 0; font-weight: 600; }
 .tf-more > summary small { font-weight: 400; color: var(--muted); margin-left: 0.3rem; }
 .tf-more > p { margin: 0.7rem 0 0; font-size: 0.92rem; line-height: 1.45; }
 .tf-hint { margin: 0.9rem 0 0; font-size: 0.92rem; line-height: 1.45; }
@@ -42,9 +42,9 @@
 .tf-now span { font-weight: 700; margin-right: auto; }
 
 /* Above the list: how many, and in what order. */
-.tm-top { margin-top: 1.1rem; scroll-margin-top: 0.6rem; }
+.tm-top { margin-top: 1.1rem; }
 .tm-topline { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: center; }
-.tm-top h2 { font-size: 1.3rem; font-stretch: 87.5%; margin: 0; }
+.tm-top h2 { font-size: 1.25rem; margin: 0; }
 .tm-top h2:focus { outline: none; }
 .tm-top .tf-row { margin: 0.45rem 0 0.9rem; }
 .tm-top .tf-c { align-items: center; }
@@ -57,15 +57,8 @@
 .tm-cart i { flex: none; margin-left: auto; font-style: normal; font-weight: 700; }
 
 /* Subjects, by faculty: a contents list, each one opening into its courses. */
-.tm-f > h2 { color: var(--ink); }
-.tm-f.f-mat { --fac: var(--f-mat); }
-.tm-f.f-eng { --fac: var(--f-eng); }
-.tm-f.f-art { --fac: var(--f-art); }
-.tm-f.f-sci { --fac: var(--f-sci); }
-.tm-f.f-env { --fac: var(--f-env); }
-.tm-f.f-hea { --fac: var(--f-hea); }
 .tm-f { margin-top: 1.6rem; }
-.tm-f > h2 { font-size: 1.15rem; font-stretch: 87.5%; margin: 0 0 0.3rem; }
+.tm-f > h2 { font-size: 1.15rem; margin: 0 0 0.3rem; color: var(--fac); }
 .tm-f > h2 .t { font-weight: 400; }
 .tm-gs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 0 2.5rem; align-items: start; }
 .tm-g { border-top: 1px solid var(--rule); min-width: 0; }
@@ -81,7 +74,7 @@
 .tm-g[open] > summary { font-weight: 650; }
 .tm-g > p { margin: 0.6rem 0 0; }
 .tm-abs { margin-top: 1.8rem; border-bottom: 1px solid var(--rule); }
-.tm-abs > summary { grid-template-columns: minmax(0, 1fr) auto; font-weight: 700; font-stretch: 87.5%; }
+.tm-abs > summary { grid-template-columns: minmax(0, 1fr) auto; font-weight: 600; }
 .tm-al { list-style: none; margin: 0.7rem 0 0; padding: 0; columns: 20rem; column-gap: 2.5rem; }
 .tm-al li { break-inside: avoid; max-width: none; padding: 0.25rem 0; }
 .tm-al .cc { margin-right: 0.35rem; }
@@ -95,12 +88,12 @@
 .tm-w { font-size: 0.92rem; font-variant-numeric: tabular-nums; }
 .tm-w:empty, .tm-s:empty { display: none; }
 .tm-s, .tm-m { font-size: 0.86rem; color: var(--muted); }
-.tm-m b { font-weight: 600; color: var(--gold-ink); }
+.tm-m b { font-weight: 600; color: var(--ink); }
 .tm-px { display: none; }
 .tm-p i { font-style: normal; }
 .tm-res.q .tm-px { display: inline; }
 .tm-res.q .tm-p i { display: none; }
-.tm-add { position: absolute; right: 0; top: 0.4rem; min-width: 2rem; height: 2rem; padding: 0 0.4rem; font: inherit; line-height: 1; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; }
+.tm-add { position: absolute; right: 0; top: 0.4rem; min-width: 2rem; height: 2rem; padding: 0 0.4rem; font: inherit; line-height: 1; border: 1px solid transparent; border-radius: 999px; background: var(--card); color: var(--ink); cursor: pointer; }
 .tm-add::before { content: ""; position: absolute; inset: -0.4rem; }
 .tm-add:hover { border-color: var(--ink); }
 .tm-add[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }

@@ -1423,7 +1423,7 @@ export function pathwaysPage({ cat, builtAt, version, curTerm }) {
   const body = `<div class="pw" id="pathways" data-v="${esc(version)}" data-term="${esc(curTerm)}">
 <header class="pw-head">
   <h1>Pathways</h1>
-  <p class="lede">Your degree, term by term: what each course counts toward, and what’s left.</p>
+  <p class="lede">Plan your whole degree, term by term, and see what’s left.</p>
   ${giveNote('You’re a Genius')}
 </header>
 <noscript><p class="pl-msg">Pathways needs JavaScript. Every program’s requirements are on its page under <a href="/programs/">Programs</a>.</p></noscript>
@@ -1432,7 +1432,7 @@ export function pathwaysPage({ cat, builtAt, version, curTerm }) {
 <script type="module" src="/pathways/app.js?v=${esc(version)}"></script>`;
   return shell({
     title: 'Pathways: plan your degree | uwloo',
-    description: `Plan a University of Waterloo degree term by term with the Undergraduate Calendar of the year you started (${cat.label} and earlier): majors, minors, options and specializations, prerequisites, course loads, and what each course counts toward.`,
+    description: 'Plan a University of Waterloo degree term by term, by the calendar of the year you started, and see what’s left.',
     path: '/pathways/',
     body,
     builtAt,

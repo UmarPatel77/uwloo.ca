@@ -46,7 +46,30 @@ function go(value) {
 }
 const searchLink = (q) => `<li class="more"><a href="/search/?q=${encodeURIComponent(q)}">Search what courses are about: “${esc(q)}” →</a></li>`;
 
-// Header jump box on every page. "/" focuses it.
+// More, in the header: a panel over the page you're on. Tapping elsewhere, Escape, or tabbing past its end closes it,
+// and uwloo.ca/#more opens it.
+const menu = document.querySelector('details.menu');
+if (menu) {
+  const shut = () => (menu.open = false);
+  // (Both: an iPhone sends no click for a tap on plain text.)
+  for (const how of ['pointerdown', 'click']) document.addEventListener(how, (e) => menu.open && !menu.contains(e.target) && shut());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !menu.open) return;
+    const inside = menu.contains(document.activeElement);
+    shut();
+    if (inside) menu.querySelector('summary').focus({ preventScroll: true });
+  });
+  menu.addEventListener('focusout', (e) => e.relatedTarget && !menu.contains(e.relatedTarget) && shut());
+  const asked = () => {
+    if (location.hash === '#more') menu.open = true;
+  };
+  asked();
+  addEventListener('hashchange', asked);
+  // (So the browser's Back finds it closed.)
+  addEventListener('pagehide', shut);
+}
+
+// Header search box on every page. "/" focuses it.
 const jump = document.querySelector('form.jump');
 if (jump) {
   jump.addEventListener('submit', (e) => {
@@ -202,6 +225,28 @@ if (finds) {
   if (finds.value) narrow();
 }
 
+// Your place, kept. A subject's page in another year or term opens at the course you're reading here; and /terms/, come
+// to from a term's filtered list, passes the filters on to the one picked.
+const listed = [...document.querySelectorAll('.entry[id]')];
+if (listed.length) {
+  const top = (x) => x.getBoundingClientRect().top;
+  /** The first entry still in sight, once the page has been scrolled to one; of two side by side, the one asked for. */
+  const reading = () => {
+    const under = (document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0) + 48;
+    if (top(listed[0]) >= under) return null;
+    const first = listed.find((x) => x.getBoundingClientRect().bottom > under);
+    const asked = listed.find((x) => `#${x.id}` === location.hash);
+    return first && asked && Math.abs(top(asked) - top(first)) < 2 ? asked : first;
+  };
+  const point = (e) => {
+    const a = e.target.closest?.('.years a:not(.no), .tgrid a:not(.no), .tstep a');
+    if (a?.origin === location.origin) a.hash = reading()?.id ?? '';
+  };
+  document.addEventListener('pointerdown', point);
+  document.addEventListener('click', point, true);
+}
+if (location.pathname === '/terms/' && location.search) for (const a of document.querySelectorAll('.tm-years a')) a.search = location.search;
+
 // The timetable planner: the header's "Timetable" link shows how many courses are in the plan, and a course
 // page's button adds the course to it without leaving the page (site/timetable/plans.js keeps the plans).
 import(`/timetable/plans.js${new URL(import.meta.url).search}`)
@@ -224,15 +269,15 @@ import(`/timetable/plans.js${new URL(import.meta.url).search}`)
   })
   .catch(() => {});
 
-/** The home page's lines for Timetable and Pathways, with what's yours in them once there's something. */
+/** The home page's line on what Timetable and Pathways are for: once there's something of yours in one, that instead. */
 function paintHome(Plans) {
-  const mine = document.querySelector('[data-yours="timetable"]');
-  if (!mine) return;
-  const codes = Plans.codesOf(Plans.readPlans()?.terms?.[mine.dataset.term]);
-  if (codes.length) mine.textContent = `Yours: ${codes.map(fmt).join(', ')}`;
-  const pw = pathwaysGrid();
-  const n = pw?.where.size ?? 0;
-  if (n) document.querySelector('[data-yours="pathways"]').textContent = `Yours: ${n} course${n === 1 ? '' : 's'} planned`;
+  const line = document.querySelector('.yours');
+  if (!line) return;
+  const { term, name } = line.dataset;
+  const codes = term ? Plans.codesOf(Plans.readPlans()?.terms?.[term]) : [];
+  if (codes.length) line.querySelector('[data-yours="timetable"]').innerHTML = `<a href="/timetable/?t=${term}">Your ${esc(name)} timetable</a>: ${codes.map((c) => esc(fmt(c))).join(', ')}.`;
+  const n = pathwaysGrid()?.where.size ?? 0;
+  if (n) line.querySelector('[data-yours="pathways"]').innerHTML = `<a href="/pathways/">Your Pathways</a>: ${n} course${n === 1 ? '' : 's'} planned.`;
 }
 
 function planButton(box, Plans) {

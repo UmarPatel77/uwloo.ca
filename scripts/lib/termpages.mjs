@@ -11,7 +11,7 @@ import { parseTerm, shiftTerm, termFrom, termName, termRange, termShort, yearLab
 import { split } from './layout.mjs';
 import { arranged } from './classes.mjs';
 import { shell } from './render.mjs';
-import { ENOUGH, FLAG, LINE } from '../../site/terms/filter.js';
+import { EMPTY, ENOUGH, FLAG, LINE, matches } from '../../site/terms/filter.js';
 
 const LETTER = { 9: 'f', 1: 'w', 5: 's' };
 const MONTH = { f: 9, w: 1, s: 5 };
@@ -158,7 +158,7 @@ function filters({ term, has, groups, units, faculties, live, coming, rules }) {
     has.rated && chip('liked', '', 'Well liked', `${LINE.liked}% or more on UW Flow liked it, from ${ENOUGH} ratings or more`),
     has.rated && chip('useful', '', 'Useful', `${LINE.useful}% or more on UW Flow found it useful, from ${ENOUGH} ratings or more`),
     has.online && chip('online', '', 'Online'),
-    has.nopre && chip('nopre', '', 'No prerequisites', 'Nothing to have taken first (some still ask for a year of study)'),
+    has.nopre && chip('nopre', '', 'No prereqs', 'Nothing to have taken first (some still ask for a year of study)'),
     live && chip('open', '', 'Open seats'),
     has.ask && chip('noask', '', 'No permission needed', 'No department’s or instructor’s consent, or application'),
   ].filter(Boolean);
@@ -172,7 +172,7 @@ function filters({ term, has, groups, units, faculties, live, coming, rules }) {
     groups.length &&
       `<details class="tf-more" data-tf="as"><summary>${rules ? 'Every faculty’s breadth and other lists' : 'Breadth, depth and other lists'}</summary>
 ${groups.map((g) => row_(g.name, g.items.map((x) => chip('as', x.id, x.label, x.about)), esc(g.who))).join('\n')}
-<p class="t">From ${coming ? 'the calendars’ own rules' : 'today’s calendars, so a course gone since isn’t on them'}. Which apply depends on your program and the year you started; <a href="/pathways/">Pathways</a> checks yours.</p></details>`,
+<p class="t">${coming ? '' : 'From today’s calendars, so a course gone since isn’t on them. '}Which apply depends on your program and start year: <a href="/pathways/">Pathways</a> checks yours.</p></details>`,
     coming && '<div id="tm-hint"></div>',
   ].filter(Boolean);
   return `<div class="tm-find" data-tm hidden>
@@ -211,6 +211,28 @@ function rowData(c, f, st, ask, live) {
   return [flags, r ? pct(f.flow.easy) : -1, r ? pct(f.flow.liked) : -1, r ? pct(f.flow.useful) : -1, r, Math.round((f.units ?? 0) * 100), f.lists ?? 0, live ? st.left : 0, secs];
 }
 
+/** What a term's page works out about a course: its facts, its seats in words, whose permission it takes, its row. */
+function readCourse(c, { facts, permission, live, prelim }) {
+  const f = facts(c.code, c.rows) ?? {};
+  const open = (f.meets ?? []).filter((m) => m.room);
+  const st = stats(c.rows, live, prelim, open.length > 0 && open.every((m) => m.held));
+  const ask = PERMISSION[permission(c.code)] ?? '';
+  return { f, st, ask, d: rowData(c, f, st, ask, live) };
+}
+
+/**
+ * The home page's ways into a term: what's asked for most, each with how many courses its page then shows (the same
+ * rows, by the same rules). → [{href, label, n}]
+ */
+export function quickPicks({ term, courses, source, facts, permission = () => '' }) {
+  const live = source?.kind === 'live';
+  const rows = courses.map((c) => ({ d: readCourse(c, { facts, permission, live, prelim: source?.kind === 'prelim' }).d }));
+  return [['easy', 'Easy'], ['online', 'Online'], ['nopre', 'No prereqs'], live && ['open', 'Open seats']]
+    .filter(Boolean)
+    .map(([k, label]) => ({ href: `/${termSlug(term)}/?${k}`, label, n: rows.filter((r) => matches(r, { ...EMPTY, [k]: 1 })).length }))
+    .filter((x) => x.n);
+}
+
 /**
  * The page for one term. `have` is Map(term → {soon}) of every term with a page; `courses` termCourses' list;
  * `source` says where the classes came from and when ({kind: 'live'|'prelim'|'od'|'wclasses', asOf?, final?}).
@@ -230,14 +252,14 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' }) : '');
   const from =
     source?.kind === 'live'
-      ? `Seats as of ${day(source.asOf ?? builtAt)}, from UW Open Data. Rebuilt daily.`
+      ? `Seats as of ${day(source.asOf ?? builtAt)}, from UW Open Data.`
       : prelim
-        ? `Preliminary, from Waterloo’s Schedule of Classes, read ${day(source.asOf)}. Classes and times can change until enrolment opens.`
+        ? `Preliminary, from Waterloo’s Schedule of Classes, read ${day(source.asOf)}.`
         : source?.kind === 'od'
           ? source.final
             ? 'Final enrolment, from UW Open Data, read after the term ended.'
             : `From UW Open Data, last read ${day(source.asOf)}.`
-          : 'Final enrolment, from WClasses’ copy of Quest. A course that came and went between the calendars uwloo has may be missing.';
+          : 'Final enrolment, from WClasses’ copy of Quest. A few short-lived courses may be missing.';
   const subjects = [...new Set(courses.map((c) => /^[A-Z]+/.exec(c.code)[0]))];
   const nav = `<nav class="tm-nav" aria-label="Terms">
   <p>${prev ? `<a href="/${termSlug(prev)}/" rel="prev">← ${esc(termName(prev))}</a>` : ''}${next ? `<a href="/${termSlug(next)}/" rel="next">${esc(termName(next))} →</a>` : ''}</p>
@@ -246,13 +268,13 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
 </nav>`;
   let body;
   let head = '';
-  let ways = '';
+  let ways = [];
   if (!courses.length) {
     const lastYear = shiftTerm(term, -3);
     body = `<header class="cal-head tm-head">
   <h1>${esc(name)} Courses</h1>
-  <p class="lede">${esc(name)}’s classes aren’t out yet. This page fills in once Waterloo lists them: the site is rebuilt daily.</p>
-  ${have.has(lastYear) && !have.get(lastYear).soon ? `<p>Meanwhile, what ran a year before: <a href="/${termSlug(lastYear)}/">${esc(termName(lastYear))}</a>.</p>` : ''}
+  <p class="lede">Not out yet. This page fills in once Waterloo lists ${esc(name)}’s classes.</p>
+  ${have.has(lastYear) && !have.get(lastYear).soon ? `<p>What ran a year before: <a href="/${termSlug(lastYear)}/">${esc(termName(lastYear))}</a>.</p>` : ''}
   ${nav}
 </header>`;
   } else {
@@ -260,11 +282,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
     const units = new Set();
     const data = [];
     const row = (c, s) => {
-      const f = facts(c.code, c.rows) ?? {};
-      const open = (f.meets ?? []).filter((m) => m.room);
-      const st = stats(c.rows, live, prelim, open.length > 0 && open.every((m) => m.held));
-      const ask = PERMISSION[permission(c.code)] ?? '';
-      const d = rowData(c, f, st, ask, live);
+      const { f, st, ask, d } = readCourse(c, { facts, permission, live, prelim });
       data.push(d);
       if (ask) has.ask = true;
       if (d[0] & FLAG.noPre) has.nopre = true;
@@ -300,27 +318,27 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
       })
       .join('\n');
     const when = keyDates(dates, builtAt);
-    ways = [has.rated && 'easy', has.online && 'online', live && 'open seats', groups.length && 'breadth and depth', 'level', has.times && 'days and times'].filter(Boolean).join(', ');
+    ways = [has.rated && 'easy', has.online && 'online'].filter(Boolean);
     const panel = filters({ term, has, groups, units: [...units].sort((a, b) => a - b), faculties: faculties.map(([f]) => f).filter((f) => f !== 'other'), live, coming: live || prelim, rules });
     body = split(
       `<header class="cal-head tm-head">
   <h1>${esc(name)} Courses</h1>
   <p class="tm-nav tm-year"><span class="tm-y">${esc(yearLabel(start))}</span> ${yearLine(start, have, term)} <a href="/terms/">Past Terms</a></p>
   ${when ? `<p class="tm-dates tm-side">${when}</p>` : ''}
-  ${note || prelim ? `<p class="tm-note">${esc(note || 'Preliminary: courses, seats and times can change until enrolment opens.')}</p>` : ''}
+  ${note || prelim ? `<p class="tm-note">${esc(note || 'Preliminary: this can change until enrolment opens.')}</p>` : ''}
 </header>
 ${panel}`,
       `${topLine({ has, live, count: plural(courses.length, 'course') })}
 <section class="tm-res" id="tm-res" aria-labelledby="tm-rh" hidden><ul class="tm-l" id="tm-list"></ul><p><button type="button" id="tm-more" hidden></button></p></section>
 <div id="tm-all">
 ${lists}
-${absent.length ? `<details class="tm-g tm-abs" id="absent"><summary><span class="tm-sn">Usually ${LETTER[term[3]] === 'f' ? 'in Fall' : LETTER[term[3]] === 'w' ? 'in Winter' : 'in Spring'}, not ${prelim ? 'listed so far' : 'this time'}</span> <span class="t">${absent.length}</span></summary><p class="t">Ran in three or four of the last four ${parseTerm(term).season} terms, and still in the calendar. ${prelim ? 'Waterloo can still add them.' : live ? 'If a plan of yours counts on one, ask its department when it’s next on.' : ''}</p><ul class="tm-al">${absent.map((c) => `<li>${hrefOf(c, term) ? `<a class="cc" href="${hrefOf(c, term)}">${esc(fmtCode(c))}</a>` : `<span class="cc">${esc(fmtCode(c))}</span>`} ${esc(titleOf(c) ?? '')}</li>`).join('')}</ul></details>` : ''}
+${absent.length ? `<details class="tm-g tm-abs" id="absent"><summary><span class="tm-sn">Usually ${LETTER[term[3]] === 'f' ? 'in Fall' : LETTER[term[3]] === 'w' ? 'in Winter' : 'in Spring'}, not ${prelim ? 'listed so far' : 'this time'}</span> <span class="t">${absent.length}</span></summary><p class="t">Still in the calendar, and ran in most of the last four ${parseTerm(term).season} terms. ${prelim ? 'Waterloo can still add them.' : live ? 'Its department knows when one is next on.' : ''}</p><ul class="tm-al">${absent.map((c) => `<li>${hrefOf(c, term) ? `<a class="cc" href="${hrefOf(c, term)}">${esc(fmtCode(c))}</a>` : `<span class="cc">${esc(fmtCode(c))}</span>`} ${esc(titleOf(c) ?? '')}</li>`).join('')}</ul></details>` : ''}
 </div>
 ${live ? `<p class="tm-cart" id="tm-cart" hidden><a href="/timetable/?t=${esc(term)}"></a></p>` : ''}
 <div class="tm-foot">
   ${when ? `<p class="tm-dates tm-under">${when}</p>` : ''}
   ${nav}
-  <p class="t">${esc(from)}${solo ? ` Not listed: ${plural(solo, 'course')} by individual arrangement only (one student each).` : ''}${live ? ' “All reserved”: every open seat is held for some group of students; the course’s page says which.' : ''}${has.rated ? ` Ratings from <a href="https://uwflow.com">UW Flow</a>.` : ''}</p>
+  <p class="t">${esc(from)}${solo ? ` Not listed: ${plural(solo, 'course')} arranged for one student.` : ''}${live ? ' “All reserved” means every open seat is held for a group; the course’s page says which.' : ''}${has.rated ? ` Ratings from <a href="https://uwflow.com">UW Flow</a>.` : ''}</p>
 </div>
 <script type="application/json" id="tm-data">${JSON.stringify({ t: term, live: live ? 1 : 0, as: groups.flatMap((g) => g.items.map((x) => [x.id, x.label])), r: data }).replace(/</g, '\\u003c')}</script>`,
     );
@@ -328,7 +346,7 @@ ${live ? `<p class="tm-cart" id="tm-cart" hidden><a href="/timetable/?t=${esc(te
   }
   return shell({
     title: `${name} courses | uwloo`,
-    description: courses.length ? `All ${courses.length.toLocaleString('en-CA')} Waterloo courses with a class in ${name}: by ${ways}.` : `Waterloo courses in ${name}: not out yet.`,
+    description: courses.length ? `Every Waterloo course running in ${name}, ${courses.length.toLocaleString('en-CA')} in all${ways.length ? `. Filter by ${ways.join(' or ')}` : ''}.` : `Waterloo courses in ${name}: not out yet.`,
     path: `/${termSlug(term)}/`,
     body,
     head,
@@ -337,42 +355,53 @@ ${live ? `<p class="tm-cart" id="tm-cart" hidden><a href="/timetable/?t=${esc(te
   });
 }
 
-/** The dates that decide things while choosing: "Classes begin Jan 11 · Last day to add Jan 22 · …", those still to come. */
-export function keyDates(dates, now = new Date()) {
+// The dates that decide things while choosing, by the name Waterloo gives each: the term page's label for it, and the
+// home page's sentence. (A drop before the last of these two leaves nothing on the record; after it, a WD.)
+const DATES = [
+  [/^Course Selection Period$/i, 'Course selection', (a, b) => `Course selection is ${a} to ${b}.`],
+  [/^Add Period begins/i, 'Open enrolment from', (a) => `Open enrolment starts ${a}.`],
+  [/^Classes begin$/i, 'Classes start', (a) => `Classes start ${a}.`],
+  [/^Add Period ends$/i, 'Last day to add', (a) => `Last day to add is ${a}.`],
+  [/^Last day to drop a class from the academic record$/i, 'Last day to drop without a WD', (a) => `Last day to drop without a WD is ${a}.`],
+  [/^Drop with WD ends$/i, 'Last day to drop with a WD', (a) => `Last day to drop with a WD is ${a}.`],
+  [/^Final examinations$/i, 'Exams', (a, b) => `Exams are ${a} to ${b}.`],
+];
+const shortDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }).replace('.', '');
+/** Those of a term's dates that are still to come (or on now): [[label, sentence, from, to]], soonest first. */
+function toCome(dates, now) {
   const today = now.toISOString().slice(0, 10);
-  const short = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }).replace('.', '');
-  const wanted = [
-    [/^Course Selection Period$/i, 'Course selection'],
-    [/^Add Period begins/i, 'Open enrolment from'],
-    [/^Classes begin$/i, 'Classes begin'],
-    [/^Add Period ends$/i, 'Last day to add'],
-    [/^Last day to drop a class from the academic record$/i, 'Last day to drop off your record'],
-    [/^Drop with WD ends$/i, 'Last day to drop with a WD'],
-    [/^Final examinations$/i, 'Exams'],
-  ];
-  return wanted
-    .map(([re, label]) => {
-      const d = (dates ?? []).find((x) => re.test(x[0]));
-      if (!d || d[3] < today) return '';
-      return `<span>${esc(label)} <b>${esc(short(d[2]))}${d[3] !== d[2] ? ` to ${esc(short(d[3]))}` : ''}</b></span>`;
-    })
+  return DATES.map(([re, label, say]) => {
+    const d = (dates ?? []).find((x) => re.test(x[0]));
+    return d && d[3] >= today ? [label, say, d[2], d[3]] : null;
+  })
     .filter(Boolean)
-    .join(' ');
+    .sort((a, b) => a[3].localeCompare(b[3]));
 }
+/** "Classes start Jan 11 · Last day to add Jan 22 · …", for a term's own page. */
+export const keyDates = (dates, now = new Date()) =>
+  toCome(dates, now)
+    .map(([label, , a, b]) => `<span>${esc(label)} <b>${esc(shortDate(a))}${b !== a ? ` to ${esc(shortDate(b))}` : ''}</b></span>`)
+    .join(' ');
+/** The next two in words, for the home page: "Classes start Jan 11. Last day to add is Jan 22." */
+export const nextDates = (dates, now = new Date()) =>
+  toCome(dates, now)
+    .slice(0, 2)
+    .map(([, say, a, b]) => say(shortDate(a), shortDate(b)))
+    .join(' ');
 
 /** /terms/: every term since Fall 2001 that has a list of its courses, an academic year a line, newest first. */
 export function termsPage({ have, now = null, builtAt, version }) {
   const starts = [...new Set([...have.keys()].map(yearStartOf))].sort((a, b) => b - a);
   const body = split(
-    `<header class="cal-head"><h1>Courses by Term</h1>
-  <p>Every course with a class in a term, by subject, back to Fall 2001.</p>
+    `<header class="cal-head"><h1>Past Terms</h1>
+  <p>Every course that ran, back to Fall 2001.</p>
   ${now ? `<p class="plan-link"><a href="${esc(now.href)}">${esc(now.name)} courses</a></p>` : ''}
 </header>`,
     `<ul class="tm-years">${starts.map((y) => `<li><span class="tm-y">${esc(yearLabel(y))}</span> ${yearLine(y, have, null)}</li>`).join('')}</ul>`,
   );
   return shell({
-    title: 'Courses by term, Fall 2001 on | uwloo',
-    description: 'Every Waterloo course that ran in each term since Fall 2001, by subject, with its sections and seats.',
+    title: 'Past Terms: every course that ran | uwloo',
+    description: 'Every Waterloo course that ran in each term since Fall 2001.',
     path: '/terms/',
     body,
     builtAt,

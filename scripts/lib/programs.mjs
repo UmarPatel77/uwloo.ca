@@ -828,8 +828,8 @@ ${
 ${prose('declarationRequirements', 'Declaring', 'dec-h')}
 <section aria-labelledby="icc-h"><h2 id="icc-h">Can’t be combined with</h2>${
     cant.length
-      ? `<ul class="plinks">${cant.map(cantItem).join('')}</ul><p class="t">From the calendar’s <a href="/programs/combinations/">${cant.some((o) => !o.rule) ? `table of invalid credential combinations${cant.some((o) => o.rule) ? ' and the general rules above it' : ''}` : 'general rules on combining credentials'}</a>. Confirm a combination with an academic advisor before you declare it.</p>`
-      : `<p class="none">Nothing in the calendar’s table of invalid credential combinations. Its <a href="/programs/combinations/">general rules</a> still apply, such as no minor in the same subject as your major.</p>`
+      ? `<ul class="plinks">${cant.map(cantItem).join('')}</ul><p class="t">From the calendar’s <a href="/programs/combinations/">${cant.some((o) => !o.rule) ? 'invalid combinations' : 'general rules'}</a>. Confirm with an advisor before you declare.</p>`
+      : `<p class="none">Nothing listed. The <a href="/programs/combinations/">general rules</a> still apply, like no minor in your major’s subject.</p>`
   }</section>
 ${prose('admissionRequirements', 'Admission', 'adm-h')}
 ${prose('coOperativeRequirementsUndergraduate', 'Co-op', 'coop-h')}
@@ -839,7 +839,7 @@ ${prose('detailsAndNotes', 'Notes', 'notes-h')}
   const body = `<article class="course program">\n${split(rail, sheet, { toc: true })}\n</article>`;
   return shell({
     title: `${p.name} | uwloo`,
-    description: `${p.name} at the University of Waterloo: required courses, electives, averages, and what it can’t be combined with.`,
+    description: `${p.name} at the University of Waterloo: the courses it requires, and what it can’t be combined with.`,
     path: `/programs/${p.slug}/`,
     body,
     builtAt,
@@ -898,7 +898,6 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
     byFaculty.get(f).push(p);
   }
   const faculties = [...byFaculty.keys()].sort((a, b) => facultyRank(a) - facultyRank(b) || a.localeCompare(b));
-  const counts = TYPE_ORDER.map((t) => [t, programs.list.filter((p) => p.type === t).length]).filter(([, n]) => n);
   const facultyJump = groupJump(faculties.map((f) => [f, byFaculty.get(f).length]));
   const groups = faculties
     .map((f) => {
@@ -921,15 +920,15 @@ export function programsIndexPage({ programs, cat, grad = false, builtAt, versio
     .join('');
   const body = split(
     `<header class="cal-head"><h1>Programs</h1>
-<p>What each of ${counts.filter(([t]) => t !== 'Degree Requirements').map(([t, n]) => `${n} ${esc(typePlural(t).toLowerCase())}`).join(', ').replace(/, ([^,]*)$/, ' and $1')} needs, by the ${esc(cat.label)} calendar.</p></header>
+<p>Requirements for every undergrad program, ${esc(cat.label)}.</p></header>
 ${finder('.plist li', '.pgroup, .plist', 'economics, minor, co-op…')}
 ${facultyJump}
-<p class="also">${grad ? '<a href="/programs/grad/">Graduate Programs</a> ' : ''}<a href="/programs/combinations/">What can’t be combined</a> <a href="/pathways/#browse">How much of each you have</a></p>`,
+<p class="also">${grad ? '<a href="/programs/grad/">Graduate Programs</a> ' : ''}<a href="/programs/combinations/">What Can’t Be Combined</a></p>`,
     groups,
   );
   return shell({
-    title: 'Programs: majors, minors, options and specializations | uwloo',
-    description: `All ${programs.list.length} undergraduate programs at the University of Waterloo, with their requirements: majors, minors, options, specializations, diplomas and certificates.`,
+    title: 'Programs: every major and minor | uwloo',
+    description: `The requirements of all ${programs.list.length} undergraduate programs at the University of Waterloo.`,
     path: '/programs/',
     body,
     builtAt,
@@ -951,30 +950,25 @@ export function combinationsPage({ icc, cat, known, programs, builtAt, version }
     if (to?.length) return `${label} <span class="t">(${to.map((q) => `<a href="/programs/${q.slug}/">${esc(q.name)}</a>`).join(', ')})</span>`;
     return label;
   };
-  // How much of the table uwloo can apply, and what it can't (and why).
+  // How much of the table uwloo can apply. (What it can't names something that isn't in this calendar, or sets a
+  // condition in words: "Students who have completed a Diploma in HRM…".)
   const all = icc.rows.flatMap((r) => r.others ?? []);
-  const unread = all.filter((o) => !o.to?.length);
-  const gone = unread.filter((o) => /\*/.test(o.text)).length;
-  const lostNames = [...new Set([...icc.rows.filter((r) => !r.to?.length).map((r) => r.plan), ...unread.filter((o) => !/\*/.test(o.text) && looksLikeProgram(o.text)).map((o) => o.text)])];
-  const words = unread.filter((o) => !/\*/.test(o.text) && !looksLikeProgram(o.text)).length;
-  const read = icc.rows.length
-    ? `<p class="t icc-read">uwloo reads every row: ${icc.rows.filter((r) => r.to?.length).length} of the ${icc.rows.length} programs and ${all.length - unread.length} of the ${all.length} names they can’t be combined with are matched to programs (groups like “Any stand-alone major”, whole degrees like “Mathematics, Bachelor of”, and names the calendar has since changed included), and Pathways applies each pair both ways round. Not matched: ${[gone && `${gone} no longer offered (*)`, lostNames.length && `${lostNames.map((n) => `“${esc(n.replace(/\*/g, ''))}”`).join(', ')}, not programs in this calendar`, words && `${words} conditions in words (“Students who have completed a Diploma in HRM…”), shown on those programs’ pages and in Pathways`].filter(Boolean).join('; ')}.</p>`
-    : '';
+  const read = all.length ? `<p class="t icc-read">Pathways checks ${all.filter((o) => o.to?.length).length} of these ${all.length} for you. The rest name something that isn’t in this calendar, or set a condition in words.</p>` : '';
   const rows = icc.rows
     .map((r) => `<tr><th scope="row">${name(r.plan, r.to)}</th><td>${esc(r.faculty)}</td><td><ul>${(r.others ?? r.cannot.map((text) => ({ text }))).map((o) => `<li>${name(o.text, o.to, o.group)}</li>`).join('')}</ul></td></tr>`)
     .join('');
   const body = split(
     `<p class="kicker"><a href="/programs/">Programs</a></p>
 <h1>What Can’t Be Combined</h1>
-<p class="lede">The ${esc(cat.label)} Undergraduate Calendar’s rules on which credentials can’t be taken together, with each program linked to its page.</p>
+<p class="lede">Programs the ${esc(cat.label)} calendar doesn’t let you take together.</p>
 ${read}`,
     `<div class="notes icc">${rules}</div>
 <div class="scroll"><table class="icc-table"><caption>Specific invalid credential combinations (${icc.rows.length})</caption><thead><tr><th scope="col">Program</th><th scope="col">Faculty</th><th scope="col">Can’t be combined with</th></tr></thead><tbody>${rows}</tbody></table></div>
-<p class="t">From <a href="${esc(`${cat.pageUrl}#/policy/${ICC_PID}`)}">Invalid Credential Combinations</a> in the official calendar, which has the final word. Confirm a combination with an academic advisor before you declare it.</p>`,
+<p class="t">From <a href="${esc(`${cat.pageUrl}#/policy/${ICC_PID}`)}">Invalid Credential Combinations</a> in the official calendar. Confirm with an advisor before you declare.</p>`,
   );
   return shell({
     title: 'Invalid credential combinations | uwloo',
-    description: 'Which University of Waterloo majors, minors, options, specializations and diplomas can’t be combined, from the Undergraduate Calendar.',
+    description: 'Which University of Waterloo programs can’t be taken together, from the Undergraduate Calendar.',
     path: '/programs/combinations/',
     body,
     builtAt,
@@ -992,7 +986,7 @@ export function countsSection(code, list, cat, fits = [], { grad = false } = {})
   const more = fits.filter((x) => x.p && !named.has(x.p.slug)).sort((a, b) => TYPE_ORDER.indexOf(a.p.type) - TYPE_ORDER.indexOf(b.p.type) || a.p.name.localeCompare(b.p.name));
   if (!list.length && !more.length) return '';
   const words = more.length
-    ? `<details class="counts-g counts-w"${!list.length && more.length <= 12 ? ' open' : ''}><summary>Rules in words it fits <span class="t">${more.length}</span></summary><ul class="plinks">${more.map((x) => `<li>${programLink(x.p)} <span class="t">${esc(x.p.type)} · ${esc(x.rules.join('; '))}</span></li>`).join('')}</ul></details>`
+    ? `<details class="counts-g counts-w"${!list.length && more.length <= 12 ? ' open' : ''}><summary>Fits a rule in <span class="t">${more.length}</span></summary><ul class="plinks">${more.map((x) => `<li>${programLink(x.p)} <span class="t">${esc(x.p.type)} · ${esc(x.rules.join('; '))}</span></li>`).join('')}</ul></details>`
     : '';
   const types = [...new Set([...TYPE_ORDER, ...list.map((x) => x.p.type)])].filter((t) => list.some((x) => x.p.type === t));
   // Versions of one major that ask the same of it share a line, the way /programs/ has them: "Computer Science: BCS
@@ -1009,6 +1003,6 @@ export function countsSection(code, list, cat, fits = [], { grad = false } = {})
     return items.length > 8 ? `<details class="counts-g"><summary>${head}</summary><ul class="plinks">${items.join('')}</ul></details>` : `<h3>${head}</h3><ul class="plinks">${items.join('')}</ul>`;
   };
   return `<section aria-labelledby="counts-h"><h2 id="counts-h">Counts toward</h2>
-<p class="t">${grad ? `Graduate programs that name it, by the ${esc(cat.label)} Graduate Calendar. <a href="/programs/grad/">Every graduate program</a>.` : `Programs that name it${more.length ? ', then rules in words it fits' : ''}, by the ${esc(cat.label)} calendar. <a href="/pathways/">Pathways</a> shows which of them it finishes for you.`}</p>
+<p class="t">${grad ? `By the ${esc(cat.label)} Graduate Calendar.` : `By the ${esc(cat.label)} calendar. <a href="/pathways/">Pathways</a> shows what it finishes for you.`}</p>
 <div class="counts">${types.map(group).join('')}${words}</div></section>`;
 }

@@ -117,7 +117,7 @@ export function redditSection(code, entries, meta, { slug, version = '' }) {
   // Folds away from its heading; app.js remembers whether you last left it open or closed.
   return `<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>
   <summary><h2 id="reddit-h">On r/uwaterloo</h2></summary>
-  <p class="t">${n === 1 ? 'One post or comment' : `${n.toLocaleString('en-CA')} posts and comments`} in ${s(threads, 'thread')}, ${monthYear(first)} to ${monthYear(through)}, quoted as written, newest first. <a href="${search}">Search for newer ones</a>.</p>
+  <p class="t">${n === 1 ? 'One post or comment' : `${n.toLocaleString('en-CA')} posts and comments`}, ${monthYear(first)} to ${monthYear(through)}. <a href="${search}">Search for newer ones</a>.</p>
   <div id="reddit-list">${listHtml(entries, { limit: SHOWN })}</div>
   ${threads > SHOWN ? `<button type="button" id="reddit-more" class="more" data-src="/reddit/${slug}.json">Show all ${s(threads, 'thread')}</button>
   <script type="module" src="/reddit.js?v=${version}"></script>` : ''}

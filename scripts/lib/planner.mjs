@@ -177,17 +177,18 @@ export function plannerPage({ terms, builtAt, version }) {
 <div class="rail">
 <header class="pl-head">
   <h1><span id="pl-name">${esc(last.name)}</span> Timetable</h1>
-  <p class="lede" id="pl-intro">Add up to 8 courses and see every schedule that fits, best first. Already enrolled? Copy your whole class schedule page in Quest and paste it in the box.</p>
+  <p class="lede" id="pl-intro">Add up to 8 courses to see every schedule that fits.</p>
 </header>
 <div class="pl-terms" role="group" aria-label="Term">${terms.map((t) => `<button type="button" data-term="${esc(t.term)}" aria-pressed="${t.term === def}">${esc(t.name)}</button>`).join('')}</div>
 <form class="pl-add" id="pl-add" role="search" autocomplete="off">
   <label class="vh" for="pl-q">Add a course</label>
-  <div class="pl-box"><input id="pl-q" placeholder="cs136, math138, …" autocapitalize="none" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="pl-sugg" aria-expanded="false"><button type="submit">Add</button></div>
+  <div class="pl-box"><input id="pl-q" placeholder="cs 136, math 138…" autocapitalize="none" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="pl-sugg" aria-expanded="false"><button type="submit">Add</button></div>
   <ul id="pl-sugg" class="pl-sugg" role="listbox" aria-label="Matching courses" hidden></ul>
 </form>
 <ul class="pl-chips" id="pl-chips" aria-label="Your courses"></ul>
 <p class="pl-said" id="pl-said" role="status" hidden></p>
-<p class="pl-pick"><a id="pl-pick" href="/${termSlug(last.term)}/">Find one: easy, online, your breadth…</a></p>
+<p class="t pl-pick" id="pl-paste">Already enrolled? Paste your class schedule page from Quest in the box.</p>
+<p class="pl-pick"><a id="pl-pick" href="/${termSlug(last.term)}/">Find a course to add</a></p>
 <details class="pl-prefs">
   <summary>Preferences <span class="t" id="pl-prefsum"></span></summary>
   <div class="pl-pgrid">
@@ -223,7 +224,7 @@ export function plannerPage({ terms, builtAt, version }) {
     : `<h1>Timetable</h1><p class="lede">No term’s class schedule is available from UW Open Data right now. Try again after the next rebuild.</p>`;
   return shell({
     title: `${last ? `${last.name} timetable` : 'Timetable'} | uwloo`,
-    description: 'Add up to 8 Waterloo courses and see every timetable that fits, ranked by start times, days off and gaps. Copy the class numbers into Quest.',
+    description: 'Add up to 8 Waterloo courses and see every timetable that fits, best first.',
     path: '/timetable/',
     body,
     builtAt,

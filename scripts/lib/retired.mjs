@@ -248,7 +248,7 @@ function scansHtml(arch, known) {
     .reverse()
     .join('');
   return `<section aria-labelledby="scan-h"><details class="rd-fold" data-fold="scans" open><summary><h2 id="scan-h">In the scanned calendars</h2></summary>
-  <p class="t">How it read in each calendar from ${esc(arch.years[0].label)} to ${esc(arch.years.at(-1).label)}, newest first. The text is OCR of the scanned pages; years whose wording matches are shown once, from the clearest scan. Each year links to its page on uwloo and to that page of the scanned PDF.</p>
+  <p class="t">${esc(arch.years[0].label)} to ${esc(arch.years.at(-1).label)}, newest first, read from the scans by OCR. Each year links to its scanned page.</p>
   <div class="scan-vers">${blocks}</div>
 </details></section>`;
 }
@@ -339,8 +339,8 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   const gone = scanOnly && arch.years.at(-1).year !== '9495';
   if (!gone) {
     out.push([`https://outline.uwaterloo.ca/viewer/?q=${S.toLowerCase()}%2520${N.toLowerCase()}`, 'Course outlines', 'Past syllabi (UW login)']);
-    out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'Every rating and review']);
-    out.push([`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(S.toLowerCase())}&catalogNumber=${encodeURIComponent(N)}`, 'WClasses', 'Past sections, and who taught them']);
+    out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'All the reviews']);
+    out.push([`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(S.toLowerCase())}&catalogNumber=${encodeURIComponent(N)}`, 'WClasses', 'Who taught it before']);
   }
 
   const mention = mentions?.get(code);

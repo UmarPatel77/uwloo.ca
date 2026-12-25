@@ -33,17 +33,33 @@ export const setNow = (x) => {
   NOW = x?.href ? x : null;
 };
 
-/** The header's five, and the page that marks each: what most people come for, then a way to everything else. */
+/** The header's four, and the pages that mark each: what most people come for. */
 const NAV = [
-  ['Courses', () => NOW?.href ?? '/terms/', /^\/(?:\d{4}[fws]|terms)\/$/],
+  ['Courses', () => NOW?.href ?? '/terms/', /^\/\d{4}[fws]\/$/],
   ['Timetable', () => '/timetable/', /^\/timetable\/$/],
   ['Pathways', () => '/pathways/', /^\/pathways\/$/],
   ['Programs', () => '/programs/', /^\/programs\//],
-  ['More', () => '/#more', /^\/(?:exchange|cpa|changes|topics|support|about)\//],
 ];
+/** Then More: the rest of the site, by what you'd want it for, in a panel that opens under the header where you are. */
+const MORE = [
+  ['Find', [
+    ['/topics/', 'Topics Courses', 'What each section covers this term'],
+    ['/terms/', 'Past Terms', 'Every course that ran, back to 2001'],
+    ['/programs/grad/', 'Graduate Programs', 'Master’s and PhDs'],
+  ]],
+  ['Plan', [
+    ['/exchange/', 'Exchange and Transfer', 'Courses Waterloo has accepted before'],
+    ['/changes/', 'Calendar Changes', 'What’s different this year'],
+  ]],
+  ['uwloo', [['/support/', 'Support uwloo', 'Free, with no ads']]],
+];
+const IN_MORE = /^\/(?:topics|terms|exchange|cpa|changes|support|about)\//;
+const menuLinks = (path) => MORE.map(([group, links]) => `<div><p>${group}</p>${links.map(([href, name, what]) => `<a href="${href}"${path?.startsWith(href) ? ' aria-current="page"' : ''}>${name}<small>${what}</small></a>`).join('')}</div>`).join('');
 
 export function shell({ title, description, path, body, faculty, builtAt, version, head = '', noindex = false }) {
   const nav = NAV.map(([name, href, mine]) => `<a class="nav-plan" href="${href()}"${mine.test(path ?? '') ? ' aria-current="page"' : ''}>${name}${name === 'Timetable' ? '<span class="nav-count" aria-hidden="true"></span>' : ''}</a>`).join('');
+  // (A <details>, so it opens without JavaScript; app.js closes it when you tap elsewhere.)
+  const menu = `<details class="menu" id="more"><summary class="nav-plan"${IN_MORE.test(path ?? '') ? ' aria-current="true"' : ''}>More</summary><div class="menu-in">${menuLinks(path)}${themeChoices()}</div></details>`;
   return `<!doctype html>
 <html lang="en-CA">
 <head>
@@ -65,10 +81,10 @@ ${head}
 <body${faculty ? ` class="f-${faculty}"` : path === '/' ? ' class="home"' : ''}>
 <header class="bar">
   <a class="mark" href="/">uwloo</a>
-  <nav class="nav" aria-label="Sections">${nav}</nav>
+  <nav class="nav" aria-label="Sections">${nav}${menu}</nav>
   <form class="jump" action="/" role="search">
     <label class="vh" for="q">A course code, or what a course is about</label>
-    <span aria-hidden="true">uwloo.ca/</span><input id="q" name="q" placeholder="cs135, or a topic" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <input id="q" name="q" placeholder="Search courses" autocomplete="off" autocapitalize="none" spellcheck="false">
   </form>
   <span class="give-set">${giveLinks()}${themeButton()}</span>
 </header>
@@ -76,10 +92,8 @@ ${head}
 ${body}
 </main>
 <footer>
-  <p>Unofficial. The <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars are the authority on requirements. Course data from them; offerings and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt daily; last ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
-  <p class="foot-links"><a href="/exchange/">Exchange and Transfer</a> <a href="/changes/">Calendar Changes</a> <a href="/topics/">Topics Courses</a> <a href="/programs/grad/">Graduate Programs</a> <a href="/terms/">Past Terms</a> <a href="/support/">Support uwloo</a></p>
+  <p>Unofficial: the <a href="${CALENDAR_PAGE}">Undergraduate</a> and <a href="${GRAD_CALENDAR_PAGE}">Graduate</a> Calendars have the final say. Classes and seats from <a href="https://openapi.data.uwaterloo.ca/api-docs">UW Open Data</a>. Rebuilt daily; last ${esc(fmtStamp(builtAt).replace(/\.?$/, '.'))}</p>
   <p class="support">uwloo is free and has no ads. If it’s useful to you: <span class="give-set">${giveLinks({ long: true })}</span></p>
-  ${themeChoices()}
 </footer>
 <script type="module" src="/app.js?v=${version}"></script>
 </body>
@@ -105,14 +119,15 @@ function stripHtml(strip, hint, sectionsByTerm, linked = new Set()) {
     const ahead = strip.filter((s) => s.future);
     const nextBits = ahead.map((s) => {
       const n = sectionsByTerm.find((x) => x.term === s.term)?.list.filter((x) => x.comp === 'LEC').length;
-      if (s.state === 'on') return `${termName(s.term)}: ${s.prelim ? 'on the preliminary schedule' : 'scheduled'}${n ? `, ${n} lecture section${n === 1 ? '' : 's'}` : ''}.`;
-      if (s.state === 'tbd') return `${termName(s.term)}: ${s.prelim ? 'not on the preliminary schedule' : 'schedule not out yet'}.`;
-      return `${termName(s.term)}: not on the schedule.`;
+      const name = termName(s.term);
+      if (s.state === 'on') return s.prelim ? `On ${name}’s preliminary schedule.` : n ? `${name} has ${plural(n, 'lecture section')}.` : `It’s on in ${name}.`;
+      if (s.state === 'tbd') return s.prelim ? `Not on ${name}’s preliminary schedule.` : `${name} isn’t out yet.`;
+      return `Not on in ${name}.`;
     });
     return `<section class="terms" aria-labelledby="terms-h">
   <h2 id="terms-h" class="vh">When it runs</h2>
   <ol class="strip">${cells}</ol>
-  <p class="strip-note">${known.length > 1 ? `Ran in ${ran} of the last ${known.length} terms. ` : ''}${esc(nextBits.join(' '))}</p>
+  <p class="strip-note">${known.length > 1 ? `Filled means it ran: ${ran} of the last ${known.length} terms. ` : ''}${esc(nextBits.join(' '))}</p>
 </section>`;
   }
   if (hint) {
@@ -214,14 +229,14 @@ function sectionsHtml({ term, list, topics = [], notes = [], read = null, prelim
   const name = esc(termName(term));
   const from = `<a href="${esc(socUrl(term, course.subject, course.number, grad))}">Schedule of Classes</a>${read ? `, read ${esc(shortDay(new Date(read)))}` : ''}`;
   const src = [
-    prelim ? `Preliminary, from Waterloo’s ${from}: it can change until enrolment opens.` : `Seats from UW Open Data, up to two days behind <a href="${QUEST}">Quest</a>, which has instructors and rooms.${read ? ` Notes and reserved seats from the ${from}.` : ''}`,
-    reserved ? `Small print under the seats: who they’re held for${prelim ? '' : ', and how many of those are taken'}.` : '',
+    prelim ? `Preliminary: it can change until enrolment opens. From the ${from}.` : `Seats can be up to 2 days behind <a href="${QUEST}">Quest</a>.${read ? ` Notes from the ${from}.` : ''}`,
+    reserved ? 'Small print under the seats: who they’re held for.' : '',
     free.length ? `Topics this term: ${free.map((x) => esc(x.t)).join('; ')} (<a href="#topics-h">which section</a> isn’t posted).` : '',
   ]
     .filter(Boolean)
     .join(' ');
   const head = `<h2 id="sec-${term}">${name} sections${prelim ? ' <span class="t">preliminary</span>' : ''}</h2>`;
-  const inner = `${notes.length ? `<div class="cnote"><p class="cnote-h">${name} class note</p>${notes.map((n) => `<p>${linkNote(n, known)}</p>`).join('')}${notes.some((n) => /\bRel(?:ated|\.)? ?[12]\b/i.test(n)) ? '<p class="t">“Related 1” and “Related 2” are what Quest asks for after the lecture: a tutorial, lab or test (sections from 101, then from 201).</p>' : ''}</div>` : ''}
+  const inner = `${notes.length ? `<div class="cnote"><p class="cnote-h">${name} class note</p>${notes.map((n) => `<p>${linkNote(n, known)}</p>`).join('')}${notes.some((n) => /\bRel(?:ated|\.)? ?[12]\b/i.test(n)) ? '<p class="t">“Related 1” and “Related 2” are what Quest asks for after the lecture, like a tutorial.</p>' : ''}</div>` : ''}
   ${held?.all ? `<p class="held"><b>Taught together with ${and(held.all.map(code))}</b> in ${name}: one class, though the calendar has them as separate courses.</p>` : ''}
   <div class="scroll"><table class="sec">
     <thead><tr><th scope="col">Section</th>${bySec.size ? '<th scope="col">Topic</th>' : ''}<th scope="col">Class</th><th scope="col">${prelim ? 'Seats' : 'Enrolled'}</th><th scope="col">Meets</th></tr></thead>
@@ -253,12 +268,12 @@ function elsewhereLinks(c, cat, term, curTerm) {
   const recent = Number(term) >= Number(shiftTerm(curTerm, -1));
   return [
     [calendarCourseUrl(cat, c.pid), calendarName, `${cat.label}: the ${cat.status === 'past' ? 'archived' : 'official'} entry`],
-    [acalUrl(term, c.subject, c.number), 'Requisite checker', 'Who can take it, by Waterloo'],
-    recent && [socUrl(term, c.subject, c.number, grad), 'Schedule of Classes', 'Live and reserved seats, class notes'],
-    recent && [QUEST, 'Quest', 'Instructors, rooms, and enrolling'],
+    [acalUrl(term, c.subject, c.number), 'Requisite checker', 'Waterloo’s own'],
+    recent && [socUrl(term, c.subject, c.number, grad), 'Schedule of Classes', 'Live seats and class notes'],
+    recent && [QUEST, 'Quest', 'Instructors and rooms'],
     [outlineUrl(c.subject, c.number), 'Course outlines', 'Past syllabi (UW login)'],
-    [`https://uwflow.com/course/${slug(c.code)}`, 'UW Flow', 'Every rating and review'],
-    [`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(c.subject.toLowerCase())}&catalogNumber=${encodeURIComponent(c.number)}`, 'WClasses', 'Past sections, and who taught them'],
+    [`https://uwflow.com/course/${slug(c.code)}`, 'UW Flow', 'All the reviews'],
+    [`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(c.subject.toLowerCase())}&catalogNumber=${encodeURIComponent(c.number)}`, 'WClasses', 'Who taught it before'],
   ].filter(Boolean);
 }
 
@@ -274,7 +289,7 @@ function olderYears(years, code) {
     .map((y) => `<li><a href="/${String(y % 100).padStart(2, '0')}${String((y + 1) % 100).padStart(2, '0')}/${slug(code)}">${esc(yearLabel(y))}</a></li>`)
     .join('');
   const span = years.length === 1 ? yearLabel(years[0]) : `${yearLabel(Math.min(...years))} to ${yearLabel(Math.max(...years))}`;
-  const why = 'From the first year it ran or was listed. These aren’t on uwloo; each opens that year’s entry on ucalendar.';
+  const why = 'Each opens that year’s entry on ucalendar.';
   return years.length <= 4
     ? `<p class="t ver-older">On ucalendar: </p><ul class="versions">${items}</ul><p class="t">${why}</p>`
     : `<details class="ver-old"><summary>${esc(span)} <span class="t">on ucalendar, ${years.length} calendars</span></summary><ul class="versions">${items}</ul><p class="t">${why}</p></details>`;
@@ -300,9 +315,9 @@ export const THEME_BOOT = `<script>try{var t=localStorage.getItem('uwloo.theme')
 const CONTRAST = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="currentColor" d="M8 1.8a6.2 6.2 0 0 1 0 12.4z"/></svg>';
 /** The header's button: switches to the other of light and dark (app.js). */
 export const themeButton = () => `<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours" title="Light or dark">${CONTRAST}</button>`;
-/** The footer's three choices; the one in force is marked by app.js. */
+/** The three choices at the end of More: Auto is the device's own setting. The one in force is marked by app.js. */
 export const themeChoices = () =>
-  `<p class="theme-row">Light or dark: <button type="button" data-theme-set="" aria-pressed="true">Same as my device</button><button type="button" data-theme-set="light" aria-pressed="false">Light</button><button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></p>`;
+  `<p class="theme-row">Colours <button type="button" data-theme-set="" aria-pressed="true" title="Same as my device">Auto</button> <button type="button" data-theme-set="light" aria-pressed="false">Light</button> <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></p>`;
 
 export function giveLinks({ long = false } = {}) {
   return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${HEART}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${CUP}<span>Buy me a coffee</span></a>`;
@@ -360,7 +375,7 @@ export const degreeTie = (code) => `<p class="deg-tie" data-code="${esc(code)}">
  */
 export function takedown(path, repo) {
   const url = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(`Take down from uwloo.ca${path}`)}&body=${encodeURIComponent(`Please take this off uwloo.ca${path}:\n\n(paste the link, the comment or the thread, and say if it's yours, wrong or out of date)\n`)}`;
-  return `<p class="t takedown">Something here yours, wrong or out of date? <a href="${esc(url)}">Ask for it to come down</a>.</p>`;
+  return `<p class="t takedown">Something here yours, or wrong? <a href="${esc(url)}">Ask for it to come down</a>.</p>`;
 }
 
 /** What a course leads to, a run for each subject, its own first: "CS 116, 136, 136L · ACTSC 127 · ECE 222". */
@@ -382,11 +397,20 @@ export function coursePage(ctx) {
   const N = c.number;
   const isGrad = cat.level === 'grad';
   const calendarName = isGrad ? 'Graduate Calendar' : 'Undergraduate Calendar';
+  // A slim row above the code: the course before, the subject, the course after. By their numbers, with the subject's
+  // name between them: "← 134  Computer Science  136 →". (A version page's subject is in its facts.)
+  const { prev, next } = ctx.beside ?? {};
+  const near = (code) => esc(code.slice(S.length));
+  const step = ctx.beside
+    ? `<nav class="beside" aria-label="${esc(S)} courses">${prev ? `<a href="/${slug(prev)}/" rel="prev">← ${near(prev)}</a>` : ''}<a class="up" href="${esc(subjectHref)}">${esc(c.subjectName)}</a>${next ? `<a href="/${slug(next)}/" rel="next">${near(next)} →</a>` : ''}</nav>
+`
+    : '';
+  // The faculty's name in the colour its courses' codes have everywhere: the key to it.
   const facts = [
     c.units != null && `${fmtUnits(c.units)} units`,
     isGrad && 'Graduate',
-    faculty && FACULTY_NAMES[faculty],
-    `<a href="${esc(subjectHref)}">${esc(c.subjectName)}</a>`,
+    faculty && FACULTY_NAMES[faculty] && `<b class="fac">${FACULTY_NAMES[faculty]}</b>`,
+    !step && `<a href="${esc(subjectHref)}">${esc(c.subjectName)}</a>`,
     c.crossListed.length && `also ${c.crossListed.map((x) => linkCodes(fmtCode(x), known)).join(', ')}`,
   ].filter(Boolean);
 
@@ -477,7 +501,7 @@ export function coursePage(ctx) {
   const desc = c.description || (c.detailMissing ? 'The calendar entry could not be loaded on the last rebuild.' : '');
 
   const doRow = version ? '' : `${planButton(c.code, ctx.plan)}${isGrad || cat.status === 'past' ? '' : degreeTie(c.code)}`;
-  const rail = `<header class="course-head">
+  const rail = `${step}<header class="course-head">
   <h1>${codeBig(c.code)}<span class="title">${esc(c.title)}</span></h1>
   <p class="facts">${facts.join(' <span aria-hidden="true">·</span> ')}</p>
   ${version ? '' : ctx.rating ?? ''}
@@ -531,7 +555,7 @@ ${!version && ctx.repo && (ctx.reddit || ctx.uwflow || ctx.resources) ? takedown
     title: version ? `${fmtCode(c.code)}: ${c.title}, ${cat.label} | uwloo` : `${fmtCode(c.code)}: ${c.title} | uwloo`,
     description: version
       ? `${fmtCode(c.code)} ${c.title} as listed in Waterloo’s ${cat.label} ${calendarName}.`
-      : `${fmtCode(c.code)} ${c.title} at the University of Waterloo: prerequisites, antirequisites, what it leads to, and when it runs.`,
+      : `${fmtCode(c.code)} ${c.title} at the University of Waterloo: its prerequisites, and when it runs.`,
     path: version ? `/${ctx.versionTerm}/${slug(c.code)}/` : `/${slug(c.code)}/`,
     body,
     faculty,
@@ -588,9 +612,8 @@ function olderGrid(list, active, subject) {
     .join('');
   const kinds = new Set(older.map((t) => (t.kind === 'link' ? 'link' : t.source)));
   const notes = [
-    kinds.has('calendar') && 'Terms on uwloo come from Waterloo’s archived copies of the calendar.',
-    kinds.has('opendata') && 'Where uwloo can’t read a term’s calendar, its course list is Waterloo’s course catalog for that term (UW Open Data).',
-    kinds.has('link') && 'Terms marked ↗ aren’t on uwloo yet: they go to Waterloo’s archive.',
+    kinds.has('opendata') && 'Some of these lists are UW Open Data’s, for terms whose calendar uwloo can’t read.',
+    kinds.has('link') && 'Terms marked ↗ open in Waterloo’s archive.',
   ].filter(Boolean);
   const first = older[0].label;
   const last = older.at(-1).label;
@@ -696,22 +719,16 @@ const PLAN_PLURAL = { Major: 'majors', Specialization: 'specializations', Minor:
 export function subjectPlansSection(subject, plans) {
   if (!plans?.length) return '';
   const kinds = [...PLAN_KINDS, ...new Set(plans.map((x) => x.p.type).filter((t) => !PLAN_KINDS.includes(t)))].filter((t) => plans.some((x) => x.p.type === t));
-  const count = kinds
-    .map((t) => {
-      const n = plans.filter((x) => x.p.type === t).length;
-      return `${n} ${n === 1 ? t.toLowerCase() : (PLAN_PLURAL[t] ?? `${t.toLowerCase()}s`)}`;
-    })
-    .join(', ');
   const item = (x) => {
     const what = [x.named ? `names ${x.named} ${esc(subject)} course${x.named === 1 ? '' : 's'}` : '', ...x.words.map((w) => esc(w.replace(/^Complete /, '')))].filter(Boolean).join('; ');
-    return `<li><a href="/programs/${esc(x.p.slug)}/">${esc(x.p.name)}</a> <span class="t">${what}</span> <a class="sp-pw" href="/pathways/#show=${esc(x.p.slug)}">its courses in Pathways</a></li>`;
+    return `<li><a href="/programs/${esc(x.p.slug)}/">${esc(x.p.name)}</a> <span class="t">${what}</span> <a class="sp-pw" href="/pathways/#show=${esc(x.p.slug)}">See in Pathways</a></li>`;
   };
   const groups = kinds.map((t) => {
     const xs = plans.filter((x) => x.p.type === t);
     return `<h3>${esc((PLAN_PLURAL[t] ?? `${t.toLowerCase()}s`).replace(/^./, (c) => c.toUpperCase()))} <span class="t">${xs.length}</span></h3><ul class="plinks">${xs.map(item).join('')}</ul>`;
   });
-  return `<section class="subj-plans" aria-labelledby="sp-h"><details${plans.length <= 12 ? ' open' : ''}><summary><h2 id="sp-h">Programs built on ${esc(subject)} courses</h2> <span class="t">${plans.length}: ${esc(count)}</span></summary>
-<p class="t">Majors, minors, specializations and more that name ${esc(subject)} courses or ask for them in words (“2.0 units of ${esc(subject)} at the 300-level”). Pick from them as electives toward one in <a href="/pathways/">Pathways</a>.</p>
+  return `<section class="subj-plans" aria-labelledby="sp-h"><details${plans.length <= 12 ? ' open' : ''}><summary><h2 id="sp-h">Programs built on ${esc(subject)} courses</h2> <span class="t">${plans.length}</span></summary>
+<p class="t">What each asks for in ${esc(subject)}, by the calendar.</p>
 ${groups.join('')}</details></section>`;
 }
 
@@ -719,7 +736,7 @@ ${groups.join('')}</details></section>`;
 export function yearSubjectPage(p) {
   const { cat, catalogs, gradCat, gradCatalogs, subject, subjectName, ugCourses, gradCourses, known, faculty, plans } = p;
   const both = ugCourses.length > 0 && gradCourses.length > 0;
-  const counts = both ? `${ugCourses.length} undergraduate and ${plural(gradCourses.length, 'graduate course')}, ${cat.label}` : `${ugCourses.length ? plural(ugCourses.length, 'undergraduate course') : plural(gradCourses.length, 'graduate course')}, ${cat.label}`;
+  const counts = both ? `${ugCourses.length} undergraduate and ${plural(gradCourses.length, 'graduate course')}` : ugCourses.length ? plural(ugCourses.length, 'undergraduate course') : plural(gradCourses.length, 'graduate course');
   const otherTerms = gradCat
     ? gradCatalogs.filter((t) => t.yearCode === cat.yearCode && t !== gradCat && t.subjects.has(subject))
     : [];
@@ -737,7 +754,7 @@ export function yearSubjectPage(p) {
   const body = split(
     `<header class="cal-head">
   <h1>${esc(subjectName)} (${esc(subject)})</h1>
-  <p>${counts}.</p>
+  <p>${FACULTY_NAMES[faculty] ? `<b class="fac">${FACULTY_NAMES[faculty]}</b> · ` : ''}${counts}</p>
   ${yearNav(catalogs, cat, subject)}
 </header>
 ${both ? numsNav('Undergraduate', ugCourses) + numsNav('Graduate', gradCourses) : numsNav('', [...ugCourses, ...gradCourses])}
@@ -751,7 +768,7 @@ ${p.changes ?? ''}`,
   );
   return shell({
     title: `${subject} courses, ${cat.label} | uwloo`,
-    description: `Every ${subjectName} (${subject}) course in Waterloo’s ${cat.label} calendars, undergraduate and graduate, with descriptions and requisites on one page.`,
+    description: `Every ${subjectName} (${subject}) course in Waterloo’s ${cat.label} calendars, on one page.`,
     path: `/${cat.yearCode}/${slug(subject)}/`,
     body,
     faculty,
@@ -795,7 +812,7 @@ export function yearPage({ cat, catalogs, gradCat, subjects, changes = '', built
   const body = split(
     `<header class="cal-head">
   <h1>${esc(cat.label)} Calendar</h1>
-  <p>Courses by subject: the ${esc(cat.label)} Undergraduate Calendar${gradCat ? ` and the ${esc(gradCat.label)} Graduate Calendar` : ''}. Each subject is one page, like the old ucalendar.</p>
+  <p>Each subject is one page, like the old ucalendar.</p>
   ${changes}
   ${yearNav(catalogs, cat)}
 </header>`,
@@ -815,7 +832,7 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
   const body = split(
     `<header class="cal-head">
   <h1>${esc(cat.label)} Graduate Calendar</h1>
-  <p>Graduate courses by subject, as this term’s calendar has them.</p>
+  <p>Graduate courses by subject.</p>
   ${termNav(gradCatalogs, cat)}
 </header>`,
     subjectList(`/${cat.term}/`, subjects),
@@ -831,36 +848,37 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
 }
 
 /**
- * The home page: the box, the four things people come to do, every subject, then the rest of what's here (#more, where
- * the header's More goes). app.js says what's yours on Timetable's and Pathways' lines ([data-yours]).
+ * The home page: what uwloo is, the box to search it with, the term people are choosing for (its next dates, and the
+ * four things they ask for most, each with how many courses there are), every subject, then the calendars. app.js puts
+ * what's yours in place of the line that says what Timetable and Pathways are for ([data-yours]).
+ * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs).
  */
-export function homePage({ current, catalogs, gradCatalogs, groups, courseCount, builtAt, version, now = null, programCount = 0, gradCount = 0, changes = null, topics = null, exchange = null }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [] }) {
   const n = (x) => x.toLocaleString('en-CA');
-  const item = ([href, name, what, yours]) => `<li><a href="${esc(href)}">${esc(name)}</a> <span${yours ? ` data-yours="${yours}"${now ? ` data-term="${esc(now.term)}"` : ''}` : ''}>${what}</span></li>`;
-  const jobs = [
-    now && [now.href, `${now.name} Courses`, `${now.count ? `All ${n(now.count)}` : 'All of them'}: easy, online, open seats, your program’s breadth`],
-    now && ['/timetable/', `${now.name} Timetable`, 'Your courses, and every schedule that fits', 'timetable'],
-    programCount && ['/pathways/', 'Pathways', 'Your degree term by term and what’s left, from your transcript or from scratch', 'pathways'],
-    programCount && ['/programs/', 'Programs', `What each of ${n(programCount)} majors, minors and options needs`],
-  ].filter(Boolean);
-  const rest = [
-    exchange && ['/exchange/', 'Exchange and Transfer', `${n(exchange.courses)} courses at ${exchange.schools} universities, and what each counted as here`],
-    changes && [changes.href, 'Calendar Changes', `New, gone, renumbered and worth different units ${changes.upcoming ? `from September, in ${esc(changes.label)}` : `in ${esc(changes.label)}`}`],
-    topics && ['/topics/', 'Topics Courses', `What each section is about: ${esc(topics)}`],
-    gradCount && ['/programs/grad/', 'Graduate Programs', `${n(gradCount)} master’s, PhDs and diplomas`],
-    ['/terms/', 'Past Terms', 'Every course that ran, back to Fall 2001'],
-    ['/support/', 'Support uwloo', `Free, no ads, nothing to sign up for. If it saved you time: <span class="give-set">${giveLinks({ long: true })}</span>`],
-  ].filter(Boolean);
   const facs = groups.filter((g) => g.subjects.length);
-  // The page opens on its search box; the heading is there for screen readers and for anything that reads outlines.
-  const body = `<h1 class="vh">uwloo: Waterloo courses, what they need and when they run</h1>
+  const body = `<div class="hello">
+<div>
+<h1>Plan Your Courses at Waterloo</h1>
+<p class="lede">A free, unofficial course planner for Waterloo students.</p>
 <form class="go" action="/" role="search">
-  <label for="home-q">A course code, a title, or what it’s about</label>
-  <div class="url"><span aria-hidden="true">uwloo.ca/</span><input id="home-q" name="q" placeholder="cs135" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus></div>
+  <label class="vh" for="home-q">A course code, a title, or what it’s about</label>
+  <input id="home-q" name="q" placeholder="cs 135, calculus, film…" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus>
+  <button type="submit">Search</button>
 </form>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
-<p class="lede">What a course needs, what it leads to and when it runs, for ${n(courseCount)} Waterloo&nbsp;courses.</p>
-<ul class="home-do">${jobs.map(item).join('')}</ul>
+<p class="t tip">Shortcut: uwloo.ca/cs135 goes straight there.</p>
+</div>
+<div>
+${
+  now
+    ? `<h2 class="now-h"><a href="${esc(now.href)}">${esc(now.name)}</a></h2>
+${dates ? `<p class="t">${esc(dates)}</p>` : ''}
+<p class="picks">${picks.map((p) => `<a href="${esc(p.href)}">${esc(p.label)} <small>${n(p.n)}</small></a>`).join(' ')}</p>`
+    : ''
+}
+<p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''}><span data-yours="timetable">Plan one term in <a href="/timetable/">Timetable</a>.</span> <span data-yours="pathways">Plan your whole degree in <a href="/pathways/">Pathways</a>.</span></p>
+</div>
+</div>
 <div class="home-grid">
 <div class="home-sub"><h2 id="subjects">Courses by Subject</h2>${facs.length > 1 ? `<nav class="home-fac" aria-label="Faculties">${facs.map((g) => `<a href="#g-${g.key}">${esc(g.name)}</a>`).join('')}</nav>` : ''}</div>
 ${groups
@@ -870,13 +888,13 @@ ${groups
       .join('')}</ul></section>`,
   )
   .join('\n')}
-<section id="more" aria-labelledby="more-h"><h2 id="more-h">More on uwloo</h2><ul class="home-do home-more">${rest.map(item).join('')}</ul></section>
+<section aria-labelledby="give-h"><h2 id="give-h"><a href="/support/">Support uwloo</a></h2><p>Free, no ads, nothing to sign up for. If it saved you time: <span class="give-set">${giveLinks({ long: true })}</span></p></section>
 <section aria-labelledby="cal-h"><h2 id="cal-h">Undergraduate Calendar</h2>${yearNav(catalogs, current)}</section>
 ${gradCatalogs.length ? `<section aria-labelledby="gcal-h"><h2 id="gcal-h">Graduate Calendar</h2>${termNav(gradCatalogs, gradCatalogs.find((t) => t.status === 'current'))}</section>` : ''}
 </div>`;
   return shell({
-    title: 'uwloo: Waterloo courses at a short URL',
-    description: 'Waterloo course lookup: uwloo.ca/cs135 shows prerequisites, what it leads to, and when it runs. Plan a timetable, or your whole degree.',
+    title: 'uwloo: plan your courses at Waterloo',
+    description: 'A free, unofficial course planner for University of Waterloo students. Look up any course, fit a term together, or plan a whole degree.',
     path: '/',
     body,
     builtAt,

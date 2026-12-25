@@ -125,7 +125,7 @@ export function archiveSubjectPage({ doc, s, index, today, faculty, builtAt, ver
   const body = split(
     `<header class="cal-head">
   <h1>${esc(s.name)} (${esc(s.code)})</h1>
-  <p>${count} course${count === 1 ? '' : 's'} in the ${esc(doc.label)} Undergraduate Calendar, read from the scanned original. The text comes from OCR, so check the scanned page before relying on a detail.</p>
+  <p>${count} course${count === 1 ? '' : 's'} in the ${esc(doc.label)} Undergraduate Calendar, read from a scan. Check the scanned page before relying on a detail.</p>
   ${yearNav(doc, s)}
 </header>
 <p class="gone-note" id="missing" hidden></p>
@@ -188,7 +188,7 @@ export function archiveYearPage({ doc, builtAt, version }) {
   const body = split(
     `<header class="cal-head">
   <h1>${esc(doc.label)} Calendar</h1>
-  <p>Undergraduate courses by subject, read from the scanned calendar. The text comes from OCR, so each course links to its scanned page.</p>
+  <p>Undergraduate courses by subject, read from a scan. Each course links to its scanned page.</p>
   ${doc.year === '6364' ? giveNote('W preservation of academic history') : ''}
   ${yearNav(doc, null)}
 </header>`,

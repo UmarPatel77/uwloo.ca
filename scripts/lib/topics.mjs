@@ -1004,7 +1004,7 @@ export function topicsSection(code, byTerm, { curTerm, official = [], gone = fal
     const n = earlier.reduce((k, t) => k + byTerm.get(t).length, 0);
     parts.push(`<details class="ver-old tp-old"><summary>Earlier, ${esc(termName(earlier.at(-1)))} to ${esc(termName(earlier[0]))} <span class="t">${n} offering${n === 1 ? '' : 's'}</span></summary>${table(earlier)}</details>`);
   }
-  if (!byTerm.size && !gone) parts.push('<p class="t">The Schedule of Classes shows each section’s.</p>');
+  if (!byTerm.size && !gone) parts.push('<p class="t">The Schedule of Classes shows each section’s topic.</p>');
   if (official.length) {
     parts.push(
       `<details class="ver-old tp-all"><summary>Every topic the Graduate Calendar listed <span class="t">${official.length}, numbered as Quest numbers them (“Topic ${official.at(-1).n}”), to Winter 2024</span></summary><ol class="tp-list">${official.map((x) => `<li value="${x.n}">${esc(x.t)}</li>`).join('')}</ol></details>`,
@@ -1013,9 +1013,9 @@ export function topicsSection(code, byTerm, { curTerm, official = [], gone = fal
   const from = [used.size && sourceLinks(used), official.length && 'the Graduate Calendar’s topic list'].filter(Boolean).join(', and ');
   return `<section aria-labelledby="topics-h" class="tp-sec">
   <h2 id="topics-h">Topics</h2>
-  <p class="t">${esc(fmtCode(code))} is a different course from one offering to the next: each has its own topic.</p>
+  <p class="t">Each offering has its own topic.</p>
   ${parts.join('\n  ')}
-  <p class="t tp-src">From ${from}. ${gone ? '' : 'Quest and the Schedule of Classes have the final word. '}<a href="/topics/">Every topics course this term</a></p>
+  <p class="t tp-src">From ${from}. ${gone ? '' : 'Quest has the final say. '}<a href="/topics/">Every topics course</a></p>
 </section>`;
 }
 
@@ -1023,7 +1023,7 @@ export function topicsSection(code, byTerm, { curTerm, official = [], gone = fal
  * /topics/: every topics course's topics this term and the next few, by faculty and subject.
  *   topics: Map code → Map term → [...]; titleOf(code); facultyOf(code); known: has/href.
  */
-export function topicsPage({ topics, curTerm, now = null, titleOf, facultyOf, subjectName = () => null, sources = {}, official = new Map(), builtAt, version }) {
+export function topicsPage({ topics, curTerm, now = null, titleOf, facultyOf, subjectName = () => null, sources = {}, builtAt, version }) {
   const last = shiftTerm(curTerm, 3);
   const byTerm = new Map(); // term → [{code, x}]
   for (const [code, terms] of topics) {
@@ -1055,8 +1055,8 @@ export function topicsPage({ topics, curTerm, now = null, titleOf, facultyOf, su
       return `<section aria-labelledby="t${term}" class="tp-term"><details class="fold"${term === terms[0] ? ' open' : ''}><summary><h2 id="t${term}">${esc(termName(term))}</h2> <span class="t">${rows.length} offering${rows.length === 1 ? '' : 's'} of ${courses} course${courses === 1 ? '' : 's'}</span></summary>
 ${order
   .map(
-    (f) => `<h3>${esc(label(f))}</h3>
-<ul class="tpl">${groups
+    (f) => `<h3${byFaculty && FACULTY_NAMES[f] ? ` class="fac f-${f}"` : ''}>${esc(label(f))}</h3>
+<ul class="tpl${byFaculty && FACULTY_NAMES[f] ? ` f-${f}` : ''}">${groups
       .get(f)
       .map(
         ({ code, x }) =>
@@ -1076,19 +1076,19 @@ ${order
   const body = split(
     `<header class="cal-head">
   <h1>Topics Courses</h1>
-  <p>What each section is about, for courses that change every time they run: CS 886, ECE 750, ENGL 486…</p>
+  <p>What each section covers, for courses that change every time they run.</p>
 </header>
 ${terms.length ? finder('.tpl li', '.tp-term, .tp-term > details, .tpl', 'quantum, film, cs 886…') : ''}`,
     `${sections || '<p class="none">No department has posted topics for this term yet.</p>'}
 <section aria-labelledby="src-h"><h2 id="src-h">Where these come from</h2>
-<p>Departments’ own pages of term-by-term offerings, read weekly. Each course’s page keeps every term they’ve shown, and the Graduate Calendar’s numbered topic list (${official.size} courses, to Winter 2024).</p>
+<p>Departments’ own pages, read weekly. A course’s page has its earlier topics.</p>
 <ul class="tp-srcs">${srcList}</ul>
-<p class="t">Sections a department doesn’t post, and departments that post none, come from the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> (<a href="https://classes.uwaterloo.ca/grad.html">graduate</a>), which cuts a topic’s name at 30 letters. Quest has the final word.</p>
+<p class="t">The rest come from the <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a>, which cuts a topic’s name at 30 letters. Quest has the final say.</p>
 </section>`,
   );
   return shell({
     title: 'Topics Courses: what each section is about | uwloo',
-    description: 'Waterloo topics courses (CS 886, ECE 750, ENGL 486 and more): what each section is about this term and next, from departments’ own pages.',
+    description: 'What each section of a Waterloo topics course covers, this term and next.',
     path: '/topics/',
     body,
     builtAt,

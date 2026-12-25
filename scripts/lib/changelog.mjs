@@ -133,7 +133,8 @@ export function changesYearPage({ diff: d, diffs, names = () => null, facultyOf 
   const body = split(
     `<header class="cal-head">
   <h1>What ${d.pending ? 'Changes' : 'Changed'} in ${esc(d.to.label)}</h1>
-  <p>The ${esc(d.to.label)} Undergraduate Calendar against ${esc(d.from.label)}, course by course${stats.length ? `: ${stats.join(', ')}.` : '. Nothing that uwloo compares changed.'}</p>
+  <p>Course by course, against ${esc(d.from.label)}.${stats.length ? '' : ' Nothing that uwloo compares changed.'}</p>
+  ${stats.length ? `<ul class="chg-stats">${stats.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   ${d.pending ? `<p><b class="chg-next">Published, in effect ${effective(d.to)}</b> <span class="t">Until then ${esc(d.from.label)} is the calendar in force.</span></p>` : ''}
   ${yearsNav(diffs, d)}
 </header>
@@ -144,18 +145,18 @@ ${one ? '' : jumpTo('Faculties', groups.map((g) => [facId(g), esc(g.name), g.sub
     `${
   key.length
     ? `<section class="chg-keys" aria-labelledby="key-h"><h2 id="key-h">Check these against your plan</h2>
-<p class="t">Courses worth a different number of units, or no longer listed under one of their subjects. If your plan counts one, ask your advisor how it counts for you: which calendar’s rules you follow depends on when you started.</p>
+<p class="t">Worth different units now, or no longer listed under one of their subjects. If your plan counts one, ask your advisor: the rules you follow depend on when you started.</p>
 <ul class="chg chg-key">${key.map((e) => line(e, known, { id: false })).join('')}</ul></section>`
     : ''
 }
 ${all.length ? `<h2 id="all-h">Every change, by subject</h2>
 ${groups.map((g) => `<section class="chg-fac${g.f ? ` f-${g.f}` : ''}">${one ? '' : `<h2 class="chg-fach" id="${facId(g)}">${esc(g.name)}</h2>`}${g.subjects.map(subjectHtml).join('')}</section>`).join('\n')}` : ''}
-<p class="t chg-foot">Compared by uwloo from the calendars themselves; the <a href="/${d.to.yearCode}/">${esc(d.to.label)} calendar</a> is the authority. A course’s own page lists every calendar it’s been in. <a href="/changes/">How this is made, and other years</a>.</p>
+<p class="t chg-foot">Compared by uwloo. The <a href="/${d.to.yearCode}/">${esc(d.to.label)} calendar</a> has the final say. <a href="/changes/">How this is made</a></p>
 <p class="t chg-data">This page as data: <a href="/changes/${d.to.yearCode}.json">${d.to.yearCode}.json</a> · <a href="/changes/#data-h">what’s in it</a></p>`,
   );
   return shell({
     title: `What ${d.pending ? 'changes' : 'changed'} in the ${d.to.label} calendar | uwloo`,
-    description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars: units, cross-listings, new codes, courses gone, titles and requisites, by subject.`,
+    description: `Every course that changed between Waterloo’s ${d.from.label} and ${d.to.label} Undergraduate Calendars.`,
     path: `/changes/${d.to.yearCode}/`,
     body,
     builtAt,
@@ -169,24 +170,24 @@ export function changesIndexPage({ diffs, builtAt, version }) {
     .reverse()
     .map((d) => {
       const stats = statWords(d);
-      return `<li><a href="/changes/${d.to.yearCode}/">${esc(d.to.label)}</a>${d.pending ? ` <b class="chg-next">in effect ${effective(d.to)}</b>` : ''} <span class="t">against ${esc(d.from.label)}: ${stats.length ? stats.join(', ') : 'nothing uwloo compares changed'}</span></li>`;
+      return `<li><a href="/changes/${d.to.yearCode}/">${esc(d.to.label)}</a>${d.pending ? ` <b class="chg-next">in effect ${effective(d.to)}</b>` : ''} <span class="t">${stats.length ? stats.slice(0, 4).join(', ') : 'nothing uwloo compares changed'}</span></li>`;
     })
     .join('');
   const body = split(
     `<header class="cal-head">
   <h1>Calendar Changes</h1>
-  <p>What’s new, gone, renumbered or worth different units in each Undergraduate Calendar, course by course.</p>
+  <p>What each new Undergraduate Calendar changed, course by course.</p>
   ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
 <ul class="plinks chg-years">${rows}</ul>`,
     stacks(
       `<section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
-<p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, without one of its codes, or gone. Which calendar’s rules you follow depends on when you started or declared your plan (your advisor can confirm), so a change like that is worth raising well before the term you planned the course for.</p>
-<p><a href="/pathways/">Pathways</a> checks your own plan against these changes: it flags a course in your grid, or one your plans name, that changed since the calendar you follow. Each course’s page says what changed in every calendar it’s been in.</p>
-<p class="t">uwloo compares the calendars itself, each year against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>, whose agendas are public but run to thousands of pages. The calendar is the authority; this is a reading aid.</p>
+<p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, or gone. The rules you follow depend on when you started or declared your plan, so ask your advisor early.</p>
+<p><a href="/pathways/">Pathways</a> flags any course in your own plan that changed since the calendar you follow.</p>
+<p class="t">uwloo compares each year’s calendar against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>. The calendar has the final say.</p>
 </section>`,
       `<section aria-labelledby="data-h"><h2 id="data-h">As data</h2>
-<p>Each year’s changes are a JSON file too, free to use in whatever you’re building: ${[...diffs].reverse().map((d) => `<a href="/changes/${d.to.yearCode}.json">${esc(d.to.label)}</a>`).join(', ')}. <a href="/changes/index.json">index.json</a> lists them.</p>
+<p>Each year’s changes are a JSON file too, free to use: ${[...diffs].reverse().map((d) => `<a href="/changes/${d.to.yearCode}.json">${esc(d.to.label)}</a>`).join(', ')}. <a href="/changes/index.json">index.json</a> lists them.</p>
 <p>One entry per course that changed:</p>
 <ul class="chg-fields">
 <li><code>code</code>, <code>subject</code>, <code>title</code>, and <code>page</code>, the course’s page here</li>
@@ -196,13 +197,13 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <li><code>basis</code>, how uwloo knows a renumbered course is the same one: <code>course id</code>, <code>formerly</code> (the new course says so) or <code>title</code> (the same title, and the same number or subject: an inference, so check it)</li>
 <li><code>units</code>: before and after; <code>consent</code>: whose consent it took to enrol, before and after (<code>department</code>, <code>instructor</code> or <code>null</code>); <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
 </ul>
-<p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t. Unofficial, like the page.</p>
+<p class="t">The file’s <code>from</code> and <code>to</code> name the two calendars and how each one’s records were made, and <code>compares</code> says whether new and gone courses, and requisites, compare between them at all: across the 2021–22 and 2022–23 calendars they don’t.</p>
 </section>`,
     ),
   );
   return shell({
     title: 'Calendar Changes: what changed each year | uwloo',
-    description: 'What changed in each University of Waterloo Undergraduate Calendar: courses worth different units, cross-listings dropped, codes renumbered, courses new and gone, by subject and faculty.',
+    description: 'What changed in each University of Waterloo Undergraduate Calendar, course by course.',
     path: '/changes/',
     body,
     builtAt,
@@ -224,10 +225,10 @@ export function subjectChangesSection(d, subject, known) {
 /**
  * "What changed in 2026–27", with the year's numbers: the line a year's own page carries, and the home page.
  */
-export function yearChangesLink(d, most = 4) {
+export function yearChangesLink(d, most = 2) {
   if (!d) return '';
   const stats = statWords(d);
-  return `<p class="chg-link"><a href="/changes/${d.to.yearCode}/">What ${d.pending ? 'changes' : 'changed'} in ${esc(d.to.label)}</a> <span class="t">against ${esc(d.from.label)}: ${stats.length ? `${stats.slice(0, most).join(', ')}${stats.length > most ? ', and more' : ''}` : 'nothing uwloo compares'}</span></p>`;
+  return `<p class="chg-link"><a href="/changes/${d.to.yearCode}/">What ${d.pending ? 'changes' : 'changed'} in ${esc(d.to.label)}</a> <span class="t">${stats.length ? stats.slice(0, most).join(', ') : 'nothing uwloo compares'}</span></p>`;
 }
 
 /** Whether a change is one a plan can feel: units, a code lost or dropped, a code that changed, a course gone. */
@@ -245,7 +246,7 @@ export function programChangesSection(d, codes, known, most = 8) {
   if (!list.length) return '';
   return `<section class="subj-chg" aria-labelledby="pc-h"><h2 id="pc-h">${plural(list.length, 'course')} it names ${d.pending ? (list.length === 1 ? 'changes' : 'change') : 'changed'} in ${esc(d.to.label)}</h2>${d.pending ? `<p class="t">In effect ${effective(d.to)}.</p>` : ''}
 <ul class="chg">${list.slice(0, most).map((e) => line(e, known, { id: false })).join('')}</ul>
-<p class="t">${list.length > most ? `And ${list.length - most} more. ` : ''}${year} <span class="t">· A plan follows the calendar of the year you started or declared it: ask your advisor how a changed course counts for you.</span></p></section>`;
+<p class="t">${list.length > most ? `And ${list.length - most} more. ` : ''}${year}. Ask your advisor how a changed course counts for you.</p></section>`;
 }
 
 /**

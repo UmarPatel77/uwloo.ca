@@ -363,10 +363,10 @@ function renderChips() {
       return `<li class="pl-chip c${colour(c)}${entry ? '' : ' off'}"><a href="/${slug(c)}/"><b>${esc(fmtCode(c))}</b>${entry ? ` <span>${esc(entry[0])}</span>` : ''}</a>${warn ? `<small>${esc(warn)}</small>` : ''}<button type="button" data-remove="${c}" aria-label="Remove ${esc(fmtCode(c))}">×</button></li>`;
     })
     .join('');
-  $('pl-intro').hidden = state.courses.length > 0;
+  $('pl-intro').hidden = $('pl-paste').hidden = state.courses.length > 0;
   const full = state.courses.length >= MAX;
   box.disabled = full;
-  box.placeholder = full ? '8 courses: the most it takes' : state.courses.length ? 'Add another' : 'cs136, math138, …';
+  box.placeholder = full ? '8 courses: the most it takes' : state.courses.length ? 'Add another' : 'cs 136, math 138…';
 }
 $('pl-chips').addEventListener('click', (e) => {
   const b = e.target.closest('[data-remove]');
@@ -762,7 +762,8 @@ $('pl-blockmode').addEventListener('click', () => {
   // The button is with your preferences: bring the week back when it isn't on the screen to draw on.
   const week = $('pl-out').querySelector('.pl-grid:not(.mini)');
   const top = week?.getBoundingClientRect().top;
-  if (state.blocking && week && (top < 0 || top > innerHeight - 240)) week.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const under = week ? parseFloat(getComputedStyle(week).scrollMarginTop) || 0 : 0; // the header, which stays
+  if (state.blocking && week && (top < under - 12 || top > innerHeight - 240)) week.scrollIntoView({ block: 'start', behavior: 'smooth' });
 });
 let drag = null;
 $('pl-out').addEventListener('pointerdown', (e) => {

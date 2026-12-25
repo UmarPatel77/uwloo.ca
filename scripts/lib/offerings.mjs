@@ -111,13 +111,13 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
   <h2 id="offer-h">Every term since 2001</h2>
   <p class="og-sum">${esc(span)}</p>
   ${taught}
-  <details class="fold" data-fold="terms"><summary>Year by year, with each term’s sections</summary>
+  <details class="fold" data-fold="terms"><summary>Year by year</summary>
   ${soloLine}
   <div class="ogrid" role="group" aria-label="Terms ${esc(code)} ran">
     <div class="og-row og-head" aria-hidden="true"><span></span><span>Winter</span><span>Spring</span><span>Fall</span></div>
     ${rows.join('\n    ')}
   </div>
-  <p class="t og-src">A number is how many lectures (or seminars or labs) it had; click it for that term’s sections. “·” means WClasses has nothing that term, which isn’t proof it didn’t run. From <a href="https://wclasses.vercel.app/">WClasses</a>’ copy of the Registrar’s Schedule of Classes (Fall 2001 to Spring 2026), and from Fall 2025 on, UW Open Data, which doesn’t give instructors or rooms.</p>
+  <p class="t og-src">A number is how many classes it had: tap it for them. “·” means there’s no record, which isn’t proof it didn’t run. From <a href="https://wclasses.vercel.app/">WClasses</a>, and UW Open Data from Fall 2025 on.</p>
 </details></section>`;
 }
 
