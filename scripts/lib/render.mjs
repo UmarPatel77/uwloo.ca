@@ -32,6 +32,11 @@ let NOW = null;
 export const setNow = (x) => {
   NOW = x?.href ? x : null;
 };
+// And the current Undergraduate Calendar's address ("/2627/"), for More's Academic Calendar.
+let CALENDAR = null;
+export const setCalendar = (code) => {
+  CALENDAR = code ? `/${code}/` : null;
+};
 
 /** The header's four, and the pages that mark each: what most people come for. */
 const NAV = [
@@ -51,10 +56,19 @@ const MORE = [
     ['/exchange/', 'Exchange and Transfer', 'Courses Waterloo has accepted before'],
     ['/changes/', 'Calendar Changes', 'What’s different this year'],
   ]],
+  // (Every year has an address like it: the ones uwloo doesn't have go to Waterloo's own copy.)
+  ['Read', [[() => CALENDAR ?? '/#cal-h', 'Academic Calendar', 'Every year since 1963. Try <a href="/6364/">uwloo.ca/6364</a>']]],
   ['uwloo', [['/support/', 'Support uwloo', 'Free, with no ads']]],
 ];
-const IN_MORE = /^\/(?:topics|terms|exchange|cpa|changes|support|about)\//;
-const menuLinks = (path) => MORE.map(([group, links]) => `<div><p>${group}</p>${links.map(([href, name, what]) => `<a href="${href}"${path?.startsWith(href) ? ' aria-current="page"' : ''}>${name}<small>${what}</small></a>`).join('')}</div>`).join('');
+const A_CALENDAR = /^\/\d{4}\//; // a year's pages, or a graduate term's
+const IN_MORE = new RegExp(`${A_CALENDAR.source}|^\\/(?:topics|terms|exchange|cpa|changes|support|about)\\/`);
+/** One of them: its name and what's there, all one link; a line with a link of its own goes under the name's instead. */
+function menuLine([to, name, what], path = '') {
+  const href = typeof to === 'function' ? to() : to;
+  const here = path.startsWith(href) ? ' aria-current="page"' : href === CALENDAR && A_CALENDAR.test(path) ? ' aria-current="true"' : '';
+  return what.includes('<a ') ? `<a class="alone" href="${href}"${here}>${name}</a><small>${what}</small>` : `<a href="${href}"${here}>${name}<small>${what}</small></a>`;
+}
+const menuLinks = (path) => MORE.map(([group, links]) => `<div><p>${group}</p>${links.map((x) => menuLine(x, path)).join('')}</div>`).join('');
 
 export function shell({ title, description, path, body, faculty, builtAt, version, head = '', noindex = false }) {
   const nav = NAV.map(([name, href, mine]) => `<a class="nav-plan" href="${href()}"${mine.test(path ?? '') ? ' aria-current="page"' : ''}>${name}${name === 'Timetable' ? '<span class="nav-count" aria-hidden="true"></span>' : ''}</a>`).join('');

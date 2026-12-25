@@ -146,6 +146,9 @@ p, li, dd { max-width: 70ch; }
 .menu-in a:hover { text-decoration: underline; }
 .menu-in a[aria-current] { width: fit-content; box-shadow: inset 0 -3px var(--gold); }
 .menu-in small { display: block; font-size: 0.9rem; font-weight: 400; color: var(--muted); }
+.menu-in .alone { padding-bottom: 0.12rem; }
+.menu-in .alone + small { margin: 0 0 0.42rem; }
+.menu-in small a { display: inline; padding: 0.35rem 0; font-weight: 400; color: var(--ink); text-decoration: underline; }
 /* A box to search in, in the header and on the home page: near-white, with a glass in it. */
 .jump { display: flex; min-width: 0; }
 /* Two ways to chip in, at the end of the header on every page and wherever else they're offered: GitHub Sponsors and
@@ -599,7 +602,7 @@ footer .support .give-set { margin: 0.3rem 0.5rem 0.2rem 0; }
 }
 @media (min-width: 68.01rem) {
   /* Room for a box of its own under the word, ending where the page does. */
-  .menu-in { left: auto; right: max(var(--pad), calc((100% - var(--wide)) / 2 + var(--pad))); width: max-content; display: grid; grid-template-columns: repeat(3, auto); gap: 0 2.6rem; padding: 1.1rem 1.5rem 1.2rem; border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 12px 12px; }
+  .menu-in { left: auto; right: max(var(--pad), calc((100% - var(--wide)) / 2 + var(--pad))); width: max-content; max-width: calc(100% - 2 * var(--pad)); display: grid; grid-template-columns: repeat(4, auto); gap: 0 2.4rem; padding: 1.1rem 1.5rem 1.2rem; border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 12px 12px; }
   .menu-in > div > p { margin-top: 0; }
   .menu-in .theme-row { grid-column: 1 / -1; }
 }

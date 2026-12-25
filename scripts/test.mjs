@@ -33,7 +33,7 @@ const meta = { years: ['2425', '2526', '2627'], current: '2627', subjects: ['cs'
 const to = (p) => resolve(p, meta).to;
 
 test('the header: what most people come for, then More, which opens over the page you’re on', async () => {
-  const { setNow, shell } = await import('./lib/render.mjs');
+  const { setCalendar, setNow, shell } = await import('./lib/render.mjs');
   const page = (path) => shell({ title: 't', path, body: '', builtAt: new Date('2026-12-01'), version: 'v' });
   const links = (html) => [...html.matchAll(/<(?:a|summary) class="nav-plan"(?: href="[^"]+")?( aria-current="\w+")?>([A-Za-z]+)/g)].map((m) => `${m[2]}${m[1] ? '*' : ''}`);
   assert.deepEqual(links(page('/cs135/')), ['Courses', 'Timetable', 'Pathways', 'Programs', 'More']);
@@ -49,9 +49,19 @@ test('the header: what most people come for, then More, which opens over the pag
   // under the name its page has, and the colours. It opens without JavaScript, and /#more opens it (site/app.js).
   const menu = /<details class="menu" id="more">.*?<\/details>/.exec(page('/cs135/'))[0];
   assert.doesNotMatch(page('/cs135/'), /href="\/#more"/);
-  assert.deepEqual([...menu.matchAll(/<p>(\w+)<\/p>/g)].map((m) => m[1]), ['Find', 'Plan', 'uwloo']);
+  assert.deepEqual([...menu.matchAll(/<p>(\w+)<\/p>/g)].map((m) => m[1]), ['Find', 'Plan', 'Read', 'uwloo']);
   assert.deepEqual([...menu.matchAll(/<a href="([^"]+)">([^<]+)<small>[^<]+<\/small>/g)].map((m) => [m[1], m[2]]), [['/topics/', 'Topics Courses'], ['/terms/', 'Past Terms'], ['/programs/grad/', 'Graduate Programs'], ['/exchange/', 'Exchange and Transfer'], ['/changes/', 'Calendar Changes'], ['/support/', 'Support uwloo']]);
   assert.match(page('/changes/2627/'), /<a href="\/changes\/" aria-current="page">Calendar Changes/, 'where you are, in it too');
+  // The Academic Calendar: this year's, and in the line about it the oldest there is, a link of its own (never one in another).
+  assert.match(menu, /<a class="alone" href="\/#cal-h">Academic Calendar<\/a><small>Every year since 1963\. Try <a href="\/6364\/">uwloo\.ca\/6364<\/a><\/small>/);
+  assert.doesNotMatch(menu, /<a [^>]*>(?:(?!<\/a>).)*<a /, 'no link inside a link');
+  setCalendar('2627');
+  assert.match(page('/cs135/'), /<a class="alone" href="\/2627\/">Academic Calendar<\/a>/);
+  for (const [p, at] of [['/2627/', 'page'], ['/2627/cs/', 'page'], ['/6364/', 'true'], ['/1249/math/', 'true']]) {
+    assert.match(page(p), new RegExp(`<a class="alone" href="/2627/" aria-current="${at}">Academic Calendar`), p);
+    assert.equal(links(page(p))[4], 'More*', p);
+  }
+  setCalendar(null);
   assert.match(shell({ title: 't', body: '', builtAt: new Date('2026-12-01'), version: 'v' }), /<a href="\/changes\/">Calendar Changes/, 'a page with no path of its own');
   const app = readFileSync(new URL('../site/app.js', import.meta.url), 'utf8');
   assert.match(app, /location\.hash === '#more'\) menu\.open = true/);

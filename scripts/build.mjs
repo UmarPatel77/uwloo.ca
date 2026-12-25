@@ -34,7 +34,7 @@ import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
 import { nextDates, quickPicks, shortNote, shortSlug, termCourses, termPage, termSlug, termsPage, termsWithPages, yearStartOf, yearTerms } from './lib/termpages.mjs';
-import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setNow, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
+import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setCalendar, setNow, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
 import { shiftTerm, termCode, termName, termRange, yearLabel } from './lib/terms.mjs';
 
@@ -414,6 +414,7 @@ async function main() {
   // The term people are choosing for: the header's Courses, the home page and each subject's page go to its list.
   const nowTerm = planTerms.length ? { term: planTerms.at(-1).term, name: planTerms.at(-1).name, href: `/${termSlug(planTerms.at(-1).term)}/` } : null;
   setNow(nowTerm);
+  setCalendar(current.yearCode);
   const planFor = (code) => (planTerms.some((t) => t.has.has(code)) ? planTerms.map((t) => ({ t: t.term, n: t.name, f: t.from, h: t.has.has(code) ? 1 : 0 })) : null);
 
   // Programs (majors, minors, options, specializations…) in the current undergraduate calendar: a page each,
