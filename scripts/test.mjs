@@ -82,8 +82,8 @@ test('the header stays as you scroll, and what sticks to the top sits under it',
   for (const m of all.matchAll(/scroll-margin-top: ([^;]+);/g)) assert.match(m[1], /^calc\(var\(--bar\) \+ [\d.]+rem\)$/, 'and one with its own distance counts from under it');
   assert.doesNotMatch(all, /scroll-padding-top/, 'which would nudge the page whenever a link in the header has the focus');
   for (const [, sel, rule] of all.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*position: sticky[^{}]*)\}/g)) {
-    // (The grid's own headings stick inside the grid's box.)
-    if (sel.trim() === '.bar' || /\.pw-grid/.test(sel) || /bottom: 0/.test(rule)) continue;
+    // (The grid's own headings stick inside the grid's box, and a term on Reddit inside that one.)
+    if (sel.trim() === '.bar' || /\.pw-grid/.test(sel) || sel.trim() === '.rd-term' || /bottom: 0/.test(rule)) continue;
     assert.match(rule, /top: var\(--bar\)/, sel.trim());
     if (/max-height/.test(rule)) assert.match(rule, /max-height: calc\(100vh - var\(--bar\)\)/, sel.trim());
   }
@@ -592,12 +592,127 @@ test('reddit: one card per thread, post first, replies under their thread starte
   assert.match(html, /u\/op_user/);
 });
 
+test('reddit: everything is in a box that scrolls, newest first, and the years above it jump', async () => {
+  const { redditSection, SHOWN } = await import('./lib/reddit.mjs');
+  const { groupThreads, listHtml, termsOf, yearsOf } = await import('../site/reddit.js');
+  const at = (y, m) => Date.UTC(y, m, 5) / 1000;
+  const posts = [[2026, 1], [2025, 10], [2025, 8], [2025, 1], [2019, 6], [2011, 3]].map(([y, m], i) => ({ post: `p${i}`, t: at(y, m), title: `CS 135 ${y}`, score: 1, n: 0, in: 'post' }));
+  const meta = { through: at(2026, 1), posts_through: at(2025, 11), comments_through: at(2025, 11) };
+  const html = redditSection('CS135', posts, meta, { slug: 'cs135', version: 'v' });
+  assert.match(html, /<p class="t">6 posts and comments, April 2011 to February 2026 \(comments to December 2025\)\. <a href="https:\/\/www\.reddit\.com\/r\/uwaterloo\/search\//, 'since the first one, and how far each goes');
+  assert.match(html, /<div id="reddit-list" class="rd-box" data-src="\/reddit\/cs135\.json" tabindex="0" role="region" aria-label="[^"]+">/, 'the keyboard can scroll it');
+  assert.deepEqual([...html.matchAll(/<button type="button">(\d+)<\/button>/g)].map((m) => +m[1]), [2026, 2025, 2019, 2011]);
+  assert.equal(html.match(/<article class="rd">/g).length, SHOWN, 'the newest few are in the page itself');
+  assert.deepEqual(yearsOf(posts), [2026, 2025, 2019, 2011]);
+  assert.deepEqual(termsOf(groupThreads(posts)).map((x) => [x.name, x.threads.length]), [['Winter 2026', 1], ['Fall 2025', 2], ['Winter 2025', 1], ['Spring 2019', 1], ['Winter 2011', 1]]);
+  assert.match(listHtml(posts), /<div class="rd-t" style="--n:2"><h3 class="rd-term">Fall 2025<\/h3>/);
+  // Few enough to be all in the page: nothing to load, no years.
+  const few = redditSection('CS135', posts.slice(0, SHOWN), meta, { slug: 'cs135', version: 'v' });
+  assert.doesNotMatch(few, /data-src|rd-years|<script/);
+  assert.match(few, /<div id="reddit-list" class="rd-box"><div class="rd-t"/);
+  assert.match(redditSection('CS135', posts.slice(1, 2), { through: at(2026, 1) }, { slug: 'cs135' }), /<p class="t">One post, from November 2025\. /);
+  // A post known by its title alone says so when the title doesn't name the course.
+  assert.match(listHtml([{ ...posts[0], title: 'am i cooked', title_only: 'text' }]), /am i cooked<\/a>[\s\S]*Names this course in its text\./);
+  assert.doesNotMatch(listHtml([{ ...posts[0], title_only: 'title' }]), /Names this course/);
+});
+
+test('reddit: what\u2019s new is added to what\u2019s there, and nothing is lost when the archive is down', async (t) => {
+  const { spawn, spawnSync } = await import('node:child_process');
+  if (spawnSync('python3', ['--version']).status !== 0) return t.skip('no Python here');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { createServer } = await import('node:http');
+  const dir = mkdtempSync(`${(await import('node:os')).tmpdir()}/reddit-`);
+  const day = 86400;
+  const last = 1767200000; // where the last run stopped
+  const post = (id, t, title, more = {}) => ({ id, created_utc: t, title, selftext: '', author: `a_${id}`, score: 2, num_comments: 1, ...more });
+  const comment = (id, t, link, parent, body, more = {}) => ({ id, created_utc: t, link_id: `t3_${link}`, parent_id: parent, body, author: `b_${id}`, score: 3, ...more });
+  const P = [
+    post('old', last - 90 * day, 'Which electives?', { selftext: 'Asking for a friend.' }),
+    post('gone', last - day, 'CS 135 rant', { selftext: '[deleted]', author: '[deleted]' }),
+    post('title', last + day, 'CS 135 midterm', { selftext: 'It was fine.' }),
+    post('new', last + 2 * day, 'am i cooked', { selftext: 'Got a 46 on CS 135.' }),
+    post('taken', last + 3 * day, 'MATH 135 help', { selftext: 'Please.', _meta: { was_deleted_later: true } }),
+  ];
+  const C = [
+    comment('c0', last - 80 * day, 'old', 't3_old', 'Take a bird course.'),
+    comment('c1', last + day, 'old', 't1_c0', 'CFM 101 is one.'),
+    comment('c2', last + 2 * day, 'new', 't3_new', 'Everyone fails cs135 once.'),
+    comment('c3', last + 2 * day, 'new', 't3_new', 'CS 135? [removed]', { _meta: { was_deleted_later: true } }),
+  ];
+  const have = {
+    CS135: [
+      { post: 'title', t: last + day, title: 'CS 135 midterm', score: 0, n: 0, in: 'post', title_only: 'title' },
+      { post: 'gone', t: last - day, title: 'CS 135 rant', score: 9, n: 4, in: 'post', post_text: 'I said too much', post_author: 'a_gone' },
+      { post: 'x1', t: 1300000000, title: 'First CS 135 post ever', score: 1, n: 0, in: 'post' },
+    ],
+  };
+  const meta = { source: 's', text: 'snippet', through: last + 59 * day, posts_through: last, comments_through: last, courses: 1, mentions: 3 };
+  const put = () => { writeFileSync(`${dir}/CS.json`, JSON.stringify(have)); writeFileSync(`${dir}/_meta.json`, JSON.stringify(meta)); };
+  const names = [];
+  let answer;
+  const server = createServer((req, res) => {
+    names.push(req.headers['user-agent']);
+    const u = new URL(req.url, 'http://x');
+    const [, , kind, what] = u.pathname.split('/');
+    const all = kind === 'posts' ? P : C;
+    const rows = what === 'ids' ? all.filter((o) => u.searchParams.get('ids').split(',').includes(o.id)) : all.filter((o) => o.created_utc > +u.searchParams.get('after')).slice(0, 2);
+    const [code, body] = answer ? answer(kind, what) : [200, { data: rows }];
+    res.writeHead(code, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { data: rows }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const run = () => new Promise((r) => {
+    const p = spawn('python3', ['-I', '-B', new URL('../tools/reddit/update.py', import.meta.url).pathname, '--api', `http://127.0.0.1:${server.address().port}`, '--pause', '0', '--dir', dir]);
+    let said = '';
+    p.stdout.on('data', (d) => { said += d; });
+    p.stderr.on('data', () => {});
+    p.on('close', (code) => r({ code, said: said.trim() }));
+  });
+  const read = (f) => JSON.parse(readFileSync(`${dir}/${f}.json`, 'utf8'));
+  try {
+    // Down, or told no: everything as it was, and the job still ends well.
+    for (const no of [500, 403]) {
+      put();
+      answer = () => [no, { error: 'no' }];
+      assert.deepEqual(await run(), { code: 0, said: '' });
+      assert.deepEqual([read('CS'), read('_meta')], [have, meta]);
+    }
+    answer = null;
+    names.length = 0;
+    const { code, said } = await run();
+    assert.equal(code, 0);
+    assert.match(said, /^r\/uwaterloo to 2026-01-02: \+4 posts and comments$/, 'the commit\u2019s message');
+    assert.ok(names.every((n) => n === 'uwloo.ca-reddit/1.0 (+https://uwloo.ca)'), 'under its own name');
+    const cs = read('CS').CS135;
+    assert.deepEqual(cs.map((e) => e.comment ?? e.post), ['new', 'c2', 'title', 'gone', 'x1'], 'newest first, the first one still there');
+    assert.deepEqual([cs[0].post_text, cs[0].post_author], ['Got a 46 on CS 135.', 'a_new']);
+    assert.deepEqual([cs[2].title_only, cs[2].post_text, cs[2].score], [undefined, 'It was fine.', 2], 'a title alone gives way to the post');
+    assert.deepEqual([cs[3].post_text, cs[3].post_author], [undefined, undefined], 'deleted since: its words come out');
+    const cfm = read('CFM').CFM101[0];
+    assert.deepEqual([cfm.comment, cfm.title, cfm.starter, cfm.starter_text], ['c1', 'Which electives?', 'c0', 'Take a bird course.'], 'a new reply in an old thread, with what it answers');
+    assert.deepEqual(read('MATH').MATH135.map((e) => [e.post, e.post_text]), [['taken', undefined]]);
+    const now = read('_meta');
+    assert.deepEqual([now.posts_through, now.comments_through, now.mentions, now.courses], [last + 3 * day, last + 2 * day, 7, 3]);
+    // The next run finds nothing more to change.
+    const before = read('CS');
+    await run();
+    assert.deepEqual(read('CS'), before);
+  } finally {
+    server.close();
+    (await import('node:fs')).rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('reddit: data files are well-formed', async () => {
   const { loadReddit } = await import('./lib/reddit.mjs');
   const { map, meta } = await loadReddit(new URL('../data/reddit', import.meta.url).pathname);
   if (!map.size) return;
-  assert.ok(meta?.through > 1.7e9, 'meta.through');
+  assert.ok(meta?.through >= 1772322050 && meta.posts_through >= 1767223240 && meta.comments_through >= 1767224434, 'how far it goes, never less than before');
   let checked = 0;
+  // Everything since the subreddit's start stays: what's added daily never pushes the old out.
+  const upTo2025 = [...map.values()].flat().filter((e) => e.t < 1767225600).length;
+  assert.ok(upTo2025 > 139500, `${upTo2025} from 2009 to 2025`);
+  assert.equal(new Date(map.get('CS135').at(-1).t * 1000).getUTCFullYear(), 2011);
   assert.ok(map.get('PD11')?.length > 100, 'PD courses have one- or two-digit numbers');
   for (const [code, entries] of map) {
     assert.match(code, /^([A-Z]{2,6}\d{3}[A-Z]?|PD\d{1,2})$/, code);

@@ -1,11 +1,11 @@
-// r/uwaterloo mentions for course pages. Data: data/reddit/{SUBJ}.json from tools/reddit/index_dump.py.
+// r/uwaterloo mentions for course pages. Data: data/reddit/{SUBJ}.json from tools/reddit/.
 // data/reddit/removed.txt lists what people asked to take down; the build drops it before rendering.
 import { readdir, readFile } from 'node:fs/promises';
-import { groupThreads, listHtml } from '../../site/reddit.js';
+import { groupThreads, listHtml, yearsOf } from '../../site/reddit.js';
 import { dateFmt, num } from './fmt.mjs';
 
 const fmtCode = (code) => code.replace(/^([A-Z]+)([0-9])/, '$1 $2');
-export const SHOWN = 4; // threads in the page; the rest load on "Show all"
+export const SHOWN = 4; // threads in the page itself; the box fills in the rest from /reddit/{code}.json
 
 /**
  * removed.txt, one per line: a Reddit id (abc123, t1_abc123, t3_xyz) or a username (u/name).
@@ -105,21 +105,25 @@ export function overrideTalk(map, { threads = 2 } = {}) {
 const longMonth = dateFmt({ month: 'long', year: 'numeric', timeZone: 'UTC' });
 const monthYear = (t) => longMonth(new Date(t * 1000));
 
-/** The "Discussed on r/uwaterloo" section for one course page, or '' when nobody mentioned it. */
+/** The "On r/uwaterloo" section for one course page, or '' when nobody mentioned it. */
 export function redditSection(code, entries, meta, { slug, version = '' }) {
   if (!entries?.length) return '';
-  const first = entries.at(-1).t;
-  const through = meta?.through ?? entries[0].t;
-  const search = `https://www.reddit.com/r/uwaterloo/search/?q=${encodeURIComponent(`"${fmtCode(code)}" OR ${code}`)}&restrict_sr=1&sort=new`;
   const n = entries.length;
-  const threads = groupThreads(entries).length;
-  const s = (k, w) => `${num(k)} ${w}${k === 1 ? '' : 's'}`;
+  // How far the archive goes, found something or not. Posts can be read further than comments.
+  const through = monthYear(meta?.through ?? entries[0].t);
+  const comments = monthYear(meta?.comments_through ?? meta?.through ?? entries[0].t);
+  const span = n === 1
+    ? `One ${entries[0].in}, from ${monthYear(entries[0].t)}`
+    : `${num(n)} posts and comments, ${monthYear(entries.at(-1).t)} to ${through}${comments === through ? '' : ` (comments to ${comments})`}`;
+  const search = `https://www.reddit.com/r/uwaterloo/search/?q=${encodeURIComponent(`"${fmtCode(code)}" OR ${code}`)}&restrict_sr=1&sort=new`;
+  const more = groupThreads(entries).length > SHOWN;
+  const years = more ? yearsOf(entries) : [];
   // Folds away from its heading; app.js remembers whether you last left it open or closed.
   return `<section class="reddit" aria-labelledby="reddit-h"><details class="rd-fold" data-fold="reddit" open>
   <summary><h2 id="reddit-h">On r/uwaterloo</h2></summary>
-  <p class="t">${n === 1 ? 'One post or comment' : `${n.toLocaleString('en-CA')} posts and comments`}, ${monthYear(first)} to ${monthYear(through)}. <a href="${search}">Search for newer ones</a>.</p>
-  <div id="reddit-list">${listHtml(entries, { limit: SHOWN })}</div>
-  ${threads > SHOWN ? `<button type="button" id="reddit-more" class="more" data-src="/reddit/${slug}.json">Show all ${s(threads, 'thread')}</button>
-  <script type="module" src="/reddit.js?v=${version}"></script>` : ''}
+  <p class="t">${span}. <a href="${search}">Search for newer ones</a>.</p>
+  ${years.length > 1 ? `<p class="years rd-years">${years.map((y) => `<button type="button">${y}</button>`).join('')}</p>` : ''}
+  <div id="reddit-list" class="rd-box"${more ? ` data-src="/reddit/${slug}.json" tabindex="0" role="region" aria-label="Posts and comments, newest first"` : ''}>${listHtml(entries, { limit: SHOWN })}</div>
+  ${more ? `<script type="module" src="/reddit.js?v=${version}"></script>` : ''}
 </details></section>`;
 }

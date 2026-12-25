@@ -1,6 +1,7 @@
-// r/uwaterloo discussions on course pages. Used by the build (first entries, in the page) and in the
-// browser ("Show all", from /reddit/{code}.json), so both render the same markup.
-// Entries come from tools/reddit/index_dump.py: verbatim excerpts, never reworded.
+// r/uwaterloo discussions on course pages: a box with its own scroll bar, newest first, back to the first one.
+// The build puts the newest few in the page; near the box, the browser fills in the rest from
+// /reddit/{code}.json with the same markup.
+// Entries come from tools/reddit/: verbatim excerpts, never reworded.
 
 const R = 'https://www.reddit.com';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -49,6 +50,7 @@ export function groupThreads(entries) {
     if (e.post_text && !th.post_text) th.post_text = e.post_text;
     if (e.in === 'post') {
       th.hit = true;
+      th.unquoted = e.title_only === 'text';
       th.post_text = e.post_text ?? th.post_text;
       th.post_author = e.post_author ?? null;
       continue;
@@ -86,7 +88,7 @@ export function threadHtml(th) {
   if (th.post_text) {
     // The post's author is credited when the post itself names the course; otherwise it's context only.
     parts.push(th.hit ? quote(th.post_author, th.post_text, 'rd-post rd-hit') : `<p class="rd-q rd-post">“${esc(th.post_text)}”</p>`);
-  }
+  } else if (th.unquoted) parts.push('<p class="rd-q rd-post">Names this course in its text.</p>');
   const links = [];
   for (const br of th.branches) {
     if (br.root) {
@@ -106,39 +108,97 @@ export function threadHtml(th) {
 </article>`;
 }
 
-/** Threads under term headings (by latest activity), newest first. `limit` caps the number of threads. */
-export function listHtml(entries, opts = {}) {
-  const threads = groupThreads(entries).slice(0, opts.limit ?? Infinity);
-  let out = '';
-  let term = null;
+/** Threads by term (by latest activity), newest first: [{name: 'Fall 2025', threads: […]}, …]. */
+export function termsOf(threads) {
+  const terms = [];
   for (const th of threads) {
-    const t = termOf(th.t);
-    if (t !== term) {
-      out += `<h3 class="rd-term">${t}</h3>`;
-      term = t;
-    }
-    out += threadHtml(th);
+    const name = termOf(th.t);
+    if (terms.at(-1)?.name !== name) terms.push({ name, threads: [] });
+    terms.at(-1).threads.push(th);
   }
-  return out;
+  return terms;
 }
 
-// In the browser: "Show all" loads the rest.
+/** One term. --n is how many threads are in it, for the browser to guess the height of one it hasn't drawn (style.css). */
+export const termHtml = ({ name, threads }) => `<div class="rd-t" style="--n:${threads.length}"><h3 class="rd-term">${name}</h3>${threads.map(threadHtml).join('')}</div>`;
+
+/** The whole list; `limit` caps the number of threads. */
+export const listHtml = (entries, { limit = Infinity } = {}) => termsOf(groupThreads(entries).slice(0, limit)).map(termHtml).join('');
+
+/** The years its threads are from, newest first. */
+export function yearsOf(entries) {
+  return [...new Set(groupThreads(entries).map((th) => new Date(th.t * 1000).getUTCFullYear()))];
+}
+
+// In the browser: the rest of the box, and the years above it, which jump.
 if (typeof document !== 'undefined') {
-  const btn = document.getElementById('reddit-more');
-  if (btn) {
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      btn.textContent = 'Loading…';
-      try {
-        const res = await fetch(btn.dataset.src);
-        if (!res.ok) throw new Error(res.status);
-        const all = await res.json();
-        document.getElementById('reddit-list').innerHTML = listHtml(all);
-        btn.remove();
-      } catch {
-        btn.disabled = false;
-        btn.textContent = 'Couldn’t load them. Try again';
+  const box = document.getElementById('reddit-list');
+  if (box?.dataset.src) {
+    const years = [...document.querySelectorAll('.rd-years button')];
+    const yearOf = (term) => term.firstElementChild.textContent.slice(-4);
+    const mark = (y) => {
+      for (const b of years) {
+        if (b.textContent === y) b.setAttribute('aria-current', 'true');
+        else b.removeAttribute('aria-current');
       }
+    };
+    // The year you're reading is the one at the top of the box.
+    const atTop = new IntersectionObserver((seen) => {
+      const now = seen.filter((x) => x.isIntersecting).at(-1);
+      if (now) mark(yearOf(now.target));
+    }, { root: box, rootMargin: '0px 0px -99% 0px' });
+
+    const rest = () => new Promise((go) => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 200 }) : setTimeout(go, 16)));
+    let asked = null;
+    const fill = () => (asked ??= (async () => {
+      const res = await fetch(box.dataset.src);
+      if (!res.ok) throw new Error(res.status);
+      const terms = termsOf(groupThreads(await res.json()));
+      // The newest in one go, over the few that came with the page: where you've scrolled to, and the link you're on, stay.
+      let first = 0;
+      for (let n = 0; first < terms.length && n < 12; first++) n += terms[first].threads.length;
+      const at = box.scrollTop;
+      const on = box.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+      box.innerHTML = terms.slice(0, first).map(termHtml).join('');
+      box.scrollTop = at;
+      if (on) [...box.querySelectorAll('a')].find((a) => a.getAttribute('href') === on)?.focus({ preventScroll: true });
+      // Then a term at a time, so a phone keeps up with your thumb while two thousand threads come in.
+      for (const term of terms.slice(first)) {
+        await rest();
+        box.insertAdjacentHTML('beforeend', termHtml(term));
+      }
+      for (const term of box.children) atTop.observe(term);
+    })().catch(() => {
+      asked = null;
+      if (box.querySelector('.more')) return;
+      box.insertAdjacentHTML('beforeend', '<p><button type="button" class="more">Couldn’t load the rest. Try again</button></p>');
+      box.querySelector('.more').addEventListener('click', (e) => {
+        e.currentTarget.parentElement.remove();
+        fill();
+      });
+    }));
+
+    for (const b of years) b.addEventListener('click', async () => {
+      await fill();
+      const term = [...box.children].find((t) => t.matches('.rd-t') && yearOf(t) === b.textContent);
+      // A term's height is a guess until it's drawn, so the jump is put right as the ones around it are.
+      for (let i = 0; term && i < 8; i++) {
+        if (Math.abs(term.offsetTop - box.scrollTop) > 1) box.scrollTop = term.offsetTop;
+        await new Promise(requestAnimationFrame);
+      }
+      if (term) mark(b.textContent);
     });
+    if (years.length) mark(years[0].textContent);
+
+    // Near the box is soon enough; with Data Saver on, once you touch it.
+    if (navigator.connection?.saveData) {
+      for (const ev of ['scroll', 'pointerenter', 'focusin']) box.addEventListener(ev, fill, { once: true, passive: true });
+    } else {
+      new IntersectionObserver((seen, watch) => {
+        if (!seen.some((x) => x.isIntersecting)) return;
+        watch.disconnect();
+        fill();
+      }, { rootMargin: '600px 0px' }).observe(box);
+    }
   }
 }

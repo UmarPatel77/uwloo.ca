@@ -666,8 +666,32 @@ footer .support .give-set { margin: 0.3rem 0.5rem 0.2rem 0; }
 .flow-list { list-style: none; padding: 0; margin: 0.6rem 0 0; }
 .flow-list li { padding: 0.55rem 0; border-top: 1px solid var(--rule); }
 .flow-list .entry-links { margin: 0.3rem 0 0; }
-.reddit .rd-term { font-size: 0.95rem; font-weight: 600; color: var(--muted); margin: 1.4rem 0 0.2rem; }
-.rd { padding: 0.75rem 0 0.8rem; border-top: 1px solid var(--rule); }
+/* Everything ever said, in a box of its own that scrolls: the newest first, the term you're in stays at its top, and
+   the years above it jump. It's always the same height, so nothing below moves as the rest comes in. */
+.rd-years { display: grid; grid-template-columns: repeat(auto-fill, 3.2rem); gap: 0; margin: 0 0 0.5rem; max-width: none; }
+.rd-years button { justify-self: start; font: inherit; font-variant-numeric: tabular-nums; color: inherit; background: none; border: 0; border-bottom: 3px solid transparent; padding: 0.3rem 0 0.1rem; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; cursor: pointer; }
+.rd-years button:hover { text-decoration-thickness: 2px; }
+@media (max-width: 34rem) {
+  .rd-years { grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); font-size: 0.95rem; }
+}
+.rd-years button[aria-current] { font-weight: 700; text-decoration: none; border-bottom-color: var(--gold); }
+.rd-box { --rd-in: 1rem; position: relative; max-height: min(70vh, 46rem); overflow-y: auto; padding: 0 var(--rd-in); background: var(--card); border: 1px solid var(--rule); border-radius: 10px; }
+.rd-box[data-src] { height: min(70vh, 46rem); }
+/* Its bar shows all the time, also where bars hide until you scroll. */
+.rd-box::-webkit-scrollbar { width: 0.8rem; }
+.rd-box::-webkit-scrollbar-thumb { background: var(--muted); border: 0.2rem solid var(--card); border-radius: 999px; min-height: 2.5rem; }
+@supports not selector(::-webkit-scrollbar) {
+  .rd-box { scrollbar-color: var(--muted) var(--card); }
+}
+@media (scripting: none) {
+  .rd-years { display: none; }
+  .rd-box[data-src] { height: auto; }
+}
+/* A term out of sight isn't drawn until it's near; its height is a guess till then. */
+.rd-t { content-visibility: auto; contain-intrinsic-size: auto calc(var(--n) * 8.5rem + 2.4rem); }
+.rd-term { position: sticky; top: 0; z-index: 1; margin: 0 calc(-1 * var(--rd-in)); padding: 0.5rem var(--rd-in) 0.4rem; background: var(--card); border-bottom: 1px solid var(--rule); font-size: 0.95rem; font-weight: 600; color: var(--muted); }
+/* (The first thread's line is the heading's.) */
+.rd { padding: 0.75rem 0 0.8rem; margin-top: -1px; border-top: 1px solid var(--rule); }
 .rd-head { margin: 0 0 0.35rem; }
 .rd-head time { font-variant-numeric: tabular-nums; color: var(--muted); margin-right: 0.35rem; white-space: nowrap; }
 .rd-head a { font-weight: 650; }
@@ -943,13 +967,10 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--ink); outline-offset: 
   .el-countries .tp-term h2 { margin: 0.45rem 0 0; }
   .el-countries .tpl { columns: 20rem; }
   .el-countries .tpl li { border-bottom: 0; padding: 0.3rem 0; }
-  /* The first threads read down one column and then the next; with all of them open, across, so newest stay on top. */
-  #reddit-list { columns: 26rem; column-gap: var(--gap); }
-  #reddit-list .rd { break-inside: avoid; }
-  #reddit-list .rd-term { break-after: avoid; }
-  #reddit-list > .rd-term:first-child { margin-top: 0; }
-  #reddit-list:has(> .rd:nth-of-type(25)) { columns: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); gap: 0 var(--gap); }
-  #reddit-list:has(> .rd:nth-of-type(25)) .rd-term { grid-column: 1 / -1; }
+  /* Threads side by side, read across, so the newest stay on top. */
+  .rd-box { --rd-in: 1.4rem; }
+  .rd-t { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr)); gap: 0 var(--gap); contain-intrinsic-size: auto calc(var(--n) * 4.8rem + 2.4rem); }
+  .rd-term { grid-column: 1 / -1; }
 }
 /* Tables go by the box they're in, a stack or the sheet itself: a narrow one sets them closer; on a phone the seats
    table drops its meters too (the numbers say the same), so when a class meets is on screen; and one of courses

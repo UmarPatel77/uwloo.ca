@@ -139,18 +139,23 @@ Setup still checks things and says what's missing. Set Settings → Pages → So
 
 ## r/uwaterloo discussions
 
-Each course page has a "Discussed on r/uwaterloo" section: every post and comment that mentions the course, one card per thread, newest first and grouped by term. A card quotes the post, then for each reply that names the course, the comment that started its branch and the reply itself. Quotes are short verbatim excerpts with `u/` attribution, never reworded. "View on Reddit" opens the branch, so every parent comment is there. The page shows 12 threads; "Show all" loads the rest from `/reddit/{code}.json`.
+Each course page has an "On r/uwaterloo" section: every post and comment that names the course since the subreddit's first day (November 24, 2009), in a box with its own scroll bar. Newest first, one card per thread, under its term, which stays at the top of the box as you read; the years above the box jump. A card quotes the post, then for each reply that names the course, the comment that started its branch and the reply itself. Quotes are short verbatim excerpts with `u/` attribution, never reworded, and a card's title opens that branch on Reddit, where every parent comment is. The page itself holds the newest four threads; when the box is near, `site/reddit.js` fills in the rest from `/reddit/{code}.json`, a term at a time (CS 135 has about 2,000 threads).
 
-`tools/reddit/index_dump.py` builds `data/reddit/{SUBJ}.json` from the per-subreddit dump (Watchful1's "Subreddit comments/submissions" torrent, files `uwaterloo_submissions.zst` and `uwaterloo_comments.zst`):
+`data/reddit/{SUBJ}.json` comes from public archives of Reddit, never from reddit.com, whose robots.txt asks programs to stay out. Two scripts write it, by the same rules:
+
+- **`tools/reddit/update.py` adds what's new**, daily, before the build (`.github/workflows/reddit.yml`; run it by hand any time). It asks [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift)'s API for every r/uwaterloo post and comment since the last run, one request a second, plus the last two days again, so scores settle and what was deleted since comes out. Nothing is dropped for its age. If the archive is down or says no, nothing changes, and the next run carries on from the same place.
+- **`tools/reddit/index_dump.py` rebuilds all of it** from archive files of the whole subreddit (Watchful1's per-subreddit files, `uwaterloo_submissions.zst` and `uwaterloo_comments.zst`):
 
 ```sh
 pip install zstandard
-python -I tools/reddit/index_dump.py uwaterloo_submissions.zst uwaterloo_comments.zst
+python -I tools/reddit/index_dump.py --posts uwaterloo_submissions.zst --comments uwaterloo_comments.zst
 ```
 
-Course codes count in capitals (`CS 135`, `CS135`, `CS 135/136`, `C&O 250`) or lowercase (`cs135`), except codes that are also words (`me 100`, `fine 100`), which count only in capitals. PD courses have one- or two-digit numbers (`PD 1`, `pd11`, `Pd 5`), and those count in any case. The current data runs from 2009 to December 2024: 132,175 mentions of 4,576 codes. Newer posts need Arctic Shift's API, which is down at the moment, so each section links to a Reddit search for anything newer.
+`data/reddit/_meta.json` says how far each goes. Now: all posts and comments from November 2009 to December 2025, and the titles of the posts of January and February 2026; 140,976 mentions of 4,914 codes. Titles alone for those two months, because the copy they're from (the monthly files at `huggingface.co/datasets/open-index/arctic`) doesn't say what was deleted since, and in a month it shares with the full archive one post in ten was. Arctic Shift's API has been down since December 17, 2026. When it answers again, the daily run replaces those titles with the posts, brings their comments, and catches up from there; until then each section links to a Reddit search for anything newer.
 
-**Removals.** Anything deleted or removed before it was archived is left out. Every card has a "Remove this" link that opens a GitHub issue with the ids involved. To act on one, add a line to `data/reddit/removed.txt` and push:
+Course codes count in capitals (`CS 135`, `CS135`, `CS 135/136`, `C&O 250`) or lowercase (`cs135`), except codes that are also words (`me 100`, `fine 100`), which count only in capitals. PD courses have one- or two-digit numbers (`PD 1`, `pd11`, `Pd 5`), and those count in any case. Every subject with course pages is looked for, bar the few in `LEFT_OUT`, and a subject Waterloo adds later joins by itself once it has classes.
+
+**Removals.** Anything deleted or removed before it was archived is left out. For anything since, the line under the section ("Something here yours, or wrong? Ask for it to come down") opens a GitHub issue. To act on one, add a line to `data/reddit/removed.txt` and push:
 
 ```
 m45lu3j        # a comment (also accepts t1_m45lu3j); a thread starter loses its quote
@@ -573,7 +578,8 @@ scripts/lib/render.mjs         page templates
 scripts/lib/layout.mjs         a page's two parts (the rail and the sheet), "On this page", a sheet's two stacks, and a long list's box and jump row
 scripts/lib/terms.mjs          term codes (1269) and year codes (2627)
 scripts/test.mjs               unit tests, run before every build
-tools/reddit/index_dump.py     r/uwaterloo dump -> data/reddit/{SUBJ}.json
+tools/reddit/update.py         what's new on r/uwaterloo -> data/reddit/{SUBJ}.json, daily
+tools/reddit/index_dump.py     the same from archive files, all of it again
 data/reddit/removed.txt        quotes taken down on request
 scripts/lib/uwflow.mjs         UW Flow ratings and comments, and their section on course pages
 data/uwflow/removed.txt        UW Flow comments taken down on request

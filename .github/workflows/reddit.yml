@@ -1,0 +1,43 @@
+name: r/uwaterloo
+
+# Adds what's new on r/uwaterloo to data/reddit/ (tools/reddit/update.py): every post and comment that names a course,
+# asked of Arctic Shift's public archive, never of reddit.com. Daily, before the site's own build, and by hand any
+# time. When the archive is down or says no, nothing changes and the run still ends well; the next one carries on from
+# the same place, however long that takes.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 7 * * *" # daily, ~3 a.m. in Waterloo; the build is at 9:17
+
+permissions:
+  contents: write # commit data/reddit
+  actions: write # start the site rebuild, when run by hand
+
+concurrency:
+  group: reddit
+  cancel-in-progress: false
+
+jobs:
+  reddit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Add what's new
+        shell: bash
+        run: python3 -I tools/reddit/update.py --minutes 45 | tee "$RUNNER_TEMP/said"
+
+      - name: Commit
+        run: |
+          if [ -n "$(git status --porcelain -- data/reddit)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/reddit
+            git commit -m "$(tail -1 "$RUNNER_TEMP/said")"
+            for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
+            # The daily build picks a scheduled run's changes up an hour later; a run by hand rebuilds now.
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then gh workflow run deploy.yml --ref main; fi
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
