@@ -135,7 +135,7 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   for (const p of ['/sponsor', '/sponsors/', '/donate', '/coffee', '/bmc', '/bmac', '/tip', '/support/anything']) assert.equal(to(p), '/support/', p);
 });
 
-test('the home page: what uwloo is, a box to search with, and the term people are choosing for', async () => {
+test('the home page: what uwloo is, to someone who has never heard of it, a box to search with, and the term people are choosing for', async () => {
   const { homePage } = await import('./lib/render.mjs');
   const { nextDates, quickPicks } = await import('./lib/termpages.mjs');
   const dates = [['Classes begin', '', '2027-01-11', '2027-01-11', ''], ['Add Period ends', '', '2027-01-22', '2027-01-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
@@ -150,13 +150,24 @@ test('the home page: what uwloo is, a box to search with, and the term people ar
   assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
   const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11.', picks });
   const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
-  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Plan Your Courses at Waterloo<\/h1>\n<p class="lede">A free, unofficial course planner for Waterloo students\.<\/p>\n<form class="go"/);
+  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Every Waterloo Course in One Place<\/h1>\n<p class="lede">Look one up, fit a term together, or plan a whole degree at the University of Waterloo\. Unofficial and free\.<\/p>\n<form class="go"/);
   assert.match(main, /<input id="home-q" name="q" placeholder="cs 135, calculus, film…"[^>]*>\n  <button type="submit">Search<\/button>/);
   assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t">Classes start Jan 11\.<\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
-  assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027"><span data-yours="timetable">Plan one term in <a href="\/timetable\/">Timetable<\/a>\.<\/span> <span data-yours="pathways">Plan your whole degree in <a href="\/pathways\/">Pathways<\/a>\.<\/span><\/p>/, 'what the header’s two names are, until there’s something of yours in them');
+  assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027"><span data-yours="timetable"><a href="\/timetable\/">Timetable<\/a> finds every schedule that fits\.<\/span> <span data-yours="pathways"><a href="\/pathways\/">Pathways<\/a> shows what’s left in your degree\.<\/span><\/p>/, 'what the header’s two names are, until there’s something of yours in them');
   assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
   assert.doesNotMatch(main, /id="more"|<a href="\/(?:programs|exchange|topics|changes)\//, 'no list of links the header has already');
   assert.doesNotMatch(home, /<title>[^<]*short/i, 'a course planner, not a link shortener');
+  // (A line to show off with, true of a site that's only files.)
+  assert.match(main, /<p class="tip">No login\. No two-factor\. Never down for maintenance\.<\/p>/);
+  // What's on a course page, for someone who has never picked courses here, with the build's own counts.
+  assert.doesNotMatch(main, /home-why/, 'left out when nothing has been counted');
+  const has = { courses: 13215, ratings: 133540, reddit: 84628, redditFrom: 2009, termsFrom: 2001 };
+  const full = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], has });
+  const six = full.slice(full.indexOf('<section class="home-why"'), full.indexOf('<div class="home-sub">'));
+  assert.equal(six.match(/<li>/g).length, 6, 'as many as its heading says');
+  assert.match(six, /<b>133,540 ratings<\/b> from UW Flow<\/li>\n<li><b>84,628 Reddit mentions<\/b> since 2009<\/li>\n<li><b>Who taught it<\/b>, every term since 2001/);
+  assert.match(six, /for all 13,215 of them\. See <a href="\/cs135\/">CS 135<\/a>\.<\/p>/);
+  assert.match(homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], has: { ...has, ratings: 0 } }), /<b>Student ratings<\/b> from UW Flow/, 'no count when UW Flow can’t be reached');
 });
 
 test('page titles are in title case, and the home page keeps the CPA list out of the way', async () => {

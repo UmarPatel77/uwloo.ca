@@ -863,24 +863,26 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
 
 /**
  * The home page: what uwloo is, the box to search it with, the term people are choosing for (its next dates, and the
- * four things they ask for most, each with how many courses there are), every subject, then the calendars. app.js puts
- * what's yours in place of the line that says what Timetable and Pathways are for ([data-yours]).
- * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs).
+ * four things they ask for most, each with how many courses there are), what's on a course page (for someone who has
+ * never picked courses at Waterloo), every subject, then the calendars. app.js puts what's yours in place of the line
+ * that says what Timetable and Pathways do ([data-yours]).
+ * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs); has: how
+ * much there is, {courses, ratings, reddit, redditFrom, termsFrom}, counted by the build.
  */
-export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [] }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [], has = null }) {
   const n = (x) => x.toLocaleString('en-CA');
   const facs = groups.filter((g) => g.subjects.length);
   const body = `<div class="hello">
 <div>
-<h1>Plan Your Courses at Waterloo</h1>
-<p class="lede">A free, unofficial course planner for Waterloo students.</p>
+<h1>Every Waterloo Course in One Place</h1>
+<p class="lede">Look one up, fit a term together, or plan a whole degree at the University of Waterloo. Unofficial and free.</p>
 <form class="go" action="/" role="search">
   <label class="vh" for="home-q">A course code, a title, or what it’s about</label>
   <input id="home-q" name="q" placeholder="cs 135, calculus, film…" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus>
   <button type="submit">Search</button>
 </form>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
-<p class="t tip">Shortcut: uwloo.ca/cs135 goes straight there.</p>
+<p class="tip">No login. No two-factor. Never down for maintenance.</p>
 </div>
 <div>
 ${
@@ -890,10 +892,24 @@ ${dates ? `<p class="t">${esc(dates)}</p>` : ''}
 <p class="picks">${picks.map((p) => `<a href="${esc(p.href)}">${esc(p.label)} <small>${n(p.n)}</small></a>`).join(' ')}</p>`
     : ''
 }
-<p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''}><span data-yours="timetable">Plan one term in <a href="/timetable/">Timetable</a>.</span> <span data-yours="pathways">Plan your whole degree in <a href="/pathways/">Pathways</a>.</span></p>
+<p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''}><span data-yours="timetable"><a href="/timetable/">Timetable</a> finds every schedule that fits.</span> <span data-yours="pathways"><a href="/pathways/">Pathways</a> shows what’s left in your degree.</span></p>
 </div>
 </div>
 <div class="home-grid">
+${
+  has
+    ? `<section class="home-why" aria-labelledby="why-h"><h2 id="why-h">What Used to Take Six Tabs</h2>
+<ul class="cols">
+<li><b>What it needs</b> first, and what it leads to</li>
+<li><b>Class times</b> and open seats</li>
+<li><b>${has.ratings ? `${n(has.ratings)} ratings` : 'Student ratings'}</b> from UW Flow</li>
+<li><b>${n(has.reddit)} Reddit mentions</b> since ${has.redditFrom}</li>
+<li><b>Who taught it</b>, every term since ${has.termsFrom}</li>
+<li><b>Which degrees</b> it counts toward</li>
+</ul>
+<p>Now it’s one page per course, for all ${n(has.courses)} of them. See <a href="/cs135/">CS 135</a>.</p></section>`
+    : ''
+}
 <div class="home-sub"><h2 id="subjects">Courses by Subject</h2>${facs.length > 1 ? `<nav class="home-fac" aria-label="Faculties">${facs.map((g) => `<a href="#g-${g.key}">${esc(g.name)}</a>`).join('')}</nav>` : ''}</div>
 ${groups
   .map(
@@ -907,8 +923,8 @@ ${groups
 ${gradCatalogs.length ? `<section aria-labelledby="gcal-h"><h2 id="gcal-h">Graduate Calendar</h2>${termNav(gradCatalogs, gradCatalogs.find((t) => t.status === 'current'))}</section>` : ''}
 </div>`;
   return shell({
-    title: 'uwloo: plan your courses at Waterloo',
-    description: 'A free, unofficial course planner for University of Waterloo students. Look up any course, fit a term together, or plan a whole degree.',
+    title: 'uwloo: every Waterloo course in one place',
+    description: 'A free, unofficial course planner for the University of Waterloo. Requirements, class times, open seats, student ratings and Reddit on one page per course. No login.',
     path: '/',
     body,
     builtAt,
