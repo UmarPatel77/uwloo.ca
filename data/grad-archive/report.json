@@ -758,8 +758,14 @@
    ]
   ]
  },
- "updated": "2026-12-22T06:20:41.028Z",
+ "updated": "2026-12-26T14:20:54.211Z",
  "ug": {
+  "1920": {
+   "source": "opendata",
+   "courses": 4782,
+   "subjects": 140,
+   "missed": []
+  },
   "2021": {
    "source": "opendata",
    "courses": 4875,
