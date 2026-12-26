@@ -882,7 +882,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, ver
   <button type="submit">Search</button>
 </form>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
-<p class="tip">No login. No two-factor. Never down for maintenance.</p>
+<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks.</p>
 </div>
 <div>
 ${
@@ -924,7 +924,7 @@ ${gradCatalogs.length ? `<section aria-labelledby="gcal-h"><h2 id="gcal-h">Gradu
 </div>`;
   return shell({
     title: 'uwloo: every Waterloo course in one place',
-    description: 'A free, unofficial course planner for the University of Waterloo. Requirements, class times, open seats, student ratings and Reddit on one page per course. No login.',
+    description: 'A free, unofficial course planner for the University of Waterloo. Requirements, class times, open seats, student ratings and Reddit on one page per course, then every schedule that fits.',
     path: '/',
     body,
     builtAt,

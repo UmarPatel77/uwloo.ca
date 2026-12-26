@@ -157,8 +157,9 @@ test('the home page: what uwloo is, to someone who has never heard of it, a box 
   assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
   assert.doesNotMatch(main, /id="more"|<a href="\/(?:programs|exchange|topics|changes)\//, 'no list of links the header has already');
   assert.doesNotMatch(home, /<title>[^<]*short/i, 'a course planner, not a link shortener');
-  // (A line to show off with, true of a site that's only files.)
-  assert.match(main, /<p class="tip">No login\. No two-factor\. Never down for maintenance\.<\/p>/);
+  // (It shows off by what uwloo does, and never by what another site doesn't.)
+  assert.match(main, /<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks\.<\/p>/);
+  assert.doesNotMatch(home, /log ?in|two-factor|maintenance|quest\b/i);
   // What's on a course page, for someone who has never picked courses here, with the build's own counts.
   assert.doesNotMatch(main, /home-why/, 'left out when nothing has been counted');
   const has = { courses: 13215, ratings: 133540, reddit: 84628, redditFrom: 2009, termsFrom: 2001 };
