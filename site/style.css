@@ -554,7 +554,8 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .now-h { margin: 1.9rem 0 0.1rem; font-size: 1.2rem; }
 .now-h a { text-decoration: none; }
 .now-h a:hover { text-decoration: underline; }
-.now-h + .t { margin: 0; }
+.now-d { margin: 0; }
+.now-d span { display: inline-block; }
 .picks { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 0; max-width: none; }
 .picks a { display: inline-flex; align-items: baseline; gap: 0.45rem; padding: 0.42rem 0.95rem; border-radius: 999px; background: var(--card); font-weight: 500; text-decoration: none; }
 .picks a:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
@@ -581,10 +582,6 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .home-grid .give-set { margin: 0.2rem 0 0.2rem 0.2rem; }
 .home-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 1.4rem; }
 .home-fac { display: flex; flex-wrap: wrap; gap: 0.1rem 1rem; }
-.home-why .cols { margin-top: 0.6rem; columns: 17rem; }
-.home-why + .home-sub { margin-top: 2.4rem; }
-.home-why .cols li { display: block; }
-.home-why b { font-weight: 650; }
 .home-f h3 { margin: 1.6rem 0 0; font-size: 1.1rem; font-weight: 650; color: var(--fac); }
 .home-f .cols { margin-top: 0.6rem; }
 .home-f .cc { color: var(--fac); }
@@ -1034,9 +1031,7 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--ink); outline-offset: 
   .home-grid > section > :not(h2, h3) { grid-column: 2; }
   .home-grid > section > h2, .home-grid > section > h3 { margin: 0; font-size: 1.35rem; }
   .home-sub { margin-bottom: 0.7rem; }
-  .home-why + .home-sub { margin-top: 0.8rem; }
   .home-grid .cols, .home-grid .years, .home-grid > section > p { margin: 0; }
-  .home-grid > .home-why > p { margin-top: 0.35rem; }
 }
 @media (min-width: 75rem) {
   .home-grid > section { grid-template-columns: calc((100% - 3 * var(--gap)) / 4) minmax(0, 1fr); }

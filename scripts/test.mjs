@@ -137,22 +137,33 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
 
 test('the home page: what uwloo is, to someone who has never heard of it, a box to search with, and the term people are choosing for', async () => {
   const { homePage } = await import('./lib/render.mjs');
-  const { nextDates, quickPicks } = await import('./lib/termpages.mjs');
+  const { keyDates, nextDates, quickPicks } = await import('./lib/termpages.mjs');
   const dates = [['Classes begin', '', '2027-01-11', '2027-01-11', ''], ['Add Period ends', '', '2027-01-22', '2027-01-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
-  assert.equal(nextDates(dates, new Date('2026-12-24T12:00:00Z')), 'Classes start Jan 11. Last day to add is Jan 22.');
-  assert.equal(nextDates(dates, new Date('2027-01-15T12:00:00Z')), 'Last day to add is Jan 22. Exams are Apr 15 to Apr 29.', 'the next two');
+  assert.equal(nextDates(dates, new Date('2026-12-24T12:00:00Z')), 'Classes start Jan 11. Last day to add is Jan 22. Exams are Apr 15 to Apr 29.');
   assert.equal(nextDates([], new Date('2027-01-15T12:00:00Z')), '');
+  // With when a dropped course is marked WD and when WF, as Waterloo's own dates have them (Winter 2027's).
+  const marks = [['Course Selection Period', '', '2026-09-25', '2026-10-05', ''], ['Add Period begins (open enrolment)', '', '2026-11-25', '2026-11-25', ''], ...dates.slice(0, 2), ['Last day to drop a class from the academic record', '', '2027-01-29', '2027-01-29', ''], ['Drop with WD begins', '', '2027-01-30', '2027-01-30', ''], ['Drop with WD ends', '', '2027-03-29', '2027-03-29', ''], ['Drop with WF begins', '', '2027-03-30', '2027-03-30', ''], ['Drop with WF ends', '', '2027-04-14', '2027-04-14', ''], dates[2]];
+  const said = (day) => nextDates(marks, new Date(`${day}T12:00:00Z`));
+  assert.equal(said('2026-10-01'), 'Course selection is Sep 25 to Oct 5. Open enrolment starts Nov 25. Classes start Jan 11. Last day to add is Jan 22.', 'the next four');
+  assert.equal(said('2026-11-20'), 'Open enrolment starts Nov 25. Classes start Jan 11. Last day to add is Jan 22.', 'WD and WF come together');
+  assert.equal(said('2026-12-26'), 'Classes start Jan 11. Last day to add is Jan 22. WD: Jan 30 to Mar 29. WF: Mar 30 to Apr 14.');
+  assert.equal(said('2027-01-15'), 'Last day to add is Jan 22. WD: Jan 30 to Mar 29. WF: Mar 30 to Apr 14. Exams are Apr 15 to Apr 29.');
+  assert.equal(said('2027-03-29'), 'WD: Jan 30 to Mar 29. WF: Mar 30 to Apr 14. Exams are Apr 15 to Apr 29.', 'its last day still counts');
+  assert.equal(said('2027-03-30'), 'WF: Mar 30 to Apr 14. Exams are Apr 15 to Apr 29.');
+  assert.equal(said('2027-04-20'), 'Exams are Apr 15 to Apr 29.');
+  assert.equal(nextDates(marks.filter((d) => d[0] !== 'Drop with WF ends'), new Date('2027-03-30T12:00:00Z')), 'Exams are Apr 15 to Apr 29.', 'half a pair isn’t a stretch of days');
+  assert.match(keyDates(marks, new Date('2026-12-26T12:00:00Z')), /<span>Last day to drop without a WD <b>Jan 29<\/b><\/span> <span>Last day to drop with a WD <b>Mar 29<\/b><\/span> <span>Exams/, 'the term’s own page says them as last days');
   // What's asked for most, each with how many the term's page will show for it; one with none isn't offered.
   const courses = ['CS100', 'CS135', 'CS240'].map((code) => ({ code, rows: [['LEC 001', 100, 90, '', '', '']] }));
   const facts = (c) => ({ meets: [{ slots: [[1, 600, 680]], online: false, room: 10 }], needs: { kind: c === 'CS240' ? 'courses' : 'none' }, flow: { easy: c === 'CS100' ? 0.9 : 0.2, liked: 0.5, useful: 0.5, ratings: 50 }, units: 0.5, lists: 0, topics: [] });
   const picks = quickPicks({ term: '1271', courses, source: { kind: 'live' }, facts });
   assert.deepEqual(picks, [{ href: '/2627w/?easy', label: 'Easy', n: 1 }, { href: '/2627w/?nopre', label: 'No prereqs', n: 2 }, { href: '/2627w/?open', label: 'Open seats', n: 3 }]);
   assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
-  const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11.', picks });
+  const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11. WD: Jan 30 to Mar 29.', picks });
   const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
   assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Every Waterloo Course in One Place<\/h1>\n<p class="lede">Look one up, fit a term together, or plan a whole degree at the University of Waterloo\. Unofficial and free\.<\/p>\n<form class="go"/);
   assert.match(main, /<input id="home-q" name="q" placeholder="cs 135, calculus, film…"[^>]*>\n  <button type="submit">Search<\/button>/);
-  assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t">Classes start Jan 11\.<\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
+  assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t now-d"><span>Classes start Jan 11\.<\/span> <span>WD: Jan 30 to Mar 29\.<\/span><\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
   assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027"><span data-yours="timetable"><a href="\/timetable\/">Timetable<\/a> finds every schedule that fits\.<\/span> <span data-yours="pathways"><a href="\/pathways\/">Pathways<\/a> shows what’s left in your degree\.<\/span><\/p>/, 'what the header’s two names are, until there’s something of yours in them');
   assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
   assert.doesNotMatch(main, /id="more"|<a href="\/(?:programs|exchange|topics|changes)\//, 'no list of links the header has already');
@@ -160,15 +171,7 @@ test('the home page: what uwloo is, to someone who has never heard of it, a box 
   // (It shows off by what uwloo does, and never by what another site doesn't.)
   assert.match(main, /<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks\.<\/p>/);
   assert.doesNotMatch(home, /log ?in|two-factor|maintenance|quest\b/i);
-  // What's on a course page, for someone who has never picked courses here, with the build's own counts.
-  assert.doesNotMatch(main, /home-why/, 'left out when nothing has been counted');
-  const has = { courses: 13215, ratings: 133540, reddit: 84628, redditFrom: 2009, termsFrom: 2001 };
-  const full = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], has });
-  const six = full.slice(full.indexOf('<section class="home-why"'), full.indexOf('<div class="home-sub">'));
-  assert.equal(six.match(/<li>/g).length, 6, 'as many as its heading says');
-  assert.match(six, /<b>133,540 ratings<\/b> from UW Flow<\/li>\n<li><b>84,628 Reddit mentions<\/b> since 2009<\/li>\n<li><b>Who taught it<\/b>, every term since 2001/);
-  assert.match(six, /for all 13,215 of them\. See <a href="\/cs135\/">CS 135<\/a>\.<\/p>/);
-  assert.match(homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [], has: { ...has, ratings: 0 } }), /<b>Student ratings<\/b> from UW Flow/, 'no count when UW Flow can’t be reached');
+  assert.match(main, /<div class="home-grid">\n<div class="home-sub"><h2 id="subjects">Courses by Subject<\/h2>/, 'the subjects come straight after the box and the term');
 });
 
 test('page titles are in title case, and the home page keeps the CPA list out of the way', async () => {

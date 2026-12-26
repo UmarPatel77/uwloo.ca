@@ -1091,17 +1091,7 @@ async function main() {
   }
   const nowList = nowTerm ? termLists.get(nowTerm.term) : null;
   const picks = nowList ? quickPicks({ term: nowTerm.term, courses: nowList.courses, source: sourceOf(nowTerm.term), facts: factsFor(nowTerm.term), permission: permissionOf(nowTerm.term) }) : [];
-  // How much there is, for the home page to say.
-  const talk = [...reddit.map.values()].flat();
-  const has = {
-    courses: primary.size + retired.size,
-    ratings: Object.values(flow?.courses ?? {}).reduce((n, f) => n + f.ratings, 0),
-    reddit: new Set(talk.map((e) => e.comment ?? `post ${e.post}`)).size, // (one that names three courses is on three pages)
-    redditFrom: new Date(1000 * talk.reduce((t, e) => Math.min(t, e.t), Infinity)).getUTCFullYear(),
-    termsFrom: Math.min(...[...termLists.keys()].map((t) => Number(termName(t).slice(-4)))),
-  };
-  console.log(`Home page: ${has.courses} courses, ${has.ratings} ratings, ${has.reddit} Reddit posts and comments since ${has.redditFrom}, terms since ${has.termsFrom}`);
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, now: nowList ? nowTerm : null, dates: nowList ? nextDates(termKeyDates.get(nowTerm.term), builtAt) : '', picks, has })]);
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, now: nowList ? nowTerm : null, dates: nowList ? nextDates(termKeyDates.get(nowTerm.term), builtAt) : '', picks })]);
   sitemap.push('/');
 
   const meta = {

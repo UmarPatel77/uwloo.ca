@@ -863,13 +863,11 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
 
 /**
  * The home page: what uwloo is, the box to search it with, the term people are choosing for (its next dates, and the
- * four things they ask for most, each with how many courses there are), what's on a course page (for someone who has
- * never picked courses at Waterloo), every subject, then the calendars. app.js puts what's yours in place of the line
- * that says what Timetable and Pathways do ([data-yours]).
- * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs); has: how
- * much there is, {courses, ratings, reddit, redditFrom, termsFrom}, counted by the build.
+ * four things they ask for most, each with how many courses there are), every subject, then the calendars. app.js puts
+ * what's yours in place of the line that says what Timetable and Pathways do ([data-yours]).
+ * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs).
  */
-export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [], has = null }) {
+export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [] }) {
   const n = (x) => x.toLocaleString('en-CA');
   const facs = groups.filter((g) => g.subjects.length);
   const body = `<div class="hello">
@@ -888,7 +886,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, ver
 ${
   now
     ? `<h2 class="now-h"><a href="${esc(now.href)}">${esc(now.name)}</a></h2>
-${dates ? `<p class="t">${esc(dates)}</p>` : ''}
+${dates ? `<p class="t now-d">${dates.split(/(?<=\.) /).map((x) => `<span>${esc(x)}</span>`).join(' ')}</p>` : ''}
 <p class="picks">${picks.map((p) => `<a href="${esc(p.href)}">${esc(p.label)} <small>${n(p.n)}</small></a>`).join(' ')}</p>`
     : ''
 }
@@ -896,20 +894,6 @@ ${dates ? `<p class="t">${esc(dates)}</p>` : ''}
 </div>
 </div>
 <div class="home-grid">
-${
-  has
-    ? `<section class="home-why" aria-labelledby="why-h"><h2 id="why-h">What Used to Take Six Tabs</h2>
-<ul class="cols">
-<li><b>What it needs</b> first, and what it leads to</li>
-<li><b>Class times</b> and open seats</li>
-<li><b>${has.ratings ? `${n(has.ratings)} ratings` : 'Student ratings'}</b> from UW Flow</li>
-<li><b>${n(has.reddit)} Reddit mentions</b> since ${has.redditFrom}</li>
-<li><b>Who taught it</b>, every term since ${has.termsFrom}</li>
-<li><b>Which degrees</b> it counts toward</li>
-</ul>
-<p>Now it’s one page per course, for all ${n(has.courses)} of them. See <a href="/cs135/">CS 135</a>.</p></section>`
-    : ''
-}
 <div class="home-sub"><h2 id="subjects">Courses by Subject</h2>${facs.length > 1 ? `<nav class="home-fac" aria-label="Faculties">${facs.map((g) => `<a href="#g-${g.key}">${esc(g.name)}</a>`).join('')}</nav>` : ''}</div>
 ${groups
   .map(

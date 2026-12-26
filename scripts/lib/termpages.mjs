@@ -356,14 +356,15 @@ ${live ? `<p class="tm-cart" id="tm-cart" hidden><a href="/timetable/?t=${esc(te
 }
 
 // The dates that decide things while choosing, by the name Waterloo gives each: the term page's label for it, and the
-// home page's sentence. (A drop before the last of these two leaves nothing on the record; after it, a WD.)
+// home page's sentence. (A drop by the first of the two without one leaves nothing on the record; by the second, a WD.
+// The home page says when each mark is given instead: nextDates.)
 const DATES = [
   [/^Course Selection Period$/i, 'Course selection', (a, b) => `Course selection is ${a} to ${b}.`],
   [/^Add Period begins/i, 'Open enrolment from', (a) => `Open enrolment starts ${a}.`],
   [/^Classes begin$/i, 'Classes start', (a) => `Classes start ${a}.`],
   [/^Add Period ends$/i, 'Last day to add', (a) => `Last day to add is ${a}.`],
-  [/^Last day to drop a class from the academic record$/i, 'Last day to drop without a WD', (a) => `Last day to drop without a WD is ${a}.`],
-  [/^Drop with WD ends$/i, 'Last day to drop with a WD', (a) => `Last day to drop with a WD is ${a}.`],
+  [/^Last day to drop a class from the academic record$/i, 'Last day to drop without a WD'],
+  [/^Drop with WD ends$/i, 'Last day to drop with a WD'],
   [/^Final examinations$/i, 'Exams', (a, b) => `Exams are ${a} to ${b}.`],
 ];
 const shortDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }).replace('.', '');
@@ -382,12 +383,19 @@ export const keyDates = (dates, now = new Date()) =>
   toCome(dates, now)
     .map(([label, , a, b]) => `<span>${esc(label)} <b>${esc(shortDate(a))}${b !== a ? ` to ${esc(shortDate(b))}` : ''}</b></span>`)
     .join(' ');
-/** The next two in words, for the home page: "Classes start Jan 11. Last day to add is Jan 22." */
-export const nextDates = (dates, now = new Date()) =>
-  toCome(dates, now)
-    .slice(0, 2)
-    .map(([, say, a, b]) => say(shortDate(a), shortDate(b)))
-    .join(' ');
+/**
+ * The next four in words, for the home page, with when a dropped course is marked WD (it stays on the record, out of the
+ * average) and when WF (it counts as 32): "Classes start Jan 11. Last day to add is Jan 22. WD: Jan 30 to Mar 29. WF: …".
+ */
+export function nextDates(dates, now = new Date()) {
+  const day = (name) => (dates ?? []).find((x) => x[0].toLowerCase() === name)?.[2];
+  const marks = ['WD', 'WF']
+    .map((m) => [m, (a, b) => `${m}: ${a} to ${b}.`, day(`drop with ${m.toLowerCase()} begins`), day(`drop with ${m.toLowerCase()} ends`)])
+    .filter(([, , a, b]) => a && b && b >= now.toISOString().slice(0, 10));
+  const next = [...toCome(dates, now).filter(([, say]) => say), ...marks].sort((a, b) => a[3].localeCompare(b[3])).slice(0, 4);
+  if (next[3]?.[0] === 'WD') next.pop(); // (one of the two on its own says half of it)
+  return next.map(([, say, a, b]) => say(shortDate(a), shortDate(b))).join(' ');
+}
 
 /** /terms/: every term since Fall 2001 that has a list of its courses, an academic year a line, newest first. */
 export function termsPage({ have, now = null, builtAt, version }) {
