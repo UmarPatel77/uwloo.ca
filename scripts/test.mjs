@@ -161,12 +161,14 @@ test('the home page: what uwloo is, to someone who has never heard of it, a box 
   assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
   const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11. WD: Jan 30 to Mar 29.', picks });
   const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
-  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Every Waterloo Course in One Place<\/h1>\n<p class="lede">Look one up, fit a term together, or plan a whole degree at the University of Waterloo\. Unofficial and free\.<\/p>\n<form class="go"/);
+  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Every Waterloo Course in One Place<\/h1>\n<p class="lede"><span><a href="\/timetable\/">Timetable<\/a> finds every schedule that fits\.<\/span> <span><a href="\/pathways\/">Pathways<\/a> shows what’s left in your degree\.<\/span><\/p>\n<form class="go"/);
   assert.match(main, /<input id="home-q" name="q" placeholder="cs 135, calculus, film…"[^>]*>\n  <button type="submit">Search<\/button>/);
   assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t now-d"><span>Classes start Jan 11\.<\/span> <span>WD: Jan 30 to Mar 29\.<\/span><\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
-  assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027"><span data-yours="timetable"><a href="\/timetable\/">Timetable<\/a> finds every schedule that fits\.<\/span> <span data-yours="pathways"><a href="\/pathways\/">Pathways<\/a> shows what’s left in your degree\.<\/span><\/p>/, 'what the header’s two names are, until there’s something of yours in them');
+  assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027" hidden><\/p>/, 'nothing about yours until there’s something in your timetable or Pathways');
+  // The rest of the site in a word or three each, under the term.
+  const links = [...main.slice(main.indexOf('<nav class="home-links"'), main.indexOf('</nav>')).matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((x) => x.slice(1, 3));
+  assert.deepEqual(links, [['/changes/', 'Senate’s calendar changes'], ['/programs/combinations/', 'Invalid combos'], ['/exchange/', 'Exchange/transfer credits'], ['/topics/', 'Topics courses'], ['/2627/', 'Calendars since 1963'], ['/terms/', 'Every term since 2001']]);
   assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
-  assert.doesNotMatch(main, /id="more"|<a href="\/(?:programs|exchange|topics|changes)\//, 'no list of links the header has already');
   assert.doesNotMatch(home, /<title>[^<]*short/i, 'a course planner, not a link shortener');
   // (It shows off by what uwloo does, and never by what another site doesn't.)
   assert.match(main, /<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks\.<\/p>/);
@@ -1771,16 +1773,24 @@ test('grad archive: data files are well-formed', async () => {
   }
 });
 
-test('year pages: links to other years skip subjects those years don’t have; 2023–24 and earlier is ucalendar’s subject page', async () => {
+test('year pages: links to other years skip subjects those years don’t have; any other year can be typed', async () => {
   const { yearSubjectPage } = await import('./lib/render.mjs');
   const y = (start, subs) => ({ start, yearCode: `${String(start % 100).padStart(2, '0')}${String((start + 1) % 100).padStart(2, '0')}`, label: `${start}–${String((start + 1) % 100).padStart(2, '0')}`, level: 'ug', status: 'past', pageUrl: 'https://x/', pageSubjects: new Set(subs) });
   const cats = [y(2024, ['CS']), y(2025, ['CS', 'PD'])];
   const c = { code: 'PD11', subject: 'PD', number: '11', title: 'Report Writing', units: 0.5, crossListed: [], prereq: null, coreq: null, antireq: null, description: '', notesHtml: '', pid: 'p' };
   const html = yearSubjectPage({ cat: cats[1], catalogs: cats, gradCat: null, gradCatalogs: [], subject: 'PD', subjectName: 'Professional Development', ugCourses: [c], gradCourses: [], known: new Set(['PD11']), builtAt: new Date(), version: 'v' });
-  assert.match(html, /<li><a href="\/2425\/" class="no" title="No PD courses in 2024–25">2024–25<\/a><\/li><li><a href="\/2526\/pd\/" aria-current="page">2025–26<\/a><\/li>/);
-  assert.match(html, /<a href="https:\/\/ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-PD\.html">2023–24 and earlier<\/a>/);
-  const { yearPage } = await import('./lib/render.mjs');
-  assert.match(yearPage({ cat: cats[1], catalogs: cats, gradCat: null, subjects: [], builtAt: new Date(), version: 'v' }), /<a href="https:\/\/academic-calendar-archive\.uwaterloo\.ca\/undergraduate-studies\/2023-2024\/page\/uWaterloo-Undergraduate-Calendar-Access\.html">2023–24 and earlier<\/a>/, 'no subject: the year’s front page, which ucalendar no longer has');
+  assert.match(html, /<ul class="years"><li><a href="\/2526\/pd\/" aria-current="page">2025–26<\/a><\/li><li><a href="\/2425\/" class="no" title="No PD courses in 2024–25">2024–25<\/a><\/li><\/ul><form class="yr" data-c="20"/, 'newest first, then the boxes for any other');
+  // Any year, typed: a row a century, each half with its century in it, and where the subject starts.
+  const { setYears, yearBoxes, yearNav, yearPage } = await import('./lib/render.mjs');
+  setYears({ own: 2019, since: new Map([['GBDA', 2011]]) });
+  const row = (c, about, hint) => `<form class="yr" data-c="${c}" data-own="2019"${about}><label>${c}<input inputmode="numeric" maxlength="2" placeholder="__" autocomplete="off" aria-label="Starts in ${c}__: its last two digits"></label>–<label>${c}<input inputmode="numeric" maxlength="2" placeholder="__" autocomplete="off" aria-label="Ends in ${c}__: its last two digits"></label><button>Go</button><small role="status">${hint}</small></form>`;
+  assert.equal(yearBoxes('PD'), row(20, ' data-s="pd"', 'Type any year') + row(19, ' data-s="pd"', 'From 1963–64'));
+  assert.equal(yearBoxes('GBDA'), row(20, ' data-s="gbda" data-from="2011"', 'Type any year') + row(19, ' data-s="gbda" data-from="2011"', 'From 1963–64'));
+  assert.ok(yearPage({ cat: cats[1], catalogs: cats, gradCat: null, subjects: [], builtAt: new Date(), version: 'v' }).includes(yearBoxes()), 'a year’s own page has no subject to go to');
+  // The links stop at 2020–21; a year before that has its own only on its own pages.
+  const all = [2019, 2020, 2021].map((n) => y(n, ['CS']));
+  const listed = (at) => [...yearNav(all, at).matchAll(/<li><a href="\/(\d{4})\/"/g)].map((x) => x[1]);
+  assert.deepEqual([listed(all[2]), listed(all[0])], [['2122', '2021'], ['2122', '2021', '1920']]);
 });
 
 // ---------------- older undergraduate years ----------------
@@ -1844,7 +1854,7 @@ test('ug archive: reads the years ucalendar allows, Open Data before, pages and 
     const y = cats.find((c) => c.yearCode === '2324');
     const kuali = [{ start: 2024, yearCode: '2425', label: '2024–25', pageSubjects: new Set(['CS']) }];
     const nav = yearNav([...cats, ...kuali], y, 'CS');
-    assert.match(nav, /<a href="https:\/\/ucalendar\.uwaterloo\.ca\/2021\/COURSE\/course-CS\.html">2020–21 and earlier<\/a>/, 'before the first year uwloo has, ucalendar');
+    assert.match(nav, /<ul class="years"><li><a href="\/2425\/cs\/">2024–25<\/a><\/li><li><a href="\/2324\/cs\/" aria-current="page">2023–24<\/a>/);
     assert.match(nav, /<a href="\/2122\/" class="no" title="No CS courses in 2021–22">|<a href="\/2122\/cs\/">2021–22/);
     const linkable = { has: (c) => c === 'CS135' || c === 'CS136', href: (c) => `/${c.toLowerCase()}/`, retired: new Set() };
     const html = ugOldSubjectPage({ cat: y, nav, subject: 'CS', courses: y.bySubject.get('CS'), linkable, builtAt: new Date(), version: 'v' });
@@ -1860,7 +1870,9 @@ test('ug archive: reads the years ucalendar allows, Open Data before, pages and 
     assert.equal(resolve('/2324/CS', m).to, '/2324/cs/');
     assert.equal(resolve('/2324/cs135', m).to, '/2324/cs/#CS135');
     assert.equal(resolve('/1920/cs135', m).to, 'https://ucalendar.uwaterloo.ca/1920/COURSE/course-CS.html#CS135');
-    assert.deepEqual(oldYears().map((x) => [x.yearCode, x.kind]), [['2021', 'opendata'], ['2122', 'opendata'], ['2223', 'ucal'], ['2324', 'ucal']]);
+    assert.deepEqual(oldYears()[0].terms, ['1201', '1205'], 'Open Data starts at Winter 2020');
+    assert.deepEqual(oldYears()[1].terms, ['1209', '1211', '1215']);
+    assert.deepEqual(oldYears().map((x) => [x.yearCode, x.kind]), [['1920', 'opendata'], ['2021', 'opendata'], ['2122', 'opendata'], ['2223', 'ucal'], ['2324', 'ucal']]);
   } finally {
     server.close();
     await rmr(dir, { recursive: true, force: true });

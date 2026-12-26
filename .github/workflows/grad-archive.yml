@@ -1,6 +1,6 @@
 name: Older calendars
 
-# Reads the Graduate Calendars from Fall 2006 to Winter 2024 and the Undergraduate Calendars from 2020–21
+# Reads the Graduate Calendars from Fall 2006 to Winter 2024 and the Undergraduate Calendars from 2019–20
 # to 2023–24 (scripts/grad-archive.mjs) into data/grad-archive/ and data/ug-archive/, and rebuilds the site. Archives don't change, so this runs until every term it can
 # read is in: each run starts the next one while there's work left, then it stops. Runs again on its own
 # only when the reader changes; by hand from the Actions tab any time.

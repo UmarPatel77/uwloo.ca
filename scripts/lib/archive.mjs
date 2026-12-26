@@ -3,7 +3,7 @@
 // OCR of the course-description pages). Years without that file keep redirecting to the PDF.
 import { readdir, readFile } from 'node:fs/promises';
 import { split } from './layout.mjs';
-import { entries, giveNote, numsNav, shell } from './render.mjs';
+import { entries, giveNote, numsNav, shell, yearBoxes } from './render.mjs';
 import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { parseYearCode, yearCodeFor, yearLabel } from './terms.mjs';
 
@@ -85,7 +85,7 @@ function yearNav(doc, s) {
   const prev = doc.start - 1 >= FIRST_ONLINE ? yearCodeFor(doc.start - 1) : null;
   const next = yearCodeFor(doc.start + 1);
   const at = (code) => (s ? `/${code}/${s.slug}/` : `/${code}/`);
-  return `<nav aria-label="Calendar year"><ul class="years">${prev ? `<li><a href="${at(prev)}">← ${esc(yearLabel(doc.start - 1))}</a></li>` : ''}<li><a aria-current="page" href="${at(doc.year)}">${esc(doc.label)}</a></li><li><a href="${at(next)}">${esc(yearLabel(doc.start + 1))} →</a></li><li><a href="${esc(pdfPage(doc, s ? s.page : 1))}">Scanned calendar (PDF)</a></li></ul></nav>`;
+  return `<nav aria-label="Calendar year"><ul class="years">${prev ? `<li><a href="${at(prev)}">← ${esc(yearLabel(doc.start - 1))}</a></li>` : ''}<li><a aria-current="page" href="${at(doc.year)}">${esc(doc.label)}</a></li><li><a href="${at(next)}">${esc(yearLabel(doc.start + 1))} →</a></li><li><a href="${esc(pdfPage(doc, s ? s.page : 1))}">Scanned calendar (PDF)</a></li></ul>${yearBoxes()}</nav>`;
 }
 
 function entryHtml(c, s, doc, linker, today) {

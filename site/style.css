@@ -482,6 +482,15 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .tgrid tbody th { font-weight: 600; color: var(--muted); }
 .tgrid a[aria-current] { font-weight: 700; text-decoration: none; border-bottom: 3px solid var(--gold); }
 .years a.no { color: var(--muted); }
+/* Any other year, typed: each half is a field with its century in it. */
+.yr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.95rem 0 0; font-variant-numeric: tabular-nums; }
+.yr + .yr { margin-top: 0.5rem; }
+.yr label { display: flex; padding: 0.25rem 0.5rem; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); cursor: text; }
+.yr label:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.yr input { width: 1.35em; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
+.yr input::placeholder { color: var(--muted); opacity: 1; }
+.yr button { padding: 0.3rem 0.75rem; border: 0; border-radius: 8px; background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; cursor: pointer; }
+.yr small { margin-left: 0.15rem; font-size: 0.88rem; color: var(--muted); }
 .tgrid a { font-weight: 500; }
 .tgrid a.no, .tgrid a.ext { color: var(--muted); font-weight: 450; text-decoration-color: var(--rule); }
 .tgrid a.ext::after { content: "\2009↗"; font-size: 0.8em; }
@@ -543,6 +552,7 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .hello h1 { margin: 0; font-size: clamp(2.35rem, 10vw, 4.4rem); font-weight: 750; font-stretch: 75%; line-height: 1.03; letter-spacing: -0.01em; max-width: 12em; }
 .lede { font-size: 1.15rem; margin: 1rem 0 0; max-width: 46ch; }
 .hello .lede { margin-top: 0.6rem; }
+.hello .lede span { display: inline-block; }
 /* The box: near-white in a dark line, with a glass and a button, so it reads as somewhere to type. */
 .go { display: flex; gap: 0.4rem; margin: 1.15rem 0 0; max-width: 40rem; padding: 0.35rem; background: var(--card); border: 2px solid var(--ink); border-radius: 12px; }
 .go:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 28%, transparent); }
@@ -561,7 +571,7 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .picks a:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .picks small { font-size: 0.86em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .yours { margin: 0.95rem 0 0; }
-.yours b { font-weight: 600; }
+.home-links { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 1.05rem 0 0; }
 .plan-link { margin: 0.7rem 0 0; }
 .plan-link a { font-weight: 600; }
 .plan-link a::after { content: " →"; }

@@ -1,6 +1,5 @@
 import { codeRun, esc, fmtCode, hrefFor, linkCodes, needsLine, renderNeeds, renderTree, sanitize, slug, treeCodes } from './requisites.mjs';
 import { CALENDAR_PAGE, GRAD_CALENDAR_PAGE, calendarCourseUrl } from './kuali.mjs';
-import { ugArchiveUrl } from '../../site/route.js';
 import { FACULTY_NAMES } from './opendata.mjs';
 import { parseTerm, SEASONS, shiftTerm, termFrom, termName, termShort, yearLabel } from './terms.mjs';
 import { dateFmt } from './fmt.mjs';
@@ -49,12 +48,12 @@ const NAV = [
 const MORE = [
   ['Find', [
     ['/topics/', 'Topics Courses', 'What each section covers this term'],
-    ['/terms/', 'Past Terms', 'Every course that ran, back to 2001'],
+    ['/terms/', 'Past Terms', 'What ran each Fall, Winter and Spring since 2001'],
     ['/programs/grad/', 'Graduate Programs', 'Master’s and PhDs'],
   ]],
   ['Plan', [
     ['/exchange/', 'Exchange and Transfer', 'Courses Waterloo has accepted before'],
-    ['/changes/', 'Calendar Changes', 'What’s different this year'],
+    ['/changes/', 'Calendar Changes', 'What Senate changed this year'],
   ]],
   // (Every year has an address like it: the ones uwloo doesn't have go to Waterloo's own copy.)
   ['Read', [[() => CALENDAR ?? '/#cal-h', 'Academic Calendar', 'Every year since 1963. Try <a href="/6364/">uwloo.ca/6364</a>']]],
@@ -580,12 +579,34 @@ ${!version && ctx.repo && (ctx.reddit || ctx.uwflow || ctx.resources) ? takedown
 
 // ---------------- calendar pages (ucalendar / gradcalendar replicas) ----------------
 
+// What the boxes need to know about the years (build.mjs sets it once): own, the first year after the scans that uwloo has
+// (the ones between go to Waterloo's own copy); since, the year each subject was first taught, for those that came later.
+let YEARS = { own: 2020, since: new Map() };
+export const setYears = (x) => {
+  YEARS = { ...YEARS, ...x };
+};
 /**
- * Every undergrad year uwloo has (Kuali's, and the older ones it hosts); links to this subject in that year
- * when the year has it, else to the year's subject list. Earlier years go to ucalendar.
+ * Any year's calendar, typed: 20__–20__, and 19__–19__ under it, back to 1963–64. The century's in each half already, and
+ * site/app.js fills in the other half and goes: to the subject the page is about, if it was taught by then.
+ */
+export function yearBoxes(subject = '') {
+  const since = YEARS.since.get(subject);
+  const about = `data-own="${YEARS.own}"${subject ? ` data-s="${slug(subject)}"${since ? ` data-from="${since}"` : ''}` : ''}`;
+  const half = (c, name) => `<label>${c}<input inputmode="numeric" maxlength="2" placeholder="__" autocomplete="off" aria-label="${name} in ${c}__: its last two digits"></label>`;
+  return [[20, 'Type any year'], [19, 'From 1963–64']]
+    .map(([c, hint]) => `<form class="yr" data-c="${c}" ${about}>${half(c, 'Starts')}–${half(c, 'Ends')}<button>Go</button><small role="status">${hint}</small></form>`)
+    .join('');
+}
+
+const LISTED_FROM = 2020; // the oldest year listed as a link; the ones before are typed
+/**
+ * The undergrad years back to 2020–21, newest first, and boxes for any other; links to this subject in that year when
+ * the year has it, else to the year's subject list.
  */
 export function yearNav(catalogs, active, subject) {
   const items = catalogs
+    .filter((k) => k.start >= LISTED_FROM || k === active)
+    .sort((a, b) => b.start - a.start)
     .map((k) => {
       const has = subject && (!k.pageSubjects || k.pageSubjects.has(subject));
       const href = `/${k.yearCode}/${has ? `${slug(subject)}/` : ''}`;
@@ -593,9 +614,7 @@ export function yearNav(catalogs, active, subject) {
       return `<li><a href="${href}"${k === active ? ' aria-current="page"' : ''}${missing}>${esc(k.label)}</a></li>`;
     })
     .join('');
-  const first = Math.min(...catalogs.map((k) => k.start));
-  const old = ugArchiveUrl(first - 1, subject);
-  return `<nav aria-label="Undergraduate calendar year"><ul class="years">${items}<li><a href="${old}">${yearLabel(first - 1)} and earlier</a></li></ul></nav>`;
+  return `<nav aria-label="Undergraduate calendar year"><ul class="years">${items}</ul>${yearBoxes(subject)}</nav>`;
 }
 
 const academicStart = (term) => {
@@ -862,9 +881,9 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
 }
 
 /**
- * The home page: what uwloo is, the box to search it with, the term people are choosing for (its next dates, and the
- * four things they ask for most, each with how many courses there are), every subject, then the calendars. app.js puts
- * what's yours in place of the line that says what Timetable and Pathways do ([data-yours]).
+ * The home page: what uwloo is and what its two planners do, the box to search it with, the term people are choosing for
+ * (its next dates, and the four things they ask for most, each with how many courses there are), a few of the other
+ * things here in a word or three, every subject, then the calendars. app.js shows what's yours under the term (.yours).
  * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs).
  */
 export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [] }) {
@@ -873,7 +892,7 @@ export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, ver
   const body = `<div class="hello">
 <div>
 <h1>Every Waterloo Course in One Place</h1>
-<p class="lede">Look one up, fit a term together, or plan a whole degree at the University of Waterloo. Unofficial and free.</p>
+<p class="lede"><span><a href="/timetable/">Timetable</a> finds every schedule that fits.</span> <span><a href="/pathways/">Pathways</a> shows what’s left in your degree.</span></p>
 <form class="go" action="/" role="search">
   <label class="vh" for="home-q">A course code, a title, or what it’s about</label>
   <input id="home-q" name="q" placeholder="cs 135, calculus, film…" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus>
@@ -890,7 +909,17 @@ ${dates ? `<p class="t now-d">${dates.split(/(?<=\.) /).map((x) => `<span>${esc(
 <p class="picks">${picks.map((p) => `<a href="${esc(p.href)}">${esc(p.label)} <small>${n(p.n)}</small></a>`).join(' ')}</p>`
     : ''
 }
-<p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''}><span data-yours="timetable"><a href="/timetable/">Timetable</a> finds every schedule that fits.</span> <span data-yours="pathways"><a href="/pathways/">Pathways</a> shows what’s left in your degree.</span></p>
+<p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''} hidden></p>
+<nav class="home-links" aria-label="Also on uwloo">${[
+    ['/changes/', 'Senate’s calendar changes'],
+    ['/programs/combinations/', 'Invalid combos'],
+    ['/exchange/', 'Exchange/transfer credits'],
+    ['/topics/', 'Topics courses'],
+    [`/${current.yearCode}/`, 'Calendars since 1963'],
+    ['/terms/', 'Every term since 2001'],
+  ]
+    .map(([to, name]) => `<a href="${to}">${name}</a>`)
+    .join(' ')}</nav>
 </div>
 </div>
 <div class="home-grid">

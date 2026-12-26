@@ -3,8 +3,8 @@
 //                      "Course Descriptions Index" of each year in academic-calendar-archive.uwaterloo.ca.
 //                      ucalendar's robots.txt asks programs to stay out of every earlier year (9596 to 2122),
 //                      so those years keep linking to ucalendar instead.
-//   2020–21, 2021–22   UW Open Data's course catalog for the year's three terms, standing in for the calendar
-//                      (Open Data starts at Winter 2020).
+//   2019–20 to 2021–22 UW Open Data's course catalog for the year's terms, standing in for the calendar (Open Data
+//                      starts at Winter 2020, so 2019–20 is its Winter and Spring; each term has the whole catalog).
 // scripts/grad-archive.mjs reads them into data/ug-archive/, stored like data/grad-archive/
 // (terms/{YYyy}.json and entries.json); builds only read that.
 import { ugArchiveUrl } from '../../site/route.js';
@@ -15,6 +15,7 @@ import { esc, fmtCode, linkCodes, slug } from './requisites.mjs';
 import { termName, yearCodeFor, yearLabel } from './terms.mjs';
 
 export const UG_DIR = 'data/ug-archive';
+const OD_FIRST = 1201; // Winter 2020, the first term Open Data has
 export const UG_PARSER = 1; // bump when the reader changes for these years, and the next run reads them again
 const UCAL = process.env.UCAL_BASE ?? 'https://ucalendar.uwaterloo.ca';
 const ACA_UG = process.env.ACA_UG_BASE ?? 'https://academic-calendar-archive.uwaterloo.ca/undergraduate-studies';
@@ -22,9 +23,9 @@ const ACA_UG = process.env.ACA_UG_BASE ?? 'https://academic-calendar-archive.uwa
 /** The years uwloo hosts from before Kuali, and where each one comes from. */
 export function oldYears({ ucal = UCAL, aca = ACA_UG } = {}) {
   const at = (start) => ({ start, yearCode: yearCodeFor(start), term: yearCodeFor(start), label: yearLabel(start) });
-  const od = (start) => ({ ...at(start), kind: 'opendata', terms: [`1${String(start % 100).padStart(2, '0')}9`, `1${String((start + 1) % 100).padStart(2, '0')}1`, `1${String((start + 1) % 100).padStart(2, '0')}5`] });
+  const od = (start) => ({ ...at(start), kind: 'opendata', terms: [`1${String(start % 100).padStart(2, '0')}9`, `1${String((start + 1) % 100).padStart(2, '0')}1`, `1${String((start + 1) % 100).padStart(2, '0')}5`].filter((t) => Number(t) >= OD_FIRST) });
   const cal = (start) => ({ ...at(start), kind: 'ucal', start, index: `${aca}/${start}-${start + 1}/page/Course-Descriptions-Index.html`, scope: `${ucal}/${yearCodeFor(start)}/COURSE/` });
-  return [od(2020), od(2021), cal(2022), cal(2023)];
+  return [od(2019), od(2020), od(2021), cal(2022), cal(2023)];
 }
 
 /** data/ug-archive → one catalog per year, oldest first, shaped like the Kuali years where the pages need it. */

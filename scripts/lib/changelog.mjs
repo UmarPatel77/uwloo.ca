@@ -12,7 +12,7 @@ import { num } from './fmt.mjs';
 const plural = (n, w, many = `${w}s`) => `${num(n)} ${n === 1 ? w : many}`;
 const byCode = (a, b) => a.code.localeCompare(b.code, 'en', { numeric: true });
 const REGISTRAR = 'https://uwaterloo.ca/academic-calendar-curriculum-management-resources/curriculum-management/undergraduate-studies-academic-calendar';
-const SUC = 'https://uwaterloo.ca/secretariat/undergraduate-council-agenda-minutes';
+const SUC = 'https://uwaterloo.ca/secretariat/governing-bodies/senate/undergraduate-council'; // its members, and its agendas and minutes
 const FACULTY_ORDER = ['mat', 'eng', 'sci', 'hea', 'env', 'art'];
 const and = (list) => (list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 // A calendar is published in April and takes effect on September 1 (diff.pending, set by the build: published,
@@ -176,7 +176,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
   const body = split(
     `<header class="cal-head">
   <h1>Calendar Changes</h1>
-  <p>What each new Undergraduate Calendar changed, course by course.</p>
+  <p>What each new Undergraduate Calendar changed, course by course. Departments propose the changes and <a href="${SUC}">Senate’s Undergraduate Council</a> approves them. WUSA has a seat there, and so does each faculty’s student society.</p>
   ${giveNote('Pivot earlier, you can now email your advisor w/o making a silly mistake in cross-listings and requisites <img class="emoji" src="/img/loudly-crying-face.svg" alt="😭" width="20" height="20">')}
 </header>
 <ul class="plinks chg-years">${rows}</ul>`,
@@ -184,7 +184,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
       `<section aria-labelledby="how-h"><h2 id="how-h">How to use it</h2>
 <p>Waterloo publishes next year’s calendar <a href="${REGISTRAR}">each April</a>, and it takes effect on September 1. A course can come out of it worth fewer units, or gone. The rules you follow depend on when you started or declared your plan, so ask your advisor early.</p>
 <p><a href="/pathways/">Pathways</a> flags any course in your own plan that changed since the calendar you follow.</p>
-<p class="t">uwloo compares each year’s calendar against the one before. Changes are approved months earlier at the <a href="${SUC}">Senate Undergraduate Council</a>. The calendar has the final say.</p>
+<p class="t">uwloo compares each year’s calendar against the one before. The council approves changes months earlier. The calendar has the final say.</p>
 </section>`,
       `<section aria-labelledby="data-h"><h2 id="data-h">As data</h2>
 <p>Each year’s changes are a JSON file too, free to use: ${[...diffs].reverse().map((d) => `<a href="/changes/${d.to.yearCode}.json">${esc(d.to.label)}</a>`).join(', ')}. <a href="/changes/index.json">index.json</a> lists them.</p>

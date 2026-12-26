@@ -5,7 +5,7 @@
 //   kuali      2024–25 on: units, cross-listings, requisite trees, whose consent it takes, and an ID of its own for each listing (pid)
 //   calendar   2022–23 and 2023–24 (ucalendar): units, cross-listings (notes, and the registrar's course ID),
 //              consent and requisites as the calendar's notes
-//   opendata   2020–21 and 2021–22 (UW Open Data's course catalog standing in): no units, cross-listings by
+//   opendata   2019–20 to 2021–22 (UW Open Data's course catalog standing in): no units, cross-listings by
 //              course ID, requisites as Open Data's text; it lists courses the calendar didn't print
 // Units, titles and cross-listings compare across all of them (units only where both years give them). Requisites
 // compare only like with like. Which courses are new or gone compares only between two real calendars, or two

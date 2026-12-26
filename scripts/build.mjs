@@ -34,7 +34,7 @@ import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
 import { nextDates, quickPicks, shortNote, shortSlug, termCourses, termPage, termSlug, termsPage, termsWithPages, yearStartOf, yearTerms } from './lib/termpages.mjs';
-import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setCalendar, setNow, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
+import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setCalendar, setNow, setYears, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
 import { shiftTerm, termCode, termName, termRange, yearLabel } from './lib/terms.mjs';
 
@@ -101,7 +101,7 @@ async function main() {
       .map((t) => ({ term: t.term, label: t.label, kind: 'link', href: t.official })),
     ...grad,
   ].sort((a, b) => Number(a.term) - Number(b.term));
-  // Older Undergraduate Calendars uwloo hosts, 2020–21 to 2023–24 (data/ug-archive); earlier years link to ucalendar.
+  // Older Undergraduate Calendars uwloo hosts, 2019–20 to 2023–24 (data/ug-archive); 1995–96 to 2018–19 are ucalendar's.
   const ugOld = (await loadUgArchive({ names: (s) => subjectNames.get(s) ?? null })).filter((k) => !ug.some((c) => c.yearCode === k.yearCode));
   const ugNav = [...ugOld, ...ug];
   const ugFirst = ugNav[0]?.start;
@@ -297,6 +297,18 @@ async function main() {
   // Undergraduate calendars a course was likely in that uwloo doesn't host: from 1995–96 if the 1994–95 scan
   // has it, else from the year it first ran, to 2023–24.
   const hostedStarts = new Set(ugNav.map((k) => k.start));
+  // For the boxes that take any year: the year a subject was first taught, when that's after 1995–96 (one the 1994–95
+  // scan has, or that ran in the first year of schedules, has been there all along).
+  const since = new Map();
+  const scanned = new Set([...archive].filter(([, a]) => a.years.some((y) => y.year === '9495')).map(([code]) => /^[A-Z]+/.exec(code)[0]));
+  for (const [code, e] of schedules) {
+    const first = Object.keys(e.terms ?? {}).sort()[0];
+    const S = /^[A-Z]+/.exec(code)[0];
+    if (first) since.set(S, Math.min(since.get(S) ?? Infinity, yearOfTerm(first)));
+  }
+  const firstYear = Math.min(...since.values());
+  for (const [S, y] of since) if (scanned.has(S) || y <= firstYear) since.delete(S);
+  setYears({ own: Math.min(...ugNav.map((k) => k.start)), since });
   const ugOlderFor = (code) => {
     const ranTerms = Object.keys(schedules.get(code)?.terms ?? {}).sort();
     const start = archive.get(code)?.years.some((y) => y.year === '9495') ? 1995 : ranTerms.length ? Math.max(1995, yearOfTerm(ranTerms[0])) : null;

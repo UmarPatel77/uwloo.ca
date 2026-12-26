@@ -245,6 +245,48 @@ if (listed.length) {
   document.addEventListener('pointerdown', point);
   document.addEventListener('click', point, true);
 }
+
+// Any year's calendar, typed (20__–20__, yearBoxes in scripts/lib/render.mjs): half of a year gives the other half.
+for (const f of document.querySelectorAll('.yr')) {
+  const [a, b] = f.querySelectorAll('input');
+  const say = f.querySelector('small');
+  const hint = say.textContent;
+  const { c, s, from = 0, own } = f.dataset;
+  const two = (n) => String(n % 100).padStart(2, '0');
+  const read = (el) => ((el.value = el.value.replace(/\D/g, '')).length === 2 ? Number(el.value) : null);
+  const start = () => (read(a) == null ? null : Number(c + a.value));
+  const show = () => {
+    const y = start();
+    b.previousSibling.data = y === 1999 ? '20' : c;
+    say.textContent = y >= 1995 && y < own ? 'Waterloo’s copy' : hint;
+  };
+  a.addEventListener('input', () => {
+    const y = read(a);
+    b.value = y == null ? '' : two(y + 1);
+    show();
+    // On to the second half, so a year typed straight through (1516) lands right.
+    if (y != null) {
+      b.focus();
+      b.select();
+    }
+  });
+  b.addEventListener('input', () => {
+    const y = read(b);
+    if (y == null) return;
+    // (2015 typed in full: the century was there already.)
+    const whole = a.value === c && y !== (Number(c) + 1) % 100;
+    a.value = whole ? two(y) : two(y + 99);
+    b.value = two(Number(a.value) + 1);
+    show();
+  });
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const y = start();
+    if (y == null) a.focus();
+    else location.href = `/${two(y)}${two(y + 1)}/${s && y >= from ? `${s}/` : ''}`;
+  });
+  show();
+}
 if (location.pathname === '/terms/' && location.search) for (const a of document.querySelectorAll('.tm-years a')) a.search = location.search;
 
 // The timetable planner: the header's "Timetable" link shows how many courses are in the plan, and a course
@@ -269,15 +311,20 @@ import(`/timetable/plans.js${new URL(import.meta.url).search}`)
   })
   .catch(() => {});
 
-/** The home page's line on what Timetable and Pathways are for: once there's something of yours in one, that instead. */
+/** The home page, under the term: what's in your timetable for it and in your Pathways, once there's something. */
 function paintHome(Plans) {
   const line = document.querySelector('.yours');
   if (!line) return;
   const { term, name } = line.dataset;
   const codes = term ? Plans.codesOf(Plans.readPlans()?.terms?.[term]) : [];
-  if (codes.length) line.querySelector('[data-yours="timetable"]').innerHTML = `<a href="/timetable/?t=${term}">Your ${esc(name)} timetable</a>: ${codes.map((c) => esc(fmt(c))).join(', ')}.`;
   const n = pathwaysGrid()?.where.size ?? 0;
-  if (n) line.querySelector('[data-yours="pathways"]').innerHTML = `<a href="/pathways/">Your Pathways</a>: ${n} course${n === 1 ? '' : 's'} planned.`;
+  line.innerHTML = [
+    codes.length && `<a href="/timetable/?t=${term}">Your ${esc(name)} timetable</a>: ${codes.map((c) => esc(fmt(c))).join(', ')}.`,
+    n && `<a href="/pathways/">Your Pathways</a>: ${n} course${n === 1 ? '' : 's'} planned.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  line.hidden = !line.innerHTML;
 }
 
 function planButton(box, Plans) {

@@ -1,5 +1,5 @@
 // Fetches the calendars from before Kuali that uwloo hosts: the Graduate Calendars from Fall 2006 to Winter
-// 2024 into data/grad-archive/ (scripts/lib/gradarchive.mjs), and the Undergraduate Calendars from 2020–21
+// 2024 into data/grad-archive/ (scripts/lib/gradarchive.mjs), and the Undergraduate Calendars from 2019–20
 // to 2023–24 into data/ug-archive/ (scripts/lib/ugarchive.mjs). Archives don't change, so each is fetched
 // once; .github/workflows/grad-archive.yml runs this until everything it can read is in.
 //
@@ -422,7 +422,7 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
       }
     }
 
-    // 2. Undergraduate 2020–21 to 2023–24 (data/ug-archive): ucalendar where its robots.txt allows it, Open Data before.
+    // 2. Undergraduate 2019–20 to 2023–24 (data/ug-archive): ucalendar where its robots.txt allows it, Open Data before.
     for (const y of oldYears(opts.ugUrls ?? {})) {
       if (only && !only.includes(y.yearCode)) continue;
       const have = ugStore.terms[y.yearCode];
