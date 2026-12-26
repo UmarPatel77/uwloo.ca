@@ -100,6 +100,7 @@ a:hover { text-decoration-thickness: 2px; }
 /* What's jumped to, or reached with the Tab key, lands below the part of the header that stays. (A margin on each,
    not scroll-padding on the page, which would nudge the page whenever something in the header itself has the focus.) */
 :where(main) :where([id], a, button, input, select, textarea, summary) { scroll-margin-top: calc(var(--bar) + 0.75rem); }
+.nb { white-space: nowrap; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 p, li, dd { max-width: 70ch; }
 
@@ -458,6 +459,12 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .subj-chg summary { cursor: pointer; }
 .subj-chg summary h2 { display: inline; font-size: 1.15rem; margin: 0; }
 .subj-chg summary .t { font-size: 0.9rem; }
+/* An older calendar's own notes above a subject's courses: its numbers, hung at the left. */
+.cal-notes ul { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.cal-notes li { position: relative; margin: 0.5rem 0; padding-left: 1.75rem; max-width: 46rem; }
+.cal-notes .nm { position: absolute; left: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal-notes p { margin: 0.5rem 0; max-width: 46rem; }
+.cal-extra { margin-top: 2.6rem; }
 /* A phone: the code and title as one line of text, what changed under it; "new" and "gone" say it all after the title. */
 @media (max-width: 540px) {
   .chg li { display: block; }

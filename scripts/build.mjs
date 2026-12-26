@@ -24,12 +24,12 @@ import { categories, categoryBits, meetings, meetingsOfRows, missing, needsOf, r
 import { flowLine, flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
 import { loadHistory } from './lib/history.mjs';
-import { archiveAppearances, mentionsOf, retiredCourses, retiredPage } from './lib/retired.mjs';
+import { archiveAppearances, mentionsOf, retiredCourses, retiredPage, retiredTitle } from './lib/retired.mjs';
 import { offeringsSection, termsWithData, yearOfTerm } from './lib/offerings.mjs';
 import { loadSchedules } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
 import { gradAppearances, loadGradArchive, oldTermIndexPage, oldTermSubjectPage, oldTerms } from './lib/gradarchive.mjs';
-import { loadUgArchive, ugOldSubjectPage, ugOldYearPage, yearLinker } from './lib/ugarchive.mjs';
+import { loadUgArchive, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearLinker, yearSpans } from './lib/ugarchive.mjs';
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
@@ -101,7 +101,7 @@ async function main() {
       .map((t) => ({ term: t.term, label: t.label, kind: 'link', href: t.official })),
     ...grad,
   ].sort((a, b) => Number(a.term) - Number(b.term));
-  // Older Undergraduate Calendars uwloo hosts, 2019–20 to 2023–24 (data/ug-archive); 1995–96 to 2018–19 are ucalendar's.
+  // Older Undergraduate Calendars uwloo hosts, to 2023–24 (data/ug-archive); the years since 1995–96 it doesn't are ucalendar's.
   const ugOld = (await loadUgArchive({ names: (s) => subjectNames.get(s) ?? null })).filter((k) => !ug.some((c) => c.yearCode === k.yearCode));
   const ugNav = [...ugOld, ...ug];
   const ugFirst = ugNav[0]?.start;
@@ -278,7 +278,7 @@ async function main() {
   const archiveText = await loadArchiveText();
   const gradOld = gradAppearances(oldCats);
   const archive = archiveAppearances(archiveText);
-  const retired = retiredCourses({ history: courseHistory, archive, current: known, grad: gradOld });
+  const retired = retiredCourses({ history: courseHistory, archive, current: known, grad: gradOld, ug: ugAppearances(ugOld) });
   // Past sections, Fall 2001 to Spring 2026 (data/schedules, from WClasses).
   const schedules = await loadSchedules();
   // From Fall 2025 on, terms kept from UW Open Data (data/terms-od) take over: WClasses stopped in early 2026,
@@ -327,7 +327,7 @@ async function main() {
   for (const f of (await readdir('data/topics').catch(() => [])).filter((f) => /^\d{4}\.json$/.test(f)).sort()) topicFiles.push(await readJsonFile(`data/topics/${f}`, {}));
   const topicSources = await readJsonFile('data/topics/sources.json', {});
   const official = officialTopics({ archive: await readJsonFile('data/grad-topics.json', null), entries: await readJsonFile('data/grad-archive/entries.json', {}) });
-  const titleOf = (c) => primary.get(c)?.course.title ?? retired.get(c)?.od?.title ?? retired.get(c)?.ga?.latest.title ?? retired.get(c)?.arch?.latest.title ?? null;
+  const titleOf = (c) => primary.get(c)?.course.title ?? (retiredTitle(retired.get(c)) || null);
   const topics = topicsByCourse(topicFiles, { titleOf, official });
   // The listing names each section's topic, for the departments that post none and the sections others leave out.
   for (const [term, doc] of listings) {
@@ -517,7 +517,8 @@ async function main() {
       kualiCal(progCat, programs, pw.programs);
       // What changed in each calendar, as far as a plan can feel it (units, listings, codes), by the year it took
       // effect: for someone whose rules come from an earlier calendar.
-      pw.ch = Object.fromEntries(ugDiffs.map((d) => [d.to.start, compactChanges(d)]).filter(([, x]) => Object.keys(x).length));
+      // (Back to 2016–17: someone finishing now can have a course from then on a transcript, under the code it had.)
+      pw.ch = Object.fromEntries(ugDiffs.filter((d) => d.to.start > 2015).map((d) => [d.to.start, compactChanges(d)]).filter(([, x]) => Object.keys(x).length));
       // Where students ask about overrides on r/uwaterloo, for the override box (removals already applied).
       pw.ov = Object.fromEntries(Object.entries(overrideTalk(reddit.map)).filter(([c]) => pw.courses[c]));
       const withPlan = (x) => ({ ...x, p: programs.bySlug.get(x.s) });
@@ -554,10 +555,13 @@ async function main() {
           }
           if (!list.length) continue;
           const old = ugOld.find((k) => k.start === year);
+          // Open Data's years have no units: then what the nearest calendar that printed the course says it's worth.
+          const near = ugOld.filter((k) => k.source === 'calendar').sort((a, b) => Math.abs(a.start - year) - Math.abs(b.start - year));
+          const unitsOf = (c) => old.courses.get(c).units ?? near.map((k) => k.courses.get(c)?.units).find((u) => u != null) ?? 0.5;
           const courses = {};
           const named = (nodes) => {
             for (const n of nodes ?? []) {
-              for (const c of n.c ?? []) if (!pw.courses[c] && !courses[c] && old?.courses.has(c)) courses[c] = [old.courses.get(c).title, old.courses.get(c).units ?? 0.5, 0, 0, 0, [0, 0, 0], [], 1];
+              for (const c of n.c ?? []) if (!pw.courses[c] && !courses[c] && old?.courses.has(c)) courses[c] = [old.courses.get(c).title, unitsOf(c), 0, 0, 0, [0, 0, 0], [], 1];
               named(n.i);
             }
           };
@@ -791,11 +795,15 @@ async function main() {
     const c = k?.courses.get(code);
     return c ? `/${k.yearCode}/${slug(c.subject)}/#${code}` : null;
   };
+  // The oldest calendar in the unbroken run up to today's: a course in it was there at least since then.
+  let oldestRun = current.start;
+  while (hostedStarts.has(oldestRun - 1)) oldestRun--;
+  const elsewhereYears = yearSpans(Array.from({ length: 2024 - 1995 }, (_, i) => 1995 + i).filter((y) => !hostedStarts.has(y)));
   for (const r of retired.values()) {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
     const extra = topicsFor(r.code, true) + flowSection(r.code, flow?.courses[r.code], { stats: true }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || flow?.courses[r.code]?.top.length ? takedown(`/${slug(r.code)}/`, repo) : '');
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;
@@ -1118,7 +1126,7 @@ async function main() {
   // Courses no longer offered are in the search too, flagged (third field) so they rank after current ones.
   const search = [
     ...[...primary.entries()].map(([code, { course }]) => [code, course.title]),
-    ...[...retired.values()].map((r) => [r.code, r.od?.title ?? r.ga?.latest.title ?? r.arch?.latest.title ?? '', 1]),
+    ...[...retired.values()].map((r) => [r.code, retiredTitle(r), 1]),
   ].sort((a, b) => byCode(a[0], b[0]));
   pages.push(['search.json', JSON.stringify(search)]);
 
@@ -1171,11 +1179,11 @@ async function main() {
     const last = r.od?.ran.at(-1) ?? '';
     csvRows.push([
       r.code,
-      r.od?.title ?? r.ga?.latest.title ?? r.arch?.latest.title ?? '',
+      retiredTitle(r),
       r.od?.career === 'GRD' || r.ga || Number.parseInt(N, 10) >= 600 ? 'graduate' : 'undergraduate',
       'no (no longer offered)',
       last,
-      last ? termName(last) : r.od ? 'no classes in Open Data' : r.ga ? `in Graduate Calendars to ${r.ga.terms.at(-1).label}` : `in calendars to ${r.arch.years.at(-1).label}`,
+      last ? termName(last) : r.od ? 'no classes in Open Data' : r.ga ? `in Graduate Calendars to ${r.ga.terms.at(-1).label}` : `in calendars to ${(r.ug ?? r.arch).years.at(-1).label}`,
       offerings ? pastTerms.filter((t) => offerings.terms[t]?.offered.has(r.code)).length : '',
       outlineUrl(S, N),
       reddit.map.get(r.code)?.length ?? 0,

@@ -704,7 +704,7 @@ export function ranBits(seen, window) {
   });
   return bits;
 }
-const oldTitle = (r) => r?.od?.title ?? r?.arch?.title ?? r?.ga?.title ?? '';
+const oldTitle = (r) => r?.od?.title ?? r?.ug?.latest.title ?? r?.arch?.latest.title ?? r?.ga?.latest.title ?? '';
 
 /**
  * Everything the app needs. programs: programs.mjs's {list, byId}; combos: its byProgram; catalog: the current

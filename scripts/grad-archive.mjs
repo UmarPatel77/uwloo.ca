@@ -1,7 +1,8 @@
 // Fetches the calendars from before Kuali that uwloo hosts: the Graduate Calendars from Fall 2006 to Winter
-// 2024 into data/grad-archive/ (scripts/lib/gradarchive.mjs), and the Undergraduate Calendars from 2019–20
-// to 2023–24 into data/ug-archive/ (scripts/lib/ugarchive.mjs). Archives don't change, so each is fetched
-// once; .github/workflows/grad-archive.yml runs this until everything it can read is in.
+// 2024 into data/grad-archive/ (scripts/lib/gradarchive.mjs), and the Undergraduate Calendars from 2020–21
+// to 2023–24 into data/ug-archive/ (scripts/lib/ugarchive.mjs; the years before come from their PDFs, which
+// scripts/read-ug-pdf.mjs reads). Archives don't change, so each is fetched once; .github/workflows/grad-archive.yml
+// runs this until everything it can read is in.
 //
 //   node scripts/grad-archive.mjs                    every term not in yet, within the time budget
 //   node scripts/grad-archive.mjs --minutes 30
@@ -423,9 +424,11 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
     }
 
     // 2. Undergraduate 2019–20 to 2023–24 (data/ug-archive): ucalendar where its robots.txt allows it, Open Data before.
+    //    (A year a person's PDF of the calendar is in for is done: scripts/read-ug-pdf.mjs.)
     for (const y of oldYears(opts.ugUrls ?? {})) {
       if (only && !only.includes(y.yearCode)) continue;
       const have = ugStore.terms[y.yearCode];
+      if (y.kind === 'pdf' || (y.kind === 'opendata' && have?.source === 'calendar')) continue;
       if (y.kind === 'ucal') {
         if (!(redo || !have || (have.parser ?? 0) < UG_PARSER)) continue;
         if (polite.late) {

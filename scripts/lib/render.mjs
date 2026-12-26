@@ -292,7 +292,7 @@ function elsewhereLinks(c, cat, term, curTerm) {
 
 /**
  * The undergraduate calendars a course was likely in that uwloo doesn't host (on ucalendar), each as its
- * own uwloo address (/1920/afm322, which goes to that year's ucalendar entry). A short run is listed; a long
+ * own uwloo address (/1718/afm322, which goes to that year's ucalendar entry). A short run is listed; a long
  * one folds.
  */
 function olderYears(years, code) {

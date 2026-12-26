@@ -1,13 +1,14 @@
-// Pages for courses that are no longer offered: uwloo.ca/msci452. They come from three places:
+// Pages for courses that are no longer offered: uwloo.ca/msci452. They come from four places:
 //   Open Data history (scripts/lib/history.mjs)  the catalog as far back as Open Data goes: title, description,
 //                                                requirements as last listed, and every term it ran
+//   older undergrad calendars (data/ug-archive)  the years before that, as they're read in (scripts/lib/ugarchive.mjs)
 //   older Graduate Calendars (data/grad-archive) Fall 2006 to Winter 2024 (scripts/lib/gradarchive.mjs)
 //   the scanned calendars (data/archive-text)    1963–64 to 1994–95, for courses older than that
 // A course in any calendar uwloo has (2024–25 on) has a regular page instead.
 import { split, stacks } from './layout.mjs';
 import { codeBig, shell } from './render.mjs';
 import { ugArchiveUrl } from '../../site/route.js';
-import { codesIn, esc, fmtCode, linkCodes, slug, treeCodes } from './requisites.mjs';
+import { codesIn, esc, fmtCode, isCode, linkCodes, slug, treeCodes } from './requisites.mjs';
 import { FACULTY, FACULTY_NAMES } from './opendata.mjs';
 import { parseTerm, shiftTerm, termName, termShort, yearLabel } from './terms.mjs';
 
@@ -54,21 +55,25 @@ export function archiveAppearances(archiveText) {
 }
 
 /**
- * Which courses get a "no longer offered" page: everything in Open Data's history or an older Graduate
- * Calendar that no current calendar lists, plus scanned-calendar courses seen in at least two years (one
- * year alone may be an OCR misread). `grad` is gradAppearances() from scripts/lib/gradarchive.mjs.
+ * Which courses get a "no longer offered" page: everything in Open Data's history, an older Undergraduate Calendar
+ * or an older Graduate Calendar that no current calendar lists, plus scanned-calendar courses seen in at least two
+ * years (one year alone may be an OCR misread). `ug` is ugAppearances() from scripts/lib/ugarchive.mjs, `grad`
+ * gradAppearances() from scripts/lib/gradarchive.mjs.
  */
-export function retiredCourses({ history, archive, current, grad = new Map() }) {
+export function retiredCourses({ history, archive, current, grad = new Map(), ug = new Map() }) {
   const out = new Map();
-  const add = (code, od) => out.set(code, { code, od, arch: archive.get(code) ?? null, ga: grad.get(code) ?? null });
+  const add = (code, od) => out.set(code, { code, od, arch: archive.get(code) ?? null, ga: grad.get(code) ?? null, ug: ug.get(code) ?? null });
   for (const [code, od] of Object.entries(history?.codes ?? {})) if (!current.has(code)) add(code, od);
-  for (const code of grad.keys()) if (!current.has(code) && !out.has(code)) add(code, null);
+  for (const list of [ug, grad]) for (const code of list.keys()) if (!current.has(code) && !out.has(code) && isCode(code)) add(code, null);
   for (const [code, arch] of archive) {
     if (current.has(code) || out.has(code)) continue;
     if (arch.years.length >= 2) add(code, null);
   }
   return out;
 }
+
+/** What a course that's gone was called, by the newest of its records. */
+export const retiredTitle = (r) => r?.od?.title ?? r?.ga?.latest.title ?? r?.ug?.latest.title ?? r?.arch?.latest.title ?? '';
 
 /** Current courses that still mention a retired one: as an antirequisite, a requisite, or in their notes. */
 export function mentionsOf(primary, retired) {
@@ -267,13 +272,15 @@ function ranHtml(ran, first, last) {
 
 /** `oldHave`: the older Graduate Calendar terms uwloo has (a Set), to say when a course's trail goes cold. */
 /** `hosted(start, code)`: uwloo's page for the course in an older undergrad year it hosts (/2324/cs/#CS135), or null. */
+/** `elsewhere`: the undergrad years since 1995–96 that uwloo doesn't have ("1995–96 to 2017–18"), or ''. */
+/** `oldest`: the first year of the unbroken run of undergrad calendars uwloo has, up to today's (2018). */
 /** `listsTopics`: the page's Topics section has its numbered topics, so its notes don't repeat them. */
-export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, listsTopics = false, after = '', builtAt, version }) {
-  const { code, od, arch, ga } = r;
+export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, elsewhere = '', oldest = null, listsTopics = false, after = '', builtAt, version }) {
+  const { code, od, arch, ga, ug } = r;
   const S = /^[A-Z]+/.exec(code)[0];
   const N = code.slice(S.length);
   const grad = od?.career === 'GRD' || Boolean(ga) || Number.parseInt(N, 10) >= 600;
-  const title = od?.title ?? ga?.latest.title ?? arch?.latest.title ?? '';
+  const title = retiredTitle(r);
   const faculty = fac ?? FACULTY[od?.group] ?? null;
   const gaFirst = ga?.terms[0];
   const gaLast = ga?.terms.at(-1);
@@ -283,16 +290,23 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   if (od) {
     const lastRan = od.ran.at(-1);
     const earlier = gaFirst && Number(gaFirst.term) < Number(od.first);
+    // Open Data starts at one term; an older calendar says how much longer it had been there.
+    const first = floor && od.first === floor && oldest != null ? ug?.years.find((y) => y.start >= oldest) : null;
+    const before = first?.printed ? first : null;
     const since = earlier
       ? `from ${gaFirst.label}${gaFirst.term === OLD_FIRST ? ' (as far back as the archived Graduate Calendars go)' : ''}`
+      : before
+      ? `from ${before.start === oldest ? 'at least ' : ''}${before.label}`
       : floor && od.first === floor
         ? `since at least ${termName(od.first)} (as far back as Open Data goes)`
         : `from ${termName(od.first)}`;
-    note = `No longer offered. It was in Waterloo’s ${earlier ? 'calendars' : 'course catalog'} ${since} to ${termName(od.last)}${lastRan ? ` and last ran in ${termName(lastRan)}` : ''}. It isn’t in the 2024–25 or later calendars.`;
+    note = `No longer offered. It was in Waterloo’s ${earlier || before ? 'calendars' : 'course catalog'} ${since} to ${termName(od.last)}${lastRan ? ` and last ran in ${termName(lastRan)}` : ''}. It isn’t in the 2024–25 or later calendars.`;
   } else if (ga) {
     const next = shiftTerm(gaLast.term, 1);
     const cold = Number(next) <= Number(OLD_LAST) && !oldHave.has(next);
     note = `No longer offered. It’s in the archived Graduate Calendars from ${gaFirst.label}${gaFirst.term === OLD_FIRST ? ' (the oldest one online)' : ''} to ${gaLast.label}.${cold ? ` The calendars after ${gaLast.label} aren’t on uwloo, so it may have been listed a little longer.` : ''}`;
+  } else if (ug) {
+    note = `No longer offered. It was last in the ${ug.years.at(-1).label} Undergraduate Calendar.`;
   } else {
     const vs = scanVersions(arch.years);
     const now = words(vs.at(-1).rep.title);
@@ -300,17 +314,17 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
     const k = Math.max(0, vs.findIndex((v) => overlap(words(v.rep.title), now) >= 0.3)); // no title read: from the start
     const before = vs.slice(0, k);
     const other = before.length ? ` (before that, ${range(before.flatMap((v) => v.years))} used the number for ${before.map((v) => v.rep.title).filter((t, i, a) => t && a.indexOf(t) === i).join(' and ') || 'another course'})` : '';
-    note = `No longer offered. It’s in Waterloo’s scanned calendars from ${vs[k].years[0].label} to ${arch.years.at(-1).label}${other}; the 1995–96 to 2023–24 calendars are on ucalendar.`;
+    note = `No longer offered. It’s in Waterloo’s scanned calendars from ${vs[k].years[0].label} to ${arch.years.at(-1).label}${other}.${elsewhere ? ` The ${elsewhere} calendars are on ucalendar.` : ''}`;
   }
 
   // A course only the scans have: its newest version stands in for the calendar entry.
-  const scanOnly = !od && !ga && arch;
+  const scanOnly = !od && !ga && !ug && arch;
   const newest = scanOnly ? scanVersions(arch.years).at(-1) : null;
   const spec = newest ? readSpec(newest.rep.spec) : null;
-  const lastListed = od?.detail ? termName(od.detail) : gaLast?.label ?? arch?.years.at(-1).label;
+  const lastListed = od?.detail ? termName(od.detail) : gaLast?.label ?? ug?.years.at(-1).label ?? arch?.years.at(-1).label;
   // As the line under a current course's name: how much, what, whose; then when it was last there.
   const facts = [
-    spec?.weight && `${esc(spec.weight)} credit`,
+    spec?.weight ? `${esc(spec.weight)} credit` : ug?.units != null && `${ug.units.toFixed(2)} units`,
     grad && 'Graduate',
     faculty && FACULTY_NAMES[faculty],
     spec?.terms && esc(spec.terms.join(', ')),
@@ -332,6 +346,8 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
     if (grad) out.push([ARCHIVES, 'Graduate Calendar archives', 'Past Graduate Calendars']);
   } else if (ga) {
     out.push([ARCHIVES, 'Graduate Calendar archives', 'Past Graduate Calendars']);
+  } else if (ug) {
+    out.push([ugArchiveUrl(ug.years.at(-1).start, S, code), `Undergraduate Calendar, ${ug.years.at(-1).label}`, 'Its last calendar entry, on ucalendar']);
   } else if (arch.years.at(-1).year === '9495') {
     out.push([ugArchiveUrl(1995, S, code), 'Undergraduate Calendar, 1995–96', 'If it ran past 1994–95, on ucalendar']);
   }
@@ -354,15 +370,18 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   const gaHtml = ga
     ? `<section aria-labelledby="ga-h"><h2 id="ga-h">In older Graduate Calendars</h2><ul class="versions">${ga.terms.map((t) => `<li><a href="${esc(t.href)}">${esc(t.label)}</a></li>`).join('')}</ul></section>`
     : '';
-  const description = od?.description ?? ga?.latest.description;
-  const notes = (ga?.latest.notes ?? []).filter((n) => !(listsTopics && /^\d{1,3}\s+\S/.test(n)));
+  const ugHtml = ug
+    ? `<section aria-labelledby="ug-h"><h2 id="ug-h">In older Undergraduate Calendars</h2><ul class="versions">${[...ug.years].reverse().map((y) => `<li><a href="${esc(y.href)}">${esc(y.label)}</a></li>`).join('')}</ul></section>`
+    : '';
+  const description = od?.description ?? (ga ?? ug)?.latest.description;
+  const notes = ((ga ?? ug)?.latest.notes ?? []).filter((n) => !(listsTopics && /^\d{1,3}\s+\S/.test(n)));
   const gaNotes = !od?.requirements && notes.length ? notes : null;
 
   const archHtml = arch ? scansHtml(arch, known) : '';
   const last = arch?.years.at(-1);
   const scanDesc = newest?.desc.length
     ? `<p class="desc">${newest.desc.map((p) => linkCodes(p, known)).join(' ')}</p>
-<p class="t scan-src">As printed in the ${esc(range(newest.years))} calendar${newest.years.length > 1 ? 's' : ''}, read by OCR${newest.rep.pdf ? `; <a href="${esc(newest.rep.pdf)}">the scanned page</a> is the original` : ''}.${last.year === '9495' ? ' Later calendars (1995–96 on) aren’t on uwloo.' : ''}</p>
+<p class="t scan-src">As printed in the ${esc(range(newest.years))} calendar${newest.years.length > 1 ? 's' : ''}, read by OCR${newest.rep.pdf ? `; <a href="${esc(newest.rep.pdf)}">the scanned page</a> is the original` : ''}.${last.year === '9495' && elsewhere ? ` uwloo doesn’t have the ${esc(elsewhere)} calendars.` : ''}</p>
 ${newest.reqs.length ? `<section aria-labelledby="req-h"><h2 id="req-h">Requirements, as last listed</h2>${newest.reqs.map((p) => `<p>${linkCodes(p, known)}</p>`).join('')}</section>` : ''}`
     : '';
 
@@ -384,12 +403,13 @@ ${stacks(
   <ul class="out">${out.map(([href, label, n]) => `<li><a href="${esc(href)}">${esc(label)}</a><small>${esc(n)}</small></li>`).join('')}</ul>
 </section>`,
     `${offerings}
+${ugHtml}
 ${gaHtml}`,
   )}
 ${archHtml}
 ${reddit ?? ''}`;
   const body = `<article class="course retired">\n${split(rail, sheet, { toc: true })}\n</article>`;
-  const span = od ? `${termName(od.first)} to ${termName(od.last)}` : ga ? `${gaFirst.label} to ${gaLast.label}` : `${arch.years[0].label} to ${arch.years.at(-1).label}`;
+  const span = od ? `${termName(od.first)} to ${termName(od.last)}` : ga ? `${gaFirst.label} to ${gaLast.label}` : ug ? `last in ${ug.years.at(-1).label}` : `${arch.years[0].label} to ${arch.years.at(-1).label}`;
   return shell({
     title: `${fmtCode(code)}: ${title || 'No longer offered'} | uwloo`,
     description: `${fmtCode(code)} ${title} at the University of Waterloo, no longer offered (${span}).`,

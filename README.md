@@ -21,9 +21,9 @@ The home page says what uwloo is and what its two planners do, then has the box,
 | `uwloo.ca/1109/co`, any term from `1069` (Fall 2006) to `1241` (Winter 2024) | Graduate C&O courses as that term's Graduate Calendar had them, read from Waterloo's archived copy; `/1109/co602` jumps to CO 602. Terms uwloo hasn't read go to that term in Waterloo's archive |
 | `uwloo.ca/cs` | The current calendar year's CS page |
 | `uwloo.ca/2627` | All subjects in the 2026–27 calendar |
-| `uwloo.ca/2324/cs`, `1920` to `2324` | That year's CS courses on uwloo, with the original ucalendar page linked at the top; `/2324/cs135` jumps to CS 135. 2022–23 and 2023–24 are read from ucalendar; 2019–20 to 2021–22 from Open Data's course catalog (ucalendar's robots.txt asks programs to stay out of those years) |
-| `uwloo.ca/1819/cs`, any year from `9596` to `1819` | Redirects to `ucalendar.uwaterloo.ca/1819/COURSE/course-CS.html` (`/1819/cs135` → `…#CS135`) |
-| `uwloo.ca/1819`, any year from `9596` to `1819` | That year's front page where Waterloo's archives page links it: `academic-calendar-archive.uwaterloo.ca` for 2007–08 on (ucalendar's own front pages for those years are gone), `www.ucalendar.uwaterloo.ca/0506/` before that |
+| `uwloo.ca/2324/cs`, `1819` to `2324` | That year's CS courses on uwloo, with the original ucalendar page linked at the top; `/2324/cs135` jumps to CS 135. [Where each year is read from](#older-undergraduate-calendars-201819-to-202324) |
+| `uwloo.ca/1718/cs`, any year from `9596` to `1718` | Redirects to `ucalendar.uwaterloo.ca/1718/COURSE/course-CS.html` (`/1718/cs135` → `…#CS135`) |
+| `uwloo.ca/1718`, any year from `9596` to `1718` | That year's front page where Waterloo's archives page links it: `academic-calendar-archive.uwaterloo.ca` for 2007–08 on (ucalendar's own front pages for those years are gone), `www.ucalendar.uwaterloo.ca/0506/` before that |
 | `uwloo.ca/9495/cs`, any year from `6364` to `9495` | That year's CS courses read from the scanned calendar (`/9495/cs241` jumps to CS 241), each linking to its scanned page. Each course links to its scanned page |
 | `uwloo.ca/6263/…` and earlier | Not online; says the archive starts at 1963–64 |
 | `uwloo.ca/search?q=dynamic+programming` | Courses by what they're about: descriptions, course websites and r/uwaterloo, with related ideas (below). The box in every page's header, and the home page's, sends anything that isn't a course code here |
@@ -48,17 +48,28 @@ Every entry on a calendar page also links to its official entry and to acal for 
 
 Undergraduate calendars from 2024–25 and graduate calendars from Spring 2024 come from Kuali and are rebuilt here. New years and terms appear automatically when Waterloo publishes them. Older Graduate Calendars are below.
 
-## Older Undergraduate Calendars (2019–20 to 2023–24)
+## Older Undergraduate Calendars (2018–19 to 2023–24)
 
 ucalendar.uwaterloo.ca still has every undergraduate year from 1995–96 to 2023–24, but its robots.txt asks programs to stay out of all of them except 2022–23 and 2023–24. So uwloo hosts:
 
 | Years | Read from |
 | --- | --- |
 | 2022–23, 2023–24 | ucalendar's `course-{SUBJ}.html` pages, found through each year's Course Descriptions Index on academic-calendar-archive.uwaterloo.ca (which has no robots.txt) |
-| 2019–20 to 2021–22 | Open Data's course catalog for the year's three terms, newest wording first. Open Data starts at Winter 2020, so 2019–20 is its Winter and Spring; every term has the whole catalog |
-| 1995–96 to 2018–19 | Not read: uwloo redirects to ucalendar. Each subject is a page there, 96 to 119 of them a year from 2007–08 on |
+| 2020–21, 2021–22 | Open Data's course catalog for the year's three terms, newest wording first (Waterloo has no PDF of these years' courses) |
+| 2018–19, 2019–20 | The year's course descriptions as one PDF, which a person downloads from ucalendar and `scripts/read-ug-pdf.mjs` reads. 2019–20 also keeps Open Data's list for its Winter and Spring (Open Data starts there): 744 courses the calendar didn't print, 739 of them Laurier's, go under the rest of their subject |
+| 2007–08 to 2017–18 | Not in yet: uwloo redirects to ucalendar. Each has a PDF, listed on the year's page of PDFs in Waterloo's archive, and can be added the same way |
+| 1995–96 to 2006–07 | uwloo redirects to ucalendar. Waterloo lists no PDF of their courses |
 
-The same job as the grad calendars below reads them into `data/ug-archive/` (one file per year, `terms/2324.json`, plus `entries.json`). Each subject gets a page with the original ucalendar link at the top (`/2324/cs/`), each year an index (`/2324/`), and they join "Calendar versions" on course pages and "no longer offered" pages. Every calendar page links the years back to 2020–21, newest first; any other year is typed, `20__–20__` or `19__–19__` (`yearBoxes` in `scripts/lib/render.mjs`, `.yr` in `site/app.js`). Half of a year gives the other half, and from a subject's page it goes to that subject if it was taught by then. To read them again after changing the reader, bump `UG_PARSER` in `scripts/lib/ugarchive.mjs`.
+**Adding a year from its PDF.** Download it in a browser (the addresses are at the top of `scripts/read-ug-pdf.mjs`), then:
+
+```
+node scripts/read-ug-pdf.mjs 1718 UG_Course_Chapter.pdf --check   # what it reads, and what looks wrong
+node scripts/read-ug-pdf.mjs 1718 UG_Course_Chapter.pdf           # the same, saved into data/ug-archive/
+```
+
+It needs poppler. The PDF is ucalendar's own pages printed one after another, so `scripts/lib/ugpdf.mjs` reads it by place and font: the subject's name, its notes ("See Note 2 above" is about those), and each course's header, title, description and requisites, joined where the calendar wrapped a line (Times' letter widths say whether the next word would have fitted) and kept apart where it didn't. It won't save a year unless every "Course ID" in the file belongs to a header it read, the file was made in that year, and the course IDs agree with the years uwloo has: the registrar's ID stays with a course, so one read onto the wrong header stands out. For 2018–19 and 2019–20 that's 4,071 of 4,071 headers and 4,100 of 4,100, and all 4,038 courses that 2019–20 shares with Open Data have the same ID and title; 4,015 of their descriptions match to the letter, and the rest differ in the two sources themselves.
+
+The same job as the grad calendars below reads the years from 2020–21 into `data/ug-archive/` (one file per year, `terms/2324.json`, plus `entries.json`). Each subject gets a page with the original ucalendar link at the top (`/2324/cs/`), each year an index (`/2324/`), and they join "Calendar versions" on course pages and "no longer offered" pages. Every calendar page links the years back to 2020–21, newest first; any other year is typed, `20__–20__` or `19__–19__` (`yearBoxes` in `scripts/lib/render.mjs`, `.yr` in `site/app.js`). Half of a year gives the other half, and from a subject's page it goes to that subject if it was taught by then. To read them again after changing the reader, bump `UG_PARSER` in `scripts/lib/ugarchive.mjs`.
 
 ## Older Graduate Calendars (Fall 2006 to Winter 2024)
 
@@ -191,7 +202,7 @@ Under each course's Resources, "Around the web" lists course websites, notes, sl
 
 The "Past class schedules" workflow (`scripts/schedules.mjs`) reads them in two ways:
 - **Today's courses** (from uwloo.ca/courses.csv): one request each, for the course's WClasses page, which has every term.
-- **Courses that are gone:** WClasses' API, one request per term, but only over terms they could have run. For undergrad courses in the 1994–95 scanned calendar or the 2019–20 to 2023–24 calendars, that's Spring 2004 to Winter 2020. For grad courses, it's the terms they were listed in the older Graduate Calendars.
+- **Courses that are gone:** WClasses' API, one request per term, but only over terms they could have run. For undergrad courses in the 1994–95 scanned calendar or the 2018–19 to 2023–24 calendars, that's Spring 2004 to Winter 2020. For grad courses, it's the terms they were listed in the older Graduate Calendars.
 
 It runs three requests at a time and carries on run after run until everything is in. First it checks two answers against what WClasses shows by hand: ECON 355 in Fall 2015 is LEC 001, 60 of 60, Hongxiu Li, and CS 135's page has Fall 2015 lectures. If either check fails, it saves nothing and the run fails. A request that fails is asked again next run; only an empty answer is recorded as asked. A term missing from WClasses means unknown, not "didn't run", since its own scraper skipped failed reads silently.
 
@@ -204,7 +215,7 @@ Every course with saved sections gets an "Every term since 2001" section: how ma
 
 The recent strip at the top of the page links its boxes down to the grid, which opens for them. Courses that are no longer offered get the same section, ending at their last year.
 
-"Calendar versions" lists each older undergraduate calendar a course was likely in, as its own uwloo address (`/1819/afm322`, which opens that year's ucalendar entry). The list starts from 1995–96 if the 1994–95 scan has the course, or else from the year it first ran.
+"Calendar versions" lists each older undergraduate calendar a course was likely in, as its own uwloo address (`/1718/afm322`, which opens that year's ucalendar entry). The list starts from 1995–96 if the 1994–95 scan has the course, or else from the year it first ran.
 
 ### From Fall 2025 on: kept from Open Data
 
@@ -386,7 +397,7 @@ Each Undergraduate Calendar against the one before it, course by course: `uwloo.
 - **What's compared** (`scripts/lib/changes.mjs`): units, cross-listings added and dropped, codes that changed, courses new and gone, titles, and which of a course's prerequisites, corequisites and antirequisites changed. Each course's changes come out as short phrases, the ones that can cost credit first: "0.50 units (was 1.00); no longer also GEOG 416".
 - **A code that changed is the same course.** It's followed when the registrar's course ID turns up under a new code (the older calendars print it, and every listing of a course shares it), when Kuali's own ID for the listing does (between two Kuali years: all 202 code changes from 2024–25 to 2026–27 kept theirs), when the new course's notes say "Formerly X", or when one course that's gone and one that's new share a title and either the number (GEOG 281 → GDS 281, another subject took it over) or the subject (renumbered), with nothing else it could be. With the IDs hidden, that last rule found 69 of the 85 renumberings in the 2020–24 calendars and got none wrong. A renumbered course reads as itself in other courses' cross-listings and requisites, so those don't show as changed.
 - **A code that went isn't always a course that went.** When one listing of a cross-listed course is dropped and another stays, the line says so: GEOG 416, "this listing dropped; the course carries on as AVIA 416".
-- **Three kinds of calendar**, and what compares across them: Kuali (2024–25 on), the old calendar (2022–23 and 2023–24, with cross-listings from its notes and the course ID), and Open Data's catalog standing in for 2019–20 to 2021–22 (no units, and it lists courses the calendar didn't print). Units, titles and cross-listings compare across all three; requisites only like with like; new and gone only between two real calendars or two Open Data years. Each year's page says what it can't show.
+- **Three kinds of calendar**, and what compares across them: Kuali (2024–25 on), the old calendar (2018–19, 2019–20, 2022–23 and 2023–24, with cross-listings from its notes and the course ID), and Open Data's catalog standing in for 2020–21 and 2021–22 (no units, and it lists courses the calendar didn't print). Units, titles and cross-listings compare across all three; requisites only like with like; new and gone only between two real calendars or two Open Data years. 2019–20 is both: the calendar against 2018–19, and Open Data's list of that year against 2020–21. Each year's page says what it can't show.
 - **When the data doesn't line up:** a record whose details didn't load compares by its title alone, and units that vary ("0.50 to 2.50") or that a calendar prints as 0.00 aren't compared. Two years of a calendar differ in a few courses in a hundred, so a kind of change on far more than that (2% of courses worth other units, 6% with other cross-listings, a quarter of the list new or gone) is left out for that year, and said: on the page, and in the build log as `! Changes …`.
 - **Where it shows:** `/changes/` and `/changes/{year}/` (the changes to check against a plan first, then every course by faculty and subject, with the site's own list filter and a row of faculties to jump by; `/changes/2627/#AVIA416` lands on a course; the courses whose requisites changed and nothing else share one line in their subject, since a plan added to an "Enrolled in" list touches every course that has it, 69 of AFM's in 2026–27); a "Changed in 2026–27" list on each subject's year page; on a course page, a note under its title and what changed beside each year in "Calendar versions"; on the page of a course that's gone, where it went; and a link from each year's page. From April, when a calendar is published, to September 1 it's worded as still to come: "Changing in 2027–28 (in effect September 1, 2027)".
 - **Where it's linked:** "Calendar Changes" under More; on each year's page ("What changed in 2026–27", with the two changes that matter most); on every subject's year page, a list when something changed and one line when nothing did; on each program's page, the courses it names that changed in a way a plan can feel (units, a code lost or dropped, a new code, gone), and nothing when none did; on a course's page, a note when its units, codes or place in the calendar changed, and only a small tag beside a requisite whose wording did; under "Calendar versions" on a course page; on the programs index; and in Pathways beside the calendar your plans follow ("2023–24 rules · what's changed since").
@@ -459,7 +470,7 @@ A course taken somewhere else counts at Waterloo once the department for its sub
 
 ## Search (`/search/`)
 
-Courses by what they're about, the way you'd ask Google: `dynamic programming`, `latin`, `fourier series`, `backpropagation`, `photosynthesis`. Each course is a document of its title, its subject's name, its calendar descriptions (this year's and the older ones uwloo has, 2019–20 on, plus Open Data's and the Graduate Calendar archive's for courses no longer offered), the titles of course websites and files found for it, and what r/uwaterloo says about it (up to 12,000 characters a course; threads that mention more than six courses at once are left out).
+Courses by what they're about, the way you'd ask Google: `dynamic programming`, `latin`, `fourier series`, `backpropagation`, `photosynthesis`. Each course is a document of its title, its subject's name, its calendar descriptions (this year's and the older ones uwloo has, 2018–19 on, plus Open Data's and the Graduate Calendar archive's for courses no longer offered), the titles of course websites and files found for it, and what r/uwaterloo says about it (up to 12,000 characters a course; threads that mention more than six courses at once are left out).
 
 - **Words:** lowercase, accents off, common words out, Porter's stemmer (`networks` → `network`), and pairs of neighbouring words as terms of their own (`machine learning`), the same at build time and in the browser (`site/search/text.js`). Scores are BM25 with field weights (title 3, subject 1.5, description 1, links 0.8, r/uwaterloo 0.35), scaled by how many of the query's words a course has.
 - **What it's about:** latent semantic analysis, a 48-dimension truncated SVD of the term × course matrix (randomized, seeded so each build gives the same files). A query's terms add up to a vector, moved toward the courses that match it best by their words, and courses near it rank too, so `backpropagation` (in one description) also finds CS 480, CS 485 and CS 486. Related ideas are the calendar terms nearest the query (`eigenvalues` → eigenvectors, diagonalization, singular value decomposition), with the more specific ones first. A course code (`cs 341`) links to the course and lists the courses most like it.
@@ -469,7 +480,7 @@ The build writes `search/docs.json` (every course), `search/vec.json` (the LSA v
 
 ## Courses no longer offered
 
-A course that's in none of the current calendars uwloo has (2024–25 on) still gets a page if Waterloo ever listed it: `uwloo.ca/msci452`. It says when it was in the course catalog or the older Graduate Calendars, the terms it ran, its description and requirements as last listed, which of today's courses still mention it (usually as an antirequisite), its r/uwaterloo discussions, and links to its last calendar entry on ucalendar and to the scanned calendars it's in. Today's pages link to it too, greyed out.
+A course that's in none of the current calendars uwloo has (2024–25 on) still gets a page if Waterloo ever listed it: `uwloo.ca/msci452`. It says when it was in the course catalog or the older calendars, the terms it ran, its description and requirements as last listed, which of today's courses still mention it (usually as an antirequisite), its r/uwaterloo discussions, and links to its last calendar entry on ucalendar and to the scanned calendars it's in. Today's pages link to it too, greyed out.
 
 A course in the scanned calendars (1963–64 to 1994–95) gets its text from them, version by version, including the instructor when the calendar names one ("Instructor: Dutt, Schuster", common from about 1972 to 1983). Years whose wording matches, give or take OCR misreads, are grouped and shown once, using the year whose text agrees best with the rest, so one bad scan doesn't stand in. A rewrite starts a new version, a title that changes completely is flagged as probably another course under the same number, and gaps between versions are named ("Not in the 1965–66 to 1973–74 calendars"). Each year links to its uwloo page and to its page of the scanned PDF. A course that's only in the scans uses its newest version as its description, with its terms offered, credit weight and requirements. If it was gone before 1994–95, the page leaves out course outlines, UW Flow and WClasses, which don't go back that far. The 1995–96 to 2021–22 calendars aren't read, because ucalendar's robots.txt asks programs to stay out, so a course that ran into those years shows only its scanned versions and a link to ucalendar.
 
@@ -599,8 +610,10 @@ scripts/term-archive.mjs       keeps each term's sections from Open Data in data
 scripts/grad-archive.mjs       reads the older calendars uwloo hosts (.github/workflows/grad-archive.yml)
 scripts/lib/gradarchive.mjs    where they are, how a course page is read and stored, their pages (/1109/co/)
 data/grad-archive/             those calendars, a report of each read, and sample pages
-scripts/lib/ugarchive.mjs      the 2019–20 to 2023–24 undergraduate years uwloo hosts, and their pages (/2324/cs/)
-data/ug-archive/               those years, read by the same job
+scripts/lib/ugarchive.mjs      the 2018–19 to 2023–24 undergraduate years uwloo hosts, and their pages (/2324/cs/)
+data/ug-archive/               those years, read by the same job or from a PDF
+scripts/read-ug-pdf.mjs        adds a year from the PDF of its course descriptions
+scripts/lib/ugpdf.mjs          how that PDF is read, and what's checked before it's saved
 scripts/lib/resources.mjs      course resources: catalogue, course-page section, PDF pages, release files
 tools/resources/               intake.py (zip of PDFs → catalogue entries) and how to use it
 data/resources/                the resources catalogue, and each hosted PDF's text

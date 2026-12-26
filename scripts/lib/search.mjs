@@ -369,12 +369,18 @@ export function searchDocs({ primary, older = [], retired = new Map(), reddit = 
     return out;
   };
   const linkList = (code) => (links.get(code) ?? []).filter((l) => l.title && l.url).map((l) => ({ title: clean(l.title), url: l.url }));
+  // An older year's wording, when it says something the others don't: the same text with its "[Note: …]" kept
+  // elsewhere, or a comma moved, is the same text.
+  const gist = (d) => d.toLowerCase().replace(/\[[^\]]*\]/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
   const olderDesc = (code, have) => {
     const out = [];
-    for (const cat of older) {
-      const c = cat.courses?.get(code);
-      const d = clean(c?.description);
-      if (d && d.length > 30 && !have.includes(d) && !out.includes(d)) out.push(d);
+    const seen = have.map(gist);
+    for (const cat of [...older].reverse()) {
+      const d = clean(cat.courses?.get(code)?.description);
+      const g = gist(d);
+      if (d.length <= 30 || seen.some((x) => x.includes(g))) continue;
+      seen.push(g);
+      out.push(d);
     }
     return out;
   };
@@ -385,11 +391,11 @@ export function searchDocs({ primary, older = [], retired = new Map(), reddit = 
     if (topics.get(code)?.length) desc.push(clean(`Topics: ${topics.get(code).join('; ')}`));
     docs.push({ code, title: clean(course.title), subject: course.subject, subjectName: clean(course.subjectName), flags: cat.level === 'grad' ? 2 : 1, desc, links: linkList(code), reddit: redditText(code) });
   }
-  // Courses no longer offered, with a description from Open Data or an older Graduate Calendar.
+  // Courses no longer offered, with a description from Open Data or an older calendar.
   for (const [code, r] of retired) {
     if (primary.has(code)) continue;
-    const title = clean(r.od?.title ?? r.ga?.latest?.title ?? '');
-    const desc = [clean(r.od?.description ?? r.ga?.latest?.description)].filter(Boolean);
+    const title = clean(r.od?.title ?? (r.ga ?? r.ug)?.latest?.title ?? '');
+    const desc = [clean(r.od?.description ?? (r.ga ?? r.ug)?.latest?.description)].filter(Boolean);
     desc.push(...olderDesc(code, desc));
     if (topics.get(code)?.length) desc.push(clean(`Topics: ${topics.get(code).join('; ')}`));
     if (!title || !desc.length) continue;

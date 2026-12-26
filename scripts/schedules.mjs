@@ -8,7 +8,7 @@
 //
 // Which courses: today's (uwloo.ca/courses.csv) by their WClasses page; ones that are gone by its API, over
 // the terms they could have run: Spring 2004 to Winter 2020 for undergrad courses in the 1994–95 scanned
-// calendar or the 2019–20 to 2023–24 calendars, and the terms a grad course was listed in the older Graduate
+// calendar or the 2018–19 to 2023–24 calendars, and the terms a grad course was listed in the older Graduate
 // Calendars.
 //
 // Checks first, against what WClasses showed by hand: ECON 355 in Fall 2015 (API) is LEC 001, 60 of 60,

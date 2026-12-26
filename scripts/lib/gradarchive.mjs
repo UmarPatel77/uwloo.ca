@@ -237,8 +237,9 @@ export async function readStore(dir = DIR) {
 }
 
 /**
- * Saves one term: `subjects` = [{code, dept, url, courses: [parsed course]}]. Entries no term uses any more
- * are dropped, so re-reading a term never leaves stale ones behind.
+ * Saves one term: `subjects` = [{code, dept, url, notes, courses: [parsed course]}]. Entries no term uses any more
+ * are dropped, so re-reading a term never leaves stale ones behind. (A year read from the calendar can keep Open
+ * Data's list for the same year in `catalog`; that list's entries are in use too.)
  */
 export async function saveTerm(store, doc, subjects, dir = DIR) {
   const keys = [];
@@ -252,10 +253,10 @@ export async function saveTerm(store, doc, subjects, dir = DIR) {
       list.push(key);
       keys.push(key);
     }
-    if (list.length) out.subjects.push({ code: s.code, dept: s.dept ?? null, url: s.url ?? null, courses: list });
+    if (list.length || s.notes?.length) out.subjects.push({ code: s.code, dept: s.dept ?? null, url: s.url ?? null, ...(s.notes?.length && { notes: s.notes }), courses: list });
   }
   store.terms[doc.term] = out;
-  const used = new Set(Object.values(store.terms).flatMap((t) => t?.subjects.flatMap((s) => s.courses) ?? []));
+  const used = new Set(Object.values(store.terms).flatMap((t) => [...(t?.subjects ?? []), ...(t?.catalog?.subjects ?? [])].flatMap((s) => s.courses)));
   for (const k of Object.keys(store.entries)) if (!used.has(k)) delete store.entries[k];
   await mkdir(`${dir}/terms`, { recursive: true });
   await writeAtomic(`${dir}/terms/${doc.term}.json`, `${JSON.stringify(out, null, 1)}\n`);
@@ -377,11 +378,14 @@ export function termLinker(cat, linkable) {
   };
 }
 
+/** The old calendars leave out spaces ("Mathematics,Biomedical,Chemical"): somewhere for a phone's line to break. */
+export const roomy = (html) => html.replace(/,(?=[A-Z][a-z]{2})/g, ',<wbr>');
+
 export function notesHtml(notes, linker) {
   if (!notes.length) return '';
   const topics = notes.filter((n) => TOPIC.test(n));
   const rest = notes.filter((n) => !TOPIC.test(n));
-  return `<div class="notes">${rest.map((n) => `<p><i>${linkCodes(n, linker)}</i></p>`).join('')}${
+  return `<div class="notes">${rest.map((n) => `<p><i>${roomy(linkCodes(n, linker))}</i></p>`).join('')}${
     topics.length ? `<ul class="topics">${topics.map((n) => `<li>${linkCodes(n, linker)}</li>`).join('')}</ul>` : ''
   }</div>`;
 }

@@ -35,10 +35,10 @@ export const entryText = (e) => phrases(e, fmtCode).join('; ');
 
 /** What a year's comparison can't say, in a sentence (see changes.mjs). */
 function caveat(d) {
-  const from = kindOf(d.from);
-  const to = kindOf(d.to);
+  const from = kindOf(d.like?.[0] ?? d.from);
+  const to = kindOf(d.like?.[1] ?? d.to);
   const od = (cat) => `${esc(cat.label)} here is Waterloo’s course catalog from UW Open Data, standing in for a calendar uwloo can’t read`;
-  if (from === 'opendata' && to === 'opendata') return `Both years are Waterloo’s course catalog from UW Open Data, standing in for calendars uwloo can’t read: it has no units, so unit changes can’t show.`;
+  if (from === 'opendata' && to === 'opendata') return `Both years here are Waterloo’s course catalog from UW Open Data, which has no units, so unit changes can’t show.`;
   if (from === 'opendata') return `${od(d.from)}. It lists courses the calendar didn’t print and has no units, so this year shows only what’s sure: codes that changed (the registrar’s course ID says so) and titles.`;
   if (to === 'opendata') return `${od(d.to)}.`;
   if (from !== to) return `${esc(d.from.label)} is the old calendar and ${esc(d.to.label)} the new one, which write requisites differently, so requisite changes can’t show for this year. Units, codes, titles, cross-listings and consent to enrol can.`;

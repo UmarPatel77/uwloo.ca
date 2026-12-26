@@ -3,10 +3,11 @@
 //
 // Calendars come in three kinds, and only some things compare across them:
 //   kuali      2024–25 on: units, cross-listings, requisite trees, whose consent it takes, and an ID of its own for each listing (pid)
-//   calendar   2022–23 and 2023–24 (ucalendar): units, cross-listings (notes, and the registrar's course ID),
-//              consent and requisites as the calendar's notes
-//   opendata   2019–20 to 2021–22 (UW Open Data's course catalog standing in): no units, cross-listings by
-//              course ID, requisites as Open Data's text; it lists courses the calendar didn't print
+//   calendar   2019–20 and before (each year's course PDF), 2022–23 and 2023–24 (ucalendar): units, cross-listings
+//              (notes, and the registrar's course ID), consent and requisites as the calendar's notes
+//   opendata   2020–21 and 2021–22 (UW Open Data's course catalog standing in; 2019–20 has it beside the calendar):
+//              no units, cross-listings by course ID, requisites as Open Data's text; it lists courses the calendar
+//              didn't print
 // Units, titles and cross-listings compare across all of them (units only where both years give them). Requisites
 // compare only like with like. Which courses are new or gone compares only between two real calendars, or two
 // Open Data years: across the two, the lists differ for reasons that aren't changes.
@@ -143,8 +144,10 @@ function idGroups(cat) {
  *     units: [a, b], gained: [codes], lost: [codes] (cross-listings), named: [old title, new title],
  *     consent: ['D' | 'I' | '', …] (whose consent it took to enrol, and takes),
  *     reqs: ['pre', 'co', 'anti'] (the parts that changed)}
+ * had, has: whether a code either list lacks was there all the same (in Waterloo's catalog, which the calendar
+ *   doesn't print whole), so it's neither new nor gone.
  */
-export function diffCatalogs(prev, next) {
+export function diffCatalogs(prev, next, { had = () => false, has = () => false } = {}) {
   const kp = kindOf(prev);
   const kn = kindOf(next);
   const listing = (kp === 'opendata') === (kn === 'opendata');
@@ -154,8 +157,8 @@ export function diffCatalogs(prev, next) {
   const idsB = idGroups(next);
   const xA = crossLists(prev);
   const xB = crossLists(next);
-  const gone = [...A.keys()].filter((c) => !B.has(c));
-  const fresh = [...B.keys()].filter((c) => !A.has(c));
+  const gone = [...A.keys()].filter((c) => !B.has(c) && !has(c));
+  const fresh = [...B.keys()].filter((c) => !A.has(c) && !had(c));
   const freshSet = new Set(fresh);
 
   // Where a code that's gone carries on. A course ID that turns up under a new code is certain (the registrar's
@@ -327,8 +330,18 @@ export function diffCatalogs(prev, next) {
   return { from: prev, to: next, listing, reqs, items, renamed, stats, skipped };
 }
 
-/** Every calendar against the one before it, oldest first. */
-export const diffAll = (catalogs) => catalogs.slice(1).map((next, i) => diffCatalogs(catalogs[i], next));
+const printed = (cat) => ([...cat.courses.values()].some((c) => c.unprinted) ? { ...cat, courses: new Map([...cat.courses].filter(([, c]) => !c.unprinted)) } : cat);
+/**
+ * Every calendar against the one before it, oldest first. Like with like where a year has both: 2019–20 is a
+ * calendar against 2018–19, and Open Data's list of the same year (its `catalog`) against 2020–21's, so which
+ * courses are new or gone shows on both sides of it. from, to: the two years; like: what was compared for each.
+ */
+export const diffAll = (catalogs) =>
+  catalogs.slice(1).map((to, i) => {
+    const from = catalogs[i];
+    const like = [kindOf(to) === 'opendata' && from.catalog ? from.catalog : printed(from), kindOf(from) === 'opendata' && to.catalog ? to.catalog : printed(to)];
+    return { ...diffCatalogs(...like, { had: (c) => from.courses.has(c), has: (c) => to.courses.has(c) }), from, to, like };
+  });
 
 // ---------------- in words ----------------
 
@@ -380,7 +393,7 @@ export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {})
     if ((a.cid && a.cid === b.cid) || (a.pid && a.pid === b.pid)) return 'course id';
     return formerCodes(b).includes(old) ? 'formerly' : 'title';
   };
-  const side = (cat) => ({ calendar: cat.label, year: cat.yearCode ?? null, records: kindOf(cat) });
+  const side = (cat, i) => ({ calendar: cat.label, year: cat.yearCode ?? null, records: kindOf(d.like?.[i] ?? cat) });
   const courses = [...d.items.values()]
     .sort((x, y) => byCode(x.code, y.code))
     .map((e) => {
@@ -407,8 +420,8 @@ export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {})
     fields: `${site}/changes/#data-h`,
     page: `${site}/changes/${d.to.yearCode}/`,
     built,
-    from: side(d.from),
-    to: side(d.to),
+    from: side(d.from, 0),
+    to: side(d.to, 1),
     // Whether new and gone courses, and requisites, compare between these two calendars at all.
     compares: { new_and_gone: d.listing, requisites: d.reqs },
     left_out: d.skipped,

@@ -1858,21 +1858,23 @@ test('ug archive: reads the years ucalendar allows, Open Data before, pages and 
     assert.match(nav, /<a href="\/2122\/" class="no" title="No CS courses in 2021–22">|<a href="\/2122\/cs\/">2021–22/);
     const linkable = { has: (c) => c === 'CS135' || c === 'CS136', href: (c) => `/${c.toLowerCase()}/`, retired: new Set() };
     const html = ugOldSubjectPage({ cat: y, nav, subject: 'CS', courses: y.bySubject.get('CS'), linkable, builtAt: new Date(), version: 'v' });
-    assert.match(html, /<h1>Computer Science \(CS\)<\/h1>\s*<p>3 courses in the 2023–24 Undergraduate Calendar\. Original: <a href="https:\/\/ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-CS\.html">ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-CS\.html<\/a><\/p>/);
+    assert.match(html, /<h1>Computer Science \(CS\)<\/h1>\s*<p>3 courses in the <span class="nb">2023–24<\/span> Undergraduate Calendar\. Original: <a href="https:\/\/ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-CS\.html">ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-CS\.html<\/a><\/p>/);
     assert.match(html, /<section class="entry" id="CS135">/);
     assert.match(html, /<a href="https:\/\/ucalendar\.uwaterloo\.ca\/2324\/COURSE\/course-CS\.html#CS135">On ucalendar<\/a><a href="\/cs135\/">CS 135 today<\/a>/);
     assert.match(html, /Coreq: <a class="cc" href="\/cs136\/">CS 136<\/a>/);
     assert.match(html, /<link rel="canonical" href="https:\/\/uwloo\.ca\/2324\/cs\/">/);
     const od = ugOldSubjectPage({ cat: cats[0], nav: '', subject: 'PD', courses: cats[0].bySubject.get('PD'), linkable, builtAt: new Date(), version: 'v' });
-    assert.match(od, /1 course in Waterloo’s course catalog for 2021–22 \(Fall 2021, Winter 2022, Spring 2022\), from <a href="https:\/\/openapi\.data\.uwaterloo\.ca\/api-docs">UW Open Data<\/a>\. ucalendar asks programs not to read that year’s calendar, so this stands in for it\. Original: <a href="https:\/\/ucalendar\.uwaterloo\.ca\/2122\/COURSE\/course-PD\.html">/);
+    assert.match(od, /1 course in Waterloo’s course catalog for <span class="nb">2021–22<\/span> \(Fall 2021, Winter 2022, Spring 2022\), from <a href="https:\/\/openapi\.data\.uwaterloo\.ca\/api-docs">UW Open Data<\/a>\. ucalendar asks programs not to read that year’s calendar, so this stands in for it\. Original: <a href="https:\/\/ucalendar\.uwaterloo\.ca\/2122\/COURSE\/course-PD\.html">/);
     // The router: a year uwloo hosts is a page; anything older is ucalendar.
     const m = { ...meta, years: ['2021', '2122', '2324', ...meta.years] };
     assert.equal(resolve('/2324/CS', m).to, '/2324/cs/');
     assert.equal(resolve('/2324/cs135', m).to, '/2324/cs/#CS135');
     assert.equal(resolve('/1920/cs135', m).to, 'https://ucalendar.uwaterloo.ca/1920/COURSE/course-CS.html#CS135');
-    assert.deepEqual(oldYears()[0].terms, ['1201', '1205'], 'Open Data starts at Winter 2020');
-    assert.deepEqual(oldYears()[1].terms, ['1209', '1211', '1215']);
-    assert.deepEqual(oldYears().map((x) => [x.yearCode, x.kind]), [['1920', 'opendata'], ['2021', 'opendata'], ['2122', 'opendata'], ['2223', 'ucal'], ['2324', 'ucal']]);
+    const plan = oldYears();
+    assert.deepEqual(plan.find((x) => x.yearCode === '1920').terms, ['1201', '1205'], 'Open Data starts at Winter 2020');
+    assert.deepEqual(plan.find((x) => x.yearCode === '2021').terms, ['1209', '1211', '1215']);
+    assert.deepEqual(plan.slice(-5).map((x) => [x.yearCode, x.kind]), [['1920', 'opendata'], ['2021', 'opendata'], ['2122', 'opendata'], ['2223', 'ucal'], ['2324', 'ucal']]);
+    assert.deepEqual([plan[0].yearCode, plan.at(-6).yearCode, new Set(plan.slice(0, -5).map((x) => x.kind))], ['0708', '1819', new Set(['pdf'])], 'the years before come from PDFs a person downloads');
   } finally {
     server.close();
     await rmr(dir, { recursive: true, force: true });
@@ -1887,7 +1889,164 @@ test('ug archive: data files are well-formed', async () => {
   for (const [year, t] of Object.entries(terms)) {
     assert.ok(valid.has(year), `${year}: not a year uwloo hosts`);
     assert.ok(['calendar', 'opendata'].includes(t.source), `${year}: source`);
-    for (const s of t.subjects) for (const k of s.courses) assert.ok(entries[k], `${year} ${s.code}: ${k} missing from entries.json`);
+    for (const s of [...t.subjects, ...(t.catalog?.subjects ?? [])]) for (const k of s.courses) assert.ok(entries[k], `${year} ${s.code}: ${k} missing from entries.json`);
+    if (!/\.pdf$/.test(t.from)) continue;
+    // Read from the year's PDF: every course has its header's facts, and the count the reader reported.
+    const keys = t.subjects.flatMap((s) => s.courses);
+    assert.equal(keys.length, t.stats.courses, `${year}: courses`);
+    assert.equal(new Set(keys.map((k) => k.split('~')[0])).size, keys.length, `${year}: a code twice`);
+    for (const k of keys) assert.ok(entries[k].t && entries[k].u != null && /^\d{6}$/.test(entries[k].id), `${year}: ${k} lacks a title, its units or its ID`);
+  }
+});
+
+// ---------------- a calendar's course PDF ----------------
+
+/** pdftohtml's XML for [page, top, left, text, style] lines: 'b' bold, 'i' italic, 'h' a level's heading. */
+const pdfXml = (rows) => {
+  const FONTS = '<fontspec id="0" size="14" family="Times" color="#000000"/><fontspec id="1" size="16" family="Helvetica" color="#000000"/>';
+  let page = 0;
+  let out = '<pdf2xml>';
+  for (const [p, top, left, text, style = ''] of rows) {
+    if (p !== page) out += `${page ? '</page>' : ''}<page number="${p}" position="absolute" top="0" left="0" height="1188" width="918">${page ? '' : FONTS}`;
+    page = p;
+    const esc = text.replace(/&/g, '&amp;').replace(/"/g, '&#34;').replace(/</g, '&lt;');
+    const html = /[bh]/.test(style) ? `<b>${esc}</b>` : /i/.test(style) ? `<i>${esc}</i>` : esc;
+    // As wide as Times sets it, near enough: a line the calendar wrapped runs to the right margin (829).
+    out += `<text top="${top}" left="${left}" width="${/w/.test(style) ? 829 - left : Math.min(600, text.length * 6)}" height="12" font="${/h/.test(style) ? 1 : 0}">${html}</text>\n`;
+  }
+  return `${out}</page></pdf2xml>`;
+};
+const PDF_ROWS = [
+  [1, 58, 54, 'C O M P U T E R   S C I E N C E '],
+  [1, 90, 54, 'Notes', 'b'],
+  [1, 123, 108, 'The phrase "Computer Science students" refers to students enrolled in any Honours plan', 'iw'],
+  [1, 123, 94, '1. '], // (a list's number is written after its text)
+  [1, 139, 108, 'offered through the School.', 'i'],
+  [1, 160, 108, 'A paragraph that goes on with note 1.', 'i'],
+  [1, 181, 108, 'Two streams:', 'i'],
+  [1, 181, 94, '2. '],
+  [1, 197, 162, 'the first', 'i'],
+  [1, 197, 148, '• '],
+  [1, 246, 54, 'CS 100s', 'hb'],
+  [1, 317, 143, 'CS 135 LAB,LEC,TST,TUT 0.50', 'b'],
+  [1, 316, 726, 'Course ID: 012040'],
+  [1, 338, 143, 'Designing Functional', 'b'],
+  [1, 354, 143, 'Programs', 'b'],
+  [1, 375, 143, 'An introduction to the fundamentals of computer science through the application of elementary', 'w'],
+  [1, 391, 143, 'programming patterns. [Offered: F,W]'],
+  [1, 412, 143, '[Offered: F]'], // (a paragraph of its own)
+  [1, 438, 143, 'Antireq: BME 121, CS 115, 137, and every course that has ever taught anybody how to', 'iw'],
+  [2, 58, 143, 'program', 'i'],
+  [2, 79, 143, '(Cross-listed with SE 135)', 'i'],
+  [2, 150, 143, 'PD 11 LEC 0.50', 'b'],
+  [2, 150, 726, 'Course ID: 013000'],
+  [2, 171, 143, 'Processes for Technical Report Writing', 'b'],
+  [2, 192, 143, 'Reports.'],
+  [2, 260, 54, 'P L A N N I N G '],
+  [2, 292, 54, 'Note', 'b'],
+  [2, 325, 54, 'See the Schedule of Classes.', 'i'],
+  [2, 374, 54, 'PLAN 200s', 'hb'],
+  [2, 445, 143, 'PLAN 210 LEC 0.50', 'b'],
+  [2, 445, 726, 'Course ID: 007500'],
+  [2, 466, 143, 'Data & Cities', 'b'],
+  // Laurier's courses, which the calendar has no name for, come under the last subject's name and notes again.
+  [2, 540, 54, 'P L A N N I N G '],
+  [2, 572, 54, 'Note', 'b'],
+  [2, 605, 54, 'See the Schedule of Classes.', 'i'],
+  [2, 654, 54, 'PLCG 200s', 'hb'],
+  [2, 725, 143, 'PLCG 200W LEC 0.50', 'b'],
+  [2, 725, 726, 'Course ID: 015791'],
+  [2, 746, 143, 'Police Psychology (WLU)', 'b'],
+  [2, 772, 143, 'Department Consent Required', 'i'],
+  [2, 850, 54, 'B U S I N E S S'],
+  [2, 866, 54, '(W I L F R I D   L A U R I E R   U N I V E R S I T Y)'],
+  [2, 920, 54, 'BUS 00s', 'hb'],
+  [2, 990, 143, 'BUS ----- LEC 0.00', 'b'],
+  [2, 990, 726, 'Course ID: 013926'],
+  [2, 1011, 143, 'Business Courses Taught at Laurier', 'b'],
+];
+
+test('ug pdf: reads a calendar’s course chapter', async () => {
+  const { checkRead, pdfSubjects, pdfYear, readCoursePdf, titleName, unspace } = await import('./lib/ugpdf.mjs');
+  const r = readCoursePdf(pdfXml(PDF_ROWS));
+  const by = Object.fromEntries(r.subjects.map((s) => [s.code, s]));
+  assert.deepEqual(r.subjects.map((s) => [s.code, s.name, s.courses.map((c) => c.code)]), [
+    ['CS', 'COMPUTER SCIENCE', ['CS135', 'PD11']],
+    ['PLAN', 'PLANNING', ['PLAN210']],
+    ['PLCG', null, ['PLCG200W']],
+    ['BUS', 'BUSINESS (WILFRID LAURIER UNIVERSITY)', []],
+  ], 'a subject under the last one’s name again has none of its own; "BUS -----" isn’t a course');
+  assert.deepEqual(by.PLCG.notes, []);
+  const cs = by.CS.courses[0];
+  assert.deepEqual([cs.title, cs.units, cs.comp, cs.id, cs.page], ['Designing Functional Programs', 0.5, 'LAB,LEC,TST,TUT', '012040', 1]);
+  assert.deepEqual(cs.d, ['An introduction to the fundamentals of computer science through the application of elementary programming patterns. [Offered: F,W]', '[Offered: F]']);
+  assert.deepEqual(cs.x, ['Antireq: BME 121, CS 115, 137, and every course that has ever taught anybody how to program', '(Cross-listed with SE 135)'], 'a line goes on over the page');
+  assert.equal(by.PLAN.courses[0].title, 'Data & Cities');
+  const kept = pdfSubjects(r.subjects);
+  assert.deepEqual(kept[0].notes, [{ m: '1', t: 'The phrase "Computer Science students" refers to students enrolled in any Honours plan offered through the School.\nA paragraph that goes on with note 1.' }, { m: '2', t: 'Two streams:' }, { m: '•', d: 1, t: 'the first' }]);
+  assert.deepEqual(kept.map((s) => s.dept), ['Computer Science', 'Planning', null], 'a subject with no courses and no notes isn’t kept');
+  // What it checks before a year is saved.
+  assert.deepEqual(r.report.stand, ['BUS -----: Business Courses Taught at Laurier']);
+  const ok = checkRead(r, [{ term: '1920', ids: new Map([['CS135', '012040'], ['PLAN210', '007501']]) }]);
+  assert.deepEqual([ok.near[0].both, ok.near[0].off], [2, ['PLAN210']]);
+  assert.deepEqual(ok.problems, ['page 2: a PD course under CS: PD 11 LEC 0.50 Course ID: 013000']);
+  const bad = readCoursePdf(pdfXml([...PDF_ROWS.slice(0, 11), [1, 317, 143, 'CS 13X? LEC', 'b'], [1, 317, 726, 'Course ID: 012040']]));
+  assert.match(checkRead(bad).problems.join('; '), /1 course IDs, but 0 headers read; page 1: a header it couldn't read: CS 13X\? LEC/);
+  assert.deepEqual(['2019-02-01', '2020-02-02', '2018-11-30'].map(pdfYear), [2018, 2019, 2018], 'made again until the next year’s goes up in February');
+  assert.equal(unspace('C O - O P E R A T I V E  W O R K   T E R M '), 'CO-OPERATIVE WORK TERM');
+  assert.deepEqual(['CO-OPERATIVE WORK TERM', "WOMEN'S STUDIES", 'ENGLISH FOR ACADEMIC SUCCESS', 'FRENCH STUDIES/ÉTUDES FRANÇAISES'].map(titleName), ['Co-operative Work Term', "Women's Studies", 'English for Academic Success', 'French Studies/Études Françaises']);
+});
+
+test('ug archive: a year read from its PDF, beside Open Data’s list of the same year', async () => {
+  const { mkdtemp, rm: rmr } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { saveTerm } = await import('./lib/gradarchive.mjs');
+  const { loadUgArchive, subjectNotes, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearSpans } = await import('./lib/ugarchive.mjs');
+  const { diffAll } = await import('./lib/changes.mjs');
+  const { retiredCourses, retiredPage } = await import('./lib/retired.mjs');
+  const course = (code, title, units, id, more = {}) => ({ code, title, units, comp: 'LEC', id, d: ['Words about it.'], x: [], ...more });
+  const dir = await mkdtemp(`${tmpdir()}/ugp-`);
+  try {
+    const store = { entries: {}, terms: {} };
+    const cal = (term, label, subjects, more = {}) => saveTerm(store, { term, label, source: 'calendar', from: `https://x/${term}.pdf`, asOf: '2019-02-01', ...more }, subjects, dir);
+    const od = (term, label, subjects) => saveTerm(store, { term, label, source: 'opendata', from: 'od' }, subjects, dir);
+    await cal('1819', '2018–19', [{ code: 'WS', dept: "Women's Studies", notes: [{ m: '1', t: 'See Note 2.' }], courses: [course('WS101', 'Women', 0.5, '009029'), course('WS202', 'Gone', 1, '009030')] }, { code: 'FILM', dept: null, courses: [course('FILM246W', 'German Film (WLU)', 0.5, '015001')] }]);
+    // Open Data's 2019–20 first, as it was; then the calendar's PDF with that list kept beside it.
+    await od('1920', '2019–20', [{ code: 'GSJ', courses: [course('GSJ101', 'Gender', null, '009029')] }, { code: 'FILM', courses: [course('FILM246W', 'German Film (WLU)', null, '015001')] }]);
+    await cal('1920', '2019–20', [{ code: 'GSJ', dept: 'Gender and Social Justice', courses: [course('GSJ101', 'Gender', 0.5, '009029')] }], { catalog: { from: 'od', subjects: store.terms['1920'].subjects } });
+    await od('2021', '2020–21', [{ code: 'GSJ', courses: [course('GSJ101', 'Gender', null, '009029'), course('GSJ102', 'New', null, '009031')] }, { code: 'FILM', courses: [course('FILM246W', 'German Film (WLU)', null, '015001')] }]);
+    const cats = await loadUgArchive({ dir });
+    const [y18, y19, y20] = cats;
+    assert.ok(store.terms['1920'].catalog.subjects.every((s) => s.courses.every((k) => store.entries[k])), 'the list beside it keeps its entries');
+    assert.deepEqual([...y19.courses.values()].map((c) => [c.code, Boolean(c.unprinted), c.units]), [['GSJ101', false, 0.5], ['FILM246W', true, null]]);
+    assert.deepEqual([y18.names.get('WS'), y20.names.get('GSJ')], ["Women's Studies", 'Gender and Social Justice'], 'a year with no names of its own borrows the nearest one’s');
+    // Calendar against calendar, then Open Data against Open Data: like with like on both sides of 2019–20.
+    const [a, b] = diffAll(cats);
+    assert.deepEqual([a.from, a.to, b.from, b.to], [y18, y19, y19, y20]);
+    assert.deepEqual([...a.items.values()].map((e) => [e.code, e.state, e.to ?? e.was ?? null]), [['WS101', 'gone', ['GSJ101']], ['WS202', 'gone', null], ['GSJ101', 'new', ['WS101']]], 'FILM 246W is in the catalog still: not gone');
+    assert.deepEqual([b.listing, ...b.items.values()].map((e) => e.code ?? e), [true, 'GSJ102']);
+    // The pages.
+    const linkable = { has: () => false, href: () => null, retired: new Set() };
+    const args = { nav: '', linkable, builtAt: new Date(), version: 'v' };
+    const ws = ugOldSubjectPage({ ...args, cat: y18, subject: 'WS', courses: y18.bySubject.get('WS') });
+    assert.match(ws, /<h1>Women&#39;s Studies \(WS\)<\/h1>|<h1>Women's Studies \(WS\)<\/h1>/);
+    assert.match(ws, /2 courses in the <span class="nb">2018–19<\/span> Undergraduate Calendar, as of February 1, 2019\./);
+    assert.match(ws, /<li id="note-1"><span class="nm">1\.<\/span> See Note 2\.<\/li>/);
+    const film = ugOldSubjectPage({ ...args, cat: y19, subject: 'FILM', courses: y19.bySubject.get('FILM') });
+    assert.match(film, /1 course in Waterloo’s course catalog for Winter 2020 and Spring 2020, from <a [^>]*>UW Open Data<\/a>\. The <span class="nb">2019–20<\/span> calendar didn’t print them\./);
+    assert.match(ugOldYearPage({ ...args, cat: y19 }), /1 course in 1 subject in the <span class="nb">2019–20<\/span> Undergraduate Calendar, as of February 1, 2019\. 1 more course is only in Waterloo’s course catalog\./);
+    assert.match(subjectNotes([{ t: 'First.' }, { m: '1', t: 'a\nb' }, { m: '•', d: 1, t: 'c' }, { m: '2', t: 'd' }], linkable), /<p>First\.<\/p><ul><li id="note-1"><span class="nm">1\.<\/span> a<br>b<ul><li><span class="nm">•<\/span> c<\/li><\/ul><\/li><li id="note-2"><span class="nm">2\.<\/span> d<\/li><\/ul><\/details>/);
+    // A course that left before Open Data's records still has a page: its last calendar entry.
+    const ug = ugAppearances(cats);
+    const gone = retiredCourses({ history: null, archive: new Map(), current: new Set(['GSJ101', 'GSJ102']), ug });
+    assert.deepEqual([...gone.keys()].sort(), ['FILM246W', 'WS101', 'WS202']);
+    const page = retiredPage({ r: gone.get('WS202'), known: linkable, mentions: new Map(), builtAt: new Date(), version: 'v' });
+    assert.match(page, /No longer offered\. It was last in the 2018–19 Undergraduate Calendar\./);
+    assert.match(page, /1\.00 units/);
+    assert.match(page, /<h2 id="ug-h">In older Undergraduate Calendars<\/h2><ul class="versions"><li><a href="\/1819\/ws\/#WS202">2018–19<\/a><\/li><\/ul>/);
+    assert.equal(yearSpans([1995, 1996, 1997, 2012]), '1995–96 to 1997–98 and 2012–13');
+  } finally {
+    await rmr(dir, { recursive: true, force: true });
   }
 });
 
