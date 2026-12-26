@@ -8,7 +8,7 @@
 //                       calendar's; seq: a co-op major's study/work sequences; co/re: co-op, regular offered;
 //                       ld: the usual courses a term, when a term-by-term program lists more than 5)
 // /pathways/programs-{year}.json: {year, label, programs} for each other calendar year: someone follows the
-//                       requirements of the year they started. 2021–22 to 2023–24 (scripts/lib/archiveprograms.mjs)
+//                       requirements of the year they started. 2019–20 to 2023–24 (scripts/lib/archiveprograms.mjs)
 //                       add courses (the older courses their plans name) and each plan's src (its archived page).
 //   prereq, coreq: compact requisite trees (engine.js describes the shape); antireq: the codes its list names
 //     (they stop it once done or in the same term; it runs one way). A ninth entry holds the ones under

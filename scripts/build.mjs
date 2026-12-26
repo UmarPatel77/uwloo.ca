@@ -523,7 +523,7 @@ async function main() {
       const withPlan = (x) => ({ ...x, p: programs.bySlug.get(x.s) });
       fitsByCode = new Map([...wordsFits(pw.programs, progCat.courses.keys())].map(([c, xs]) => [c, xs.map((x) => ({ p: programs.bySlug.get(x.s), rules: x.t })).filter((x) => x.p)]));
       plansBySubject = new Map([...subjectPlans(pw.programs)].map(([sj, xs]) => [sj, xs.map(withPlan).filter((x) => x.p)]));
-      // Start years before the Kuali calendars (2021–22 to 2023–24): plans read from the archive's program pages
+      // Start years before the Kuali calendars (2019–20 to 2023–24): plans read from the archive's program pages
       // (data/archive-programs), named and slugged as the same plans in the later calendars (the earliest that has
       // each, the closest to them). Courses they name that the current calendar doesn't have come along from that
       // year's calendar, for their titles.

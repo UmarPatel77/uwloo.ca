@@ -674,6 +674,7 @@ export function cleanState(s, { slots = 7, types = [] } = {}) {
   const out = {
     v: 1,
     ...(s.wt ? { wt: 1 } : {}),
+    ...(s.rv ? { rv: 1 } : {}),
     start: /^\d{3}[159]$/.test(String(s.start)) ? String(s.start) : null,
     rows: s.rows.slice(0, 60).map((r) => cleanRow(r, slots)),
     plans: [...new Set((Array.isArray(s.plans) ? s.plans : []).filter((x) => typeof x === 'string' && SLUG_OK.test(x)))].slice(0, 24),
@@ -1586,21 +1587,23 @@ export function evaluate(program, planned, { ticked = new Set(), courses = {}, f
     });
     const sum = got.reduce((t, c) => t + unitsOf(c), 0);
     const what = [subj.length ? `${subj.join(', ')} courses` : '', fac ? `courses in the ${fac.map((f) => `Faculty of ${FACULTY_NAMES[f]}`).join(' or ')}` : '', pl ? 'the courses it lists' : ''].filter(Boolean).join(' and ');
-    emit({ key: 'total', depth: 0, kind: 'units', text: `A total of ${unitsText(u)} units of ${what}`, units: u, sum, got, total: 1 });
+    emit({ key: 'total', depth: 0, kind: 'units', text: `A total of ${unitsText(u)} units of ${what}`, units: u, sum, got, total: 1, ...(program.tsub.at ? { at: program.tsub.at } : {}) });
     const tn = Math.round(u / UNIT);
     if (tn > need) {
       have = Math.max(have, Math.min(tn, Math.round(sum / UNIT)));
       need = tn;
     }
   } else if (program.tu >= DEGREE_UNITS) {
-    const tn = Math.round(program.tu / UNIT);
     // A total of 15.0 units or more is the whole degree's ("Complete a total of 20.0 units"): any other planned
     // course counts toward what the named requirements leave, as an elective. It isn't a use of the course.
-    if (tn > need) {
-      const got = [...planned.keys()].filter((c) => !used.has(c)).slice(0, tn - need);
-      emit({ key: 'total', depth: 0, kind: 'count', text: `Electives and other courses, for ${program.tu.toFixed(1)} units in all`, want: tn - need, got, free: true });
+    // (Measured in half units: a required 0.25-unit lab leaves the other 0.25 to electives, and a 1.0-unit course takes
+    // the place of two.)
+    const left = Math.round(program.tu / UNIT - need - offHalf);
+    if (left > 0) {
+      const got = [...planned.keys()].filter((c) => !used.has(c)).slice(0, left);
+      emit({ key: 'total', depth: 0, kind: 'count', text: `Electives and other courses, for ${program.tu.toFixed(1)} units in all`, want: left, got, free: true });
       have += got.length;
-      need = tn;
+      need += left;
     }
   } else if (program.tu ?? program.tsub?.u) {
     // "Complete a total of 4.0 units", and rules that ask for less: the rest is more of the plan's own courses, the
@@ -1759,11 +1762,12 @@ function listFrom(program, sec, text) {
   const key = String(text ?? '');
   if (memo.has(key)) return memo.get(key);
   // A list the words only cap or set a floor for isn't where the courses come from: "…, including no more than 2
-  // from List 3", "with a minimum of 4 taken from List 1".
-  const t = key.replace(/,?\s*(?:and\s+|with\s+|including\s+)?(?:no more than|at most|(?:to )?a maximum of|up to|a minimum of|at least)\s+[^,;.]*?\bLists?\s+[A-Z0-9]{1,3}\b/gi, '');
+  // from List 3", "with a minimum of 4 taken from List 1". ("At least three TEs must be from TE List A" is all of it.)
+  const t = key.replace(/,?\s*(?:and\s+|with\s+|including\s+)?(?:no more than|at most|(?:to )?a maximum of|up to|a minimum of|at least)\s+[^,;.]*?\bLists?\s+[A-Z0-9]{1,3}\b/gi, (m, at) => (/^(?:RULE \d\.)?$/.test(key.slice(0, at)) && /^\s*(?:at least|a minimum of)\b/i.test(m) ? m : ''));
   const names = [...t.matchAll(LIST_NAMES)].flatMap((m) => m[1].split(LIST_SEP)).map((x) => `list ${x.toLowerCase()}`);
   const every = everySection(program);
-  const heading = (x) => String(x.h ?? '').toLowerCase().trim();
+  // ("TE List A - Architectural Engineering Technical Electives": List A of the technical electives.)
+  const heading = (x) => String(x.h ?? '').toLowerCase().trim().replace(/^te (?=list )/, '');
   let src = names.length ? every.filter((x) => names.some((nm) => heading(x) === nm || heading(x).startsWith(`${nm}:`) || heading(x).startsWith(`${nm} `))) : [];
   // A list named inside a list of the same name is one list.
   src = src.filter((x) => !src.some((y) => y !== x && everySection({ req: y.l ?? [] }).includes(x)));

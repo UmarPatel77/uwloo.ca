@@ -296,8 +296,9 @@ span.pw-chip { cursor: default; }
 .pw-r.done > .pw-lead::before { content: "✓ "; color: var(--d5); }
 .pw-r.bad > .pw-lead { color: var(--bad); }
 .pw-lead { font-size: 0.82rem; color: var(--muted); margin-right: 0.2rem; }
-.pw-tick { display: flex; gap: 0.45rem; font-size: 0.9rem; cursor: pointer; }
-.pw-tick input { margin-top: 0.2rem; }
+/* (The box beside its words, however long they are.) */
+.pw-tick { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 0.45rem; font-size: 0.9rem; cursor: pointer; }
+.pw-tick input { flex: none; margin-top: 0.2rem; }
 .pw-tick.done { color: var(--muted); }
 .pw-chip { border: 1px solid var(--rule); background: none; border-radius: 5px; padding: 0.05rem 0.35rem; font-size: 0.8rem; font-weight: 650; font-stretch: 87.5%; cursor: pointer; }
 .pw-chip.ok { background: color-mix(in srgb, var(--d5) 18%, var(--card)); border-color: transparent; }

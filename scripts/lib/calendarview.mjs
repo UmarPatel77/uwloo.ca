@@ -5,7 +5,7 @@
 //   /pathways/cal/{year}/{slug}.json   {y, label, src, parts: [{h, l: [[depth, text] | [depth, text, 1]]}]}
 //
 // (a third entry marks a heading). 2024–25 on: the rule tree and the prose fields Kuali gives (programs.mjs), in
-// the order a program page shows them. 2021–22 to 2023–24: the plan's archived page, as it reads.
+// the order a program page shows them. 2019–20 to 2023–24: the plan's archived page, as it reads.
 //
 // And the audit the same lines allow (auditPlan): what the calendar says that the parsed rules don't account for.
 
@@ -103,7 +103,7 @@ export function kualiParts(p) {
   return parts;
 }
 
-/** An archived calendar page (2021–24) in its own words: one part, its headings marked. */
+/** An archived calendar page (2019–24) in its own words: one part, its headings marked. */
 export function archiveParts(pageHtml) {
   const l = htmlLines(mainPart(pageHtml));
   return l.length ? [{ h: '', l }] : [];

@@ -25,7 +25,7 @@ const C = data.courses;
 const SF = data.sf ?? {};
 // Where students ask about overrides on r/uwaterloo: { CODE: [mentions, [[title, post id, time], …]] }.
 const OV = data.ov ?? {};
-// Programs come from the calendar of the year someone started (2021–22 on); the current one is in data.json. The
+// Programs come from the calendar of the year someone started (2019–20 on); the current one is in data.json. The
 // years before 2024–25 are read from the archived calendars, with the courses they name that this one doesn't have.
 let P;
 let bySlug;
@@ -101,7 +101,7 @@ const clashText = (s, list = clashes(s)) => (list.length ? `can’t go with ${li
 // before a change.
 const CH = data.ch ?? {};
 const LAST_CHANGE = Math.max(0, ...Object.keys(CH).map(Number));
-/** The codes that left the calendars since 2021–22 → {left: the year, now: what the course goes by today, how}. */
+/** The codes that left the calendars since 2019–20 → {left: the year, now: what the course goes by today, how}. */
 const GONE = E.leavers(CH, (c) => Boolean(C[c] && !C[c][7]));
 /** The codes whose units or cross-listings a calendar changed. */
 const SHIFTED = new Set(Object.values(CH).flatMap((step) => Object.entries(step).filter(([, x]) => x.u || x.l).map(([c]) => c)));
@@ -362,13 +362,32 @@ function freshRows(start, years = 4) {
   }
   return rows;
 }
-const blank = () => ({ v: 1, wt: 1, start: fallOf(data.term), rows: freshRows(fallOf(data.term)), plans: [], ticked: [], cut: -1, dir: 'Minor' });
+const blank = () => ({ v: 1, wt: 1, rv: 1, start: fallOf(data.term), rows: freshRows(fallOf(data.term)), plans: [], ticked: [], cut: -1, dir: 'Minor' });
 
 // A link is something people send each other, and what it carries ends up in the page: engine.js's cleanState checks
 // every field for shape, whether it came from a link or from this browser's storage.
+// Plans of 2021–24 that had their page's heading for a name before the end of 2026 ("Business Specialization
+// (Specializations)") → the same plan as every year has it.
+const RENAMED = {
+  'specializations-artificial-intelligence-specialization': 'cs-artificial-intelligence-specialization',
+  'specializations-bioinformatics-specialization': 'cs-bioinformatics-specialization',
+  'specializations-business-specialization': 'cs-business-specialization',
+  'specializations-computational-fine-art-specialization': 'cs-computational-fine-art-specialization',
+  'specializations-digital-hardware-specialization': 'cs-digital-hardware-specialization',
+  'specializations-human-computer-interaction-specialization': 'cs-human-computer-interaction-specialization',
+  'specializations-software-engineering-specialization': 'cs-software-engineering-specialization',
+  'specialization-business-specialization': 'ms-business-specialization',
+  'department-of-kinesiology-rehabilitation-sciences-specialization': 'rehabilitation-sciences-specialization',
+  'degree-reqs-computing-and-financial-management-overview-and-degree-requirements': 'h-computing-and-financial-management',
+  'h-society-technology-and-values': 'society-technology-and-values-option',
+  'h-and-general-kinesiology': 'h-kinesiology',
+  'h-academic-course-requirements': 'optometry',
+  'jh-degrees': 'jh-recreation-and-leisure-studies',
+};
 function cleanState(raw) {
   const s = E.cleanState(raw, { slots: SLOTS, types: TYPE_ORDER });
   if (!s) return null;
+  s.plans = [...new Set(s.plans.map((x) => RENAMED[x] ?? x))];
   s.start ??= fallOf(data.term);
   if (!s.rows.length) s.rows = freshRows(s.start);
   return s;
@@ -414,6 +433,12 @@ let undo = null; // {rows, n, names}: the grid before the last fill-in
 let seqFrom = 0;
 // The calendar year (May to April) a start term falls in: Winter 2027 is in 2026–27.
 const startYear = () => 1900 + Number(String(state.start).slice(0, 3)) - (String(state.start).endsWith('1') ? 1 : 0);
+// A tick by hand is kept by its rule's place in the plan. The 2021–24 calendars' plans were read again at the end of
+// 2026 and some of their lines moved, so ticks on them from before that are let go rather than land on another line.
+if (!state.rv) {
+  if ((state.cal ?? yearFor(startYear())) < 2024) state.ticked = state.ticked.filter((x) => !state.plans.includes(x.split(':')[0]));
+  state.rv = 1;
+}
 await loadYear();
 if (hash.startsWith('add=')) {
   const s = decodeURIComponent(hash.slice(4));
@@ -678,13 +703,13 @@ function analyze() {
       else if (supAt(r, j)) issues.push(['sup', `Cleared by a supplemental exam: the credit counts, and the ${g} stays on your record and in your averages`, 'sup']);
       if (E.isPlaceholder(code)) issues.push(['ph', away ? `Counts as ${phCredit(code)}: for requirements in words, not for a course a plan names` : `A placeholder for ${phText(code)}. Type the course here once you pick it.`, 'ph']);
       else if (!c) {
-        // (A course that left since 2021–22 with nothing in its place, and no plan that names it: only when is known.)
+        // (A course that left since 2019–20 with nothing in its place, and no plan that names it: only when is known.)
         const gone = GONE.get(code);
         const then = gone && Number(termOf(i)) < E.fallOf(gone.left);
         issues.push([taken || o?.a || then || away ? 'check' : 'bad', gone ? `Left the calendar in Fall ${gone.left}${then ? ', after this term: check how it counts' : taken ? ': check how it counts' : ''}` : taken ? 'Not in the current calendar: check how it counts' : o?.a ? 'Not in the current calendar (a transfer credit, or another university’s course)' : 'Not in the current calendar', 'gone']);
       } else {
         const termNo = Number(termOf(i));
-        // A code that left since 2021–22 was a course until the Fall it left: in a term before that, it's fine.
+        // A code that left since 2019–20 was a course until the Fall it left: in a term before that, it's fine.
         const gone = c[7] ? GONE.get(code) : null;
         const then = Boolean(gone && termNo < E.fallOf(gone.left));
         if (c[7]) {
@@ -945,7 +970,9 @@ function render() {
 
 function barHtml() {
   const starts = [];
-  for (let y = Number(data.term.slice(0, 3)) - 6; y <= Number(data.term.slice(0, 3)) + 1; y++) starts.push(`${y}9`);
+  // From the oldest calendar here (Fall 2019) to next Fall.
+  const last = Number(data.term.slice(0, 3)) + 1;
+  for (let y = Math.min(last - 7, (years[0] ?? 9999) - 1900); y <= last; y++) starts.push(`${y}9`);
   // Each major's co-op sequences, from the calendar's study/work charts.
   const groups = A.plans.filter((p) => p.t === 'Major' && p.seq?.length).map((p) => ({ p, opts: p.seq.map((_, k) => ({ id: `${p.s}:${k}`, label: seqLabel(p.s, k) })) }));
   const values = ['regular', 'all', ...groups.flatMap((g) => g.opts.map((o) => o.id))];
