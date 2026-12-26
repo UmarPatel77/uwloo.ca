@@ -486,8 +486,9 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .yr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0.95rem 0 0; font-variant-numeric: tabular-nums; }
 .yr + .yr { margin-top: 0.5rem; }
 .yr label { display: flex; padding: 0.25rem 0.5rem; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); cursor: text; }
-.yr label:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.yr label:focus-within { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--gold); }
 .yr input { width: 1.35em; padding: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
+.yr input:focus, .yr input:focus-visible { outline: 0; box-shadow: none; }
 .yr input::placeholder { color: var(--muted); opacity: 1; }
 .yr button { padding: 0.3rem 0.75rem; border: 0; border-radius: 8px; background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; cursor: pointer; }
 .yr small { margin-left: 0.15rem; font-size: 0.88rem; color: var(--muted); }
