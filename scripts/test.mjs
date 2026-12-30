@@ -189,7 +189,7 @@ test('the home page: a box to search with, the two planners as they are, and the
 });
 
 test('the home page’s pictures: a real timetable and a real degree, sharp enough to read, that open as they’re shown', async () => {
-  const { DEGREE, TIMETABLE, exampleLinks, homeShots, webpSize } = await import('./lib/examples.mjs');
+  const { DEGREE, TIMETABLE, exampleLinks, homeShots, savedTimetable, webpSize } = await import('./lib/examples.mjs');
   const { cleanState } = await import('../site/pathways/engine.js');
   // Eight courses, the most the planner takes.
   assert.equal(new Set(TIMETABLE.courses).size, 8);
@@ -199,7 +199,9 @@ test('the home page’s pictures: a real timetable and a real degree, sharp enou
   assert.equal(rows.length, 18);
   assert.match(start, /9$/);
   const links = exampleLinks([{ term: '1269' }, { term: TIMETABLE.term }]);
-  assert.equal(links.timetable, `/timetable/?t=${TIMETABLE.term}&c=${TIMETABLE.courses.join(',')}`);
+  assert.equal(links.timetable, `/timetable/?t=${TIMETABLE.term}&${savedTimetable(TIMETABLE)}`);
+  assert.equal(savedTimetable({ courses: ['CS136', 'CS136L'] }), 'c=CS136,CS136L');
+  assert.equal(savedTimetable({ courses: ['CS136'], lock: [5718, 6327] }), 'c=CS136&l=5718_6327', 'as the planner writes the sections it’s locked to');
   const read = cleanState(JSON.parse(Buffer.from(links.pathways.split('#')[1], 'base64url').toString('utf8')), { slots: 7, types: ['Minor'] });
   assert.deepEqual(read.rows.map((r) => [r.k, r.c]), rows.map((r) => [r.k, r.c]));
   assert.deepEqual([read.plans, read.pre, read.start], [DEGREE.state.plans, DEGREE.state.pre, start]);
@@ -2573,6 +2575,29 @@ test('planner: full sections are skipped unless they’re all that’s left; loc
   const none = plan(entries, { blocks: [{ mask: 31, s: 480, e: 1200 }] });
   assert.equal(none.schedules.length, 0);
   assert.deepEqual(none.problems, [['C300', 'blocked:LEC']]);
+});
+
+test('planner: when nothing fits in sections with room, full ones count; a clash is when every section overlaps', () => {
+  // A100's one lecture that B200 leaves free is full: that's the timetable, marked, and not "can't be taken together".
+  const B200 = ['', [lec('001', 1, 3, TTh, 870, 950)]];
+  const A100 = ['', [lec('001', 1, 1, TTh, 780, 860, 100, 100), lec('002', 2, 2, TTh, 870, 950)]];
+  const res = plan({ A100, B200 });
+  assert.equal(res.full, true);
+  assert.equal(res.why, null);
+  assert.deepEqual(picked({ ...res, prefs: { ...res.prefs, skipFull: false } }, { A100, B200 }), ['A100 LEC 001', 'B200 LEC 001']);
+  // Where something with room fits, the full one stays out of it.
+  const room = plan({ A100, B200: ['', [lec('001', 1, 3, MWF, 870, 920)]] });
+  assert.equal(room.full, false);
+  assert.deepEqual(room.schedules.map((_, i) => picked(room, { A100, B200 }, i)[0]), ['A100 LEC 002']);
+  // Full or not, every section of both at the same time: a clash.
+  const clash = plan({ A100: ['', [lec('001', 1, 1, TTh, 870, 950, 100, 100), lec('002', 2, 2, TTh, 900, 980)]], B200 });
+  assert.equal(clash.full, false);
+  assert.deepEqual(clash.why.pairs, [['A100', 'B200']]);
+  // The same around a busy time: a full lecture outside it, before "every LEC is in a time you blocked off".
+  const busy = plan({ A100 }, { blocks: [{ mask: 2, s: 870, e: 950 }] });
+  assert.deepEqual(busy.problems, []);
+  assert.deepEqual(picked(busy, { A100 }), ['A100 LEC 001']);
+  assert.match(busy.notes[0][1], /busy times.*full/);
 });
 
 test('planner: weeks and one-day meetings; why nothing fits; other choices', () => {

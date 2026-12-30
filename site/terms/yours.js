@@ -148,7 +148,10 @@ export async function read(E, K, data, state, term, year) {
  */
 export async function timetable(term, codes, v = '', step = () => {}) {
   const [S, data] = await Promise.all([import(`/timetable/solve.js?v=${v}`), json(`/timetable/${term}.json?v=${v}`)]);
-  const mine = codes.filter((c) => data.c[c]).map((c) => S.buildCourse(c, data.c[c], data, S.DEFAULTS)).filter((c) => !c.problem);
+  const build = (prefs) => codes.filter((c) => data.c[c]).map((c) => S.buildCourse(c, data.c[c], data, prefs)).filter((c) => !c.problem);
+  let mine = build(S.DEFAULTS);
+  // (Yours may only fit with a full section in it, as the Timetable shows it then.)
+  if (mine.length && !S.solve(mine, S.DEFAULTS, { keep: 1, budget: 300_000, ms: 800 }).schedules.length) mine = build({ ...S.DEFAULTS, skipFull: false });
   const out = new Set();
   const all = Object.keys(data.c).filter((c) => !codes.includes(c));
   let since = Date.now();

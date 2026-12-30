@@ -234,6 +234,7 @@ async function go(keepView) {
   if (id !== seq) return;
   clearTimeout(busyTimer);
   root.classList.remove('pl-busy-on');
+  if (result.full) prefs.skipFull = false; // (what fits has full sections in it: run.js)
   state.built = Object.entries(entries).map(([code, entry]) => S.buildCourse(code, entry, term, prefs));
   state.result = result;
   if (!keepView) state.view = 0;
@@ -650,6 +651,8 @@ function renderOut() {
   const n = r.schedules.length;
   const scope = r.all ? (n === 1 ? 'The only timetable that fits.' : `All ${n} timetables that fit, best first.`) : r.complete ? `The best ${n} of the timetables that fit.` : `The best ${n} uwloo found before it stopped looking. Lock a section to narrow it down.`;
   const online = picks.filter((p) => !p.opt.meets.length);
+  // (Only when nothing fits without one: otherwise a full section is there because someone asked for them.)
+  const fullOnes = r.full ? picks.filter((p) => p.opt.section.full).map((p) => `${fmtCode(p.code)} ${p.comp} ${p.opt.section.sec}`) : [];
   const others = r.schedules.slice(0, 12);
   out.innerHTML = `<div class="pl-nav">
   <button type="button" class="pl-arrow" data-go="-1" aria-label="Previous timetable"${state.edit || state.view > 0 ? '' : ' disabled'}>‹</button>
@@ -657,6 +660,7 @@ function renderOut() {
   <button type="button" class="pl-arrow" data-go="1" aria-label="Next timetable"${!state.edit && state.view < n - 1 ? '' : ' disabled'}>›</button>
   <p class="pl-sum">${summary(m)}</p>
 </div>
+${fullOnes.length ? `<p class="pl-fullones">${n === 1 ? 'The only timetable that fits has a full section: ' : 'Every timetable that fits has a full section. In this one: '}${esc(fullOnes.join(', '))}.</p>` : ''}
 ${gridHtml(picks, { blocks })}
 ${online.length ? `<p class="t pl-online">Online or no set time: ${online.map((p) => `${esc(fmtCode(p.code))} ${esc(p.comp)} ${esc(p.opt.section.sec)}`).join(', ')}</p>` : ''}
 <div class="pl-enrol">

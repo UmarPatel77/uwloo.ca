@@ -3,9 +3,12 @@
 // opens the same plan for someone who has none of their own yet (site/app.js).
 //
 // They're picked by hand, for the fun of what's in the calendar, and they hold up:
-//   the timetable  eight courses that fit, in sections with room (29 Dec 2026). Five lectures, two of their labs and an
-//                  ensemble are 3.25 units: the cap on a term in Honours Science, and in Mathematics with Excellent
-//                  standing. Exactly 42 timetables fit, and one of the courses is At Home in the Universe.
+//   the timetable  a crazy term: one course from each of the eight subjects the calendar counts as math (ACTSC, AMATH,
+//                  CO, CS, MATBUS, MATH, PMATH, STAT; no CFM course runs in Winter 2027, so MATBUS is the finance). With
+//                  MATH 239 kept to its 8:30 lecture (it has an online one), exactly one timetable fits: 25 classes a
+//                  week, seven of them on Friday. Every section in it had room on 29 Dec 2026, and none of the eight needs
+//                  another first, so a Computer Science major could have what they all ask for. (Not the permission,
+//                  though: it's 4.0 units, and the most a term in Mathematics can be is 3.25, with an 80% average.)
 //   the degree     a Computer Science (BCS) degree on co-op Sequence 2, then four more terms: 6 years, 61 courses in 40
 //                  subjects, each in a season it has run in, with nothing missing before it. PD 1 comes before the first
 //                  work term, PD 11 on it and PD 10 on the next, as the BCS asks. From 3A, a term's first letters spell
@@ -20,8 +23,9 @@ import { existsSync, readFileSync } from 'node:fs';
 /** The timetable: a term and its courses, in the order they were added (which is what colours them). */
 export const TIMETABLE = {
   term: '1271',
-  courses: ['PSYCH232', 'GER230', 'ERS102', 'CS136', 'CS136L', 'EARTH122', 'EARTH122L', 'MUSIC116'],
-  alt: 'A Winter 2027 timetable of eight courses, the first of 42 that fit. They are Psychology of Evil, Vikings!, At Home in the Universe, CS 136 and its lab, EARTH 122 and its lab, and a music ensemble.',
+  courses: ['MATH239', 'CS350', 'STAT332', 'PMATH454', 'MATBUS470', 'CO255', 'AMATH353', 'ACTSC232'],
+  lock: [5672], // class numbers it's locked to, if any: MATH 239 at 8:30
+  alt: 'A Winter 2027 timetable of eight math courses, the only one that fits them all: 25 classes a week, five of them back to back on Friday from 8:30. They are Combinatorics, Operating Systems, Sampling and Experimental Design, Fourier Analysis, Derivatives, Optimization, Partial Differential Equations 1 and Life Contingencies 1.',
 };
 
 const s = (...c) => ({ k: 's', c }); // a study term
@@ -66,7 +70,9 @@ export const DEGREE = {
 
 /** Pathways' address for a state, as its Copy link writes it. */
 export const pathwaysHash = (state) => Buffer.from(JSON.stringify(state), 'utf8').toString('base64url');
-export const timetableQuery = ({ term, courses }) => `?t=${term}&c=${courses.join(',')}`;
+/** A timetable as the planner saves it (site/timetable/planner.js, save), and its address. */
+export const savedTimetable = ({ courses, lock = [] }) => `c=${courses.join(',')}${lock.length ? `&l=${lock.join('_')}` : ''}`;
+export const timetableQuery = (t) => `?t=${t.term}&${savedTimetable(t)}`;
 
 /**
  * Where each picture takes someone with no plan here yet: the plan it shows. terms: the planner's own list ([{term}]);

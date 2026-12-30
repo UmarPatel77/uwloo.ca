@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEGREE, TIMETABLE } from './lib/examples.mjs';
+import { DEGREE, savedTimetable, TIMETABLE } from './lib/examples.mjs';
 
 const site = (process.argv[2] ?? 'https://uwloo.ca').replace(/\/$/, '');
 const out = fileURLToPath(new URL('../site/img/home/', import.meta.url));
@@ -29,7 +29,7 @@ if (!CHROME) throw new Error('No Chrome or Edge found. Say where it is: CHROME=/
 
 // What this browser would have saved, had someone made these two plans in it.
 const saved = {
-  'uwloo.plans': { last: TIMETABLE.term, terms: { [TIMETABLE.term]: `c=${TIMETABLE.courses.join(',')}` } },
+  'uwloo.plans': { last: TIMETABLE.term, terms: { [TIMETABLE.term]: savedTimetable(TIMETABLE) } },
   'uwloo.pathways': DEGREE.state,
 };
 
@@ -52,7 +52,10 @@ const SHOTS = [
       const nav = box(document.querySelector('.pl-nav'));
       rail.scrollTop += box(chips).top - nav.top;
       const week = box(document.querySelector('.pl-grid'));
-      const [side, top, foot] = [14, 9, 3]; // (above the courses is the box they're typed in, below is a preference)
+      const [side, top, foot] = [14, 9, 3]; // (above the courses is the box they're typed in)
+      // Under the courses are the preferences, as many as there's room for: none cut through by the bottom edge.
+      const cut = (el) => box(el).top < week.bottom + foot && box(el).bottom > week.bottom + foot;
+      for (const row of rail.querySelectorAll('.pl-prefs summary, .pl-pgrid > *, .pl-checks > *, .pl-busyrow')) if (cut(row)) row.style.visibility = 'hidden';
       return [box(chips).left - side, nav.top - top, week.right - box(chips).left + 2 * side, week.bottom - nav.top + top + foot];
     },
     says: () => document.querySelector('.pl-which').innerText.replace(/\s+/g, ' '),

@@ -115,6 +115,11 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
   }
   const locks = new Set((prefs.locks ?? []).map(Number));
   const blocks = (prefs.blocks ?? []).map((b) => ({ mask: b.mask, s: b.s, e: b.e, from: null, to: null }));
+  // The course with its full sections counted too, when it can't be taken without one.
+  const withFull = (note) => {
+    const again = prefs.skipFull ? buildCourse(code, entry, term, { ...prefs, skipFull: false }) : null;
+    return again && !again.problem ? { ...again, notes: [...new Set([...out.notes, note])] } : null;
+  };
   for (const comp of kinds) {
     let list = all.filter((s) => s.comp === comp);
     const locked = list.filter((s) => locks.has(Number(s.cls)));
@@ -127,10 +132,7 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
       }
       if (blocks.length) {
         const free = list.filter((s) => !s.meets.some((m) => !m.one && blocks.some((b) => clash(m, b))));
-        if (!free.length) {
-          out.problem = `blocked:${comp}`;
-          return out;
-        }
+        if (!free.length) return withFull('Around your busy times, it only has full sections; showing those.') ?? Object.assign(out, { problem: `blocked:${comp}` });
         list = free;
       }
     }
@@ -162,11 +164,7 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
     });
   const left = out.opts[out.anchor].filter(can);
   if (left.length) out.opts[out.anchor] = left;
-  else {
-    const again = prefs.skipFull ? buildCourse(code, entry, term, { ...prefs, skipFull: false }) : null;
-    if (again && !again.problem) return { ...again, notes: [...new Set([...out.notes, `Every way to take it has a full section; showing full ones.`])] };
-    out.problem = `blocked:${[...lost][0]}`;
-  }
+  else return withFull('Every way to take it has a full section; showing full ones.') ?? Object.assign(out, { problem: `blocked:${[...lost][0]}` });
   return out;
 }
 

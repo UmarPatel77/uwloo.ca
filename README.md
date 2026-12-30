@@ -233,7 +233,7 @@ Add up to 8 courses and uwloo tries every combination of their sections, then sh
 
 - **What counts as a timetable:** one section of each kind a course has (lecture, tutorial, lab, test…). A tutorial or lab goes with the lecture that has the same associated-class number, or with any lecture when its number is 99, the same rule Quest uses. Open Data gives 0 for every section, so the numbers come from the Schedule of Classes (see [Class notes and permission to enrol](#class-notes-and-permission-to-enrol)); before they did, 41 Winter 2027 courses could be given a tutorial from the wrong lecture. A lecture whose note says it needs none ("LEC 081 does not require a TUT nor a TST") has none, one that brings its own tutorial takes only that, and one whose own tutorials are all full isn't offered without. Quest has the final say. Classes can't overlap; ones in different weeks (a lab in the first half of the term, or labs on given dates) can. A test that overlaps a class or another test is allowed but ranked lower and flagged, since instructors arrange another sitting.
 - **Preferences**, folded on a phone with what's set in its own line ("short gaps, no full sections"), and open beside the week on a wide screen.
-- **Best first:** fewer early and late classes (or none before/after the times you pick), the days you want off, short gaps, a free 45 minutes for lunch if you ask, fewer days on campus if you ask, and sections with seats left. Full sections are skipped unless a kind has nothing else.
+- **Best first:** fewer early and late classes (or none before/after the times you pick), the days you want off, short gaps, a free 45 minutes for lunch if you ask, fewer days on campus if you ask, and sections with seats left. Full sections are skipped unless a kind has nothing else, or nothing fits without one (it says which is full, and never calls that a clash).
 - **Busy times:** pick a day and times, or "draw it on the week" and drag down a day. No section that meets in a busy time is used.
 - **From Quest:** copy your class schedule's whole page and paste it in the box (`readSchedule` in `site/quest.js` reads both of Quest's layouts). Its term opens with its courses, each locked in the section you're enrolled in, so unlocking one shows what else fits. A class you dropped is left out, and a room's number isn't taken for a class number: only ones the course has that term count.
 - **From Pathways:** with nothing in the term yet and courses planned for it in Pathways, one button brings them in.
@@ -554,7 +554,7 @@ They're the site itself: `scripts/lib/examples.mjs` has a timetable (eight cours
 
 Retake them when the term changes, or when either page's look does:
 
-1. Pick courses that run in the new term, and put them in `TIMETABLE` in `scripts/lib/examples.mjs` with what the picture says for someone who can't see it (`alt`). The degree only needs changing when its courses do.
+1. Pick courses that run in the new term, and put them in `TIMETABLE` in `scripts/lib/examples.mjs` with what the picture says for someone who can't see it (`alt`), and any class it should be locked to (`lock`). The degree only needs changing when its courses do.
 2. `node scripts/shots.mjs` (Node 22 or later). It says how many timetables fit, and names anything in the degree that has a problem.
 3. Look at the eight files, then commit them.
 
