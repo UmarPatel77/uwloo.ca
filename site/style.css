@@ -561,19 +561,30 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 /* ---------- home ---------- */
 /* One box here, the page's own. */
 .home .jump { display: none; }
-.hello h1 { margin: 0; font-size: clamp(2.35rem, 10vw, 4.4rem); font-weight: 750; font-stretch: 75%; line-height: 1.03; letter-spacing: -0.01em; max-width: 12em; }
+.hello { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem 1.5rem; }
 .lede { font-size: 1.15rem; margin: 1rem 0 0; max-width: 46ch; }
-.hello .lede { margin-top: 0.6rem; }
-.hello .lede span { display: inline-block; }
 /* The box: near-white in a dark line, with a glass and a button, so it reads as somewhere to type. */
-.go { display: flex; gap: 0.4rem; margin: 1.15rem 0 0; max-width: 40rem; padding: 0.35rem; background: var(--card); border: 2px solid var(--ink); border-radius: 12px; }
+.go { display: flex; gap: 0.4rem; padding: 0.35rem; background: var(--card); border: 2px solid var(--ink); border-radius: 12px; }
 .go:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 28%, transparent); }
 .go input { flex: 1; min-width: 0; font: inherit; font-size: 1.1rem; padding: 0.4rem 0.4rem 0.4rem 2.4rem; border: 0; background: var(--glass) no-repeat 0.65rem 50% / 1.25rem; color: var(--ink); }
 .go input:focus { outline: none; box-shadow: none; }
 .go button { flex: none; font: inherit; font-weight: 600; padding: 0.45rem 1rem; border: 0; border-radius: 8px; background: var(--ink); color: var(--paper); cursor: pointer; }
-.tip { margin: 0.6rem 0 0; font-size: 0.95rem; }
+/* The two planners as they are, a real plan open in each (scripts/shots.mjs). One picture by day and one by night: the
+   one that isn't on isn't fetched either (an image that loads lazily and has no box never loads). */
+.shot { margin: 0; }
+.shot > a { display: block; border: 1px solid var(--muted); border-radius: 10px; overflow: hidden; }
+.shot > a:hover { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.shot img { display: block; width: 100%; height: auto; }
+.shot figcaption { margin-top: 0.45rem; }
+.shot .night { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .shot .day { display: none; }
+  :root:not([data-theme="light"]) .shot .night { display: block; }
+}
+:root[data-theme="dark"] .shot .day { display: none; }
+:root[data-theme="dark"] .shot .night { display: block; }
 /* The term people are choosing for: its next dates, and what they ask for most. */
-.now-h { margin: 1.9rem 0 0.1rem; font-size: 1.2rem; }
+.now-h { margin: 0 0 0.1rem; font-size: 1.2rem; }
 .now-h a { text-decoration: none; }
 .now-h a:hover { text-decoration: underline; }
 .now-d { margin: 0; }
@@ -583,11 +594,11 @@ p.pw-mark { margin: 0.3rem 0 0; font-size: 0.86rem; }
 .picks a:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .picks small { font-size: 0.86em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .yours { margin: 0.95rem 0 0; }
-.home-links { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin: 1.05rem 0 0; }
+.home-links { display: flex; flex-wrap: wrap; align-content: start; gap: 0.35rem 1.1rem; }
 .plan-link { margin: 0.7rem 0 0; }
 .plan-link a { font-weight: 600; }
 .plan-link a::after { content: " →"; }
-.results { list-style: none; margin: 1.25rem 0 0; padding: 0; }
+.results { list-style: none; margin: 1.1rem 0 0; padding: 0; }
 .results:empty { display: none; }
 .results li a { display: flex; gap: 1rem; align-items: baseline; padding: 0.45rem 0.5rem; text-decoration: none; border-top: 1px solid var(--rule); }
 .results li a .cc { min-width: 5.5rem; font-size: 1.15rem; }
@@ -1044,11 +1055,28 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--ink); outline-offset: 
   footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem var(--gap); align-items: start; }
   footer p, footer .support { margin: 0; }
 }
-/* The home page, wide: the box and the term side by side, then a faculty's name in the first column with its subjects
-   beside it. */
+/* The home page. A week is wide and a degree is tall: on a phone one after the other; on a tablet the term and the links
+   go beside the degree; on a laptop the term goes under the week, beside the degree; and on a screen with room left
+   over, beside them both, which are then as tall as each other. */
+@media (max-width: 48rem) { .shot { max-width: 30rem; } }
+@media (min-width: 48.01rem) {
+  .hello { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto auto auto 1fr; }
+  .home-find, .shot-timetable { grid-column: 1 / -1; }
+  .shot-pathways { grid-area: 3 / 1 / span 2; }
+}
+@media (min-width: 70rem) {
+  .hello { grid-template-columns: minmax(0, 20fr) minmax(0, 13fr); grid-template-rows: auto auto 1fr auto; }
+  .shot-timetable { grid-area: 2 / 1; }
+  .shot-pathways { grid-area: 2 / 2 / span 2; }
+  .home-links { grid-column: 1 / -1; }
+}
+@media (min-width: 112rem) {
+  .hello { grid-template-columns: minmax(0, 19fr) minmax(0, 10fr) minmax(16rem, 5.5fr); grid-template-rows: none; column-gap: 2rem; }
+  .shot-pathways { grid-area: 2 / 2; }
+  .home-now { grid-area: 2 / 3; }
+}
+/* Then a faculty's name in the first column, with its subjects beside it. */
 @media (min-width: 60rem) {
-  .hello { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 var(--gap); align-items: end; padding: clamp(0.5rem, 4vh, 3rem) 0 clamp(0.75rem, 4vh, 2.5rem); }
-  .hello .now-h { margin-top: 0; }
   .home-grid > section { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); column-gap: var(--gap); border-top: 1px solid var(--rule); padding: 1.1rem 0 1.4rem; }
   .home-grid > section > :not(h2, h3) { grid-column: 2; }
   .home-grid > section > h2, .home-grid > section > h3 { margin: 0; font-size: 1.35rem; }

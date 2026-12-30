@@ -33,6 +33,7 @@ import { loadUgArchive, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearLink
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
+import { homeShots } from './lib/examples.mjs';
 import { nextDates, quickPicks, shortNote, shortSlug, termCourses, termPage, termSlug, termsPage, termsWithPages, yearStartOf, yearTerms } from './lib/termpages.mjs';
 import { SITE, coursePage, homePage, notFoundPage, outlineUrl, redirectPage, setCalendar, setNow, setYears, supportPage, takedown, termIndexPage, termNav, termSubjectPage, yearNav, yearPage, yearSubjectPage } from './lib/render.mjs';
 import { offeredHint, slug, treeCodes } from './lib/requisites.mjs';
@@ -1111,7 +1112,7 @@ async function main() {
   }
   const nowList = nowTerm ? termLists.get(nowTerm.term) : null;
   const picks = nowList ? quickPicks({ term: nowTerm.term, courses: nowList.courses, source: sourceOf(nowTerm.term), facts: factsFor(nowTerm.term), permission: permissionOf(nowTerm.term) }) : [];
-  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, now: nowList ? nowTerm : null, dates: nowList ? nextDates(termKeyDates.get(nowTerm.term), builtAt) : '', picks })]);
+  pages.push(['index.html', homePage({ ...ctxBase, current, catalogs: ugNav, gradCatalogs: gradNav, groups, shots: homeShots(planTerms), now: nowList ? nowTerm : null, dates: nowList ? nextDates(termKeyDates.get(nowTerm.term), builtAt) : '', picks })]);
   sitemap.push('/');
 
   const meta = {

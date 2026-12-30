@@ -96,7 +96,7 @@ test('colour and type say one thing each: yellow is where you are, condensed is 
   const yellow = { 'style.css': [/^:root/, /:focus-visible$/, /^\.mark$/, /\[aria-current\]$/, /^\.give-bmc$/, /^\.strip li\.now$/], 'pathways/app.css': [/^:root/, /^\.pw-ovrtag$/, /^0%$/, /focus-visible/], 'timetable/planner.css': [/^tr\.pl-flash/], 'terms/app.css': [], 'search/app.css': [] };
   for (const [f, ok] of Object.entries(yellow)) for (const [sel, rule] of rules(f)) if (/--gold\b/.test(rule)) assert.ok(ok.some((re) => sel.split(', ').every((x) => re.test(x))), `${f}: ${sel} is yellow`);
   const narrow = /font-stretch: (?:6|7|8)\d(?:\.\d)?%/;
-  const codes = { 'style.css': [/^\.mark$/, /h1/, /^\.code$/, /^\.cc$/, /^\.nav-plan$/, /^\.give$/], 'pathways/app.css': [/h1$/, /^\.pw-(?:in|chip|old|new|cr b|dc b|opt b|chg li a|presugg li b)$/, /^\.pw \.pw-exc$/, /tchart/], 'timetable/planner.css': [/h1$/, / b$/, /tbody th$/], 'terms/app.css': [], 'search/app.css': [/h1$/, /^\.sx-code$/] };
+  const codes = { 'style.css': [/^\.mark$/, /h1/, /^\.code$/, /^\.cc$/, /^\.nav-plan$/, /^\.give$/], 'pathways/app.css': [/h1$/, /^\.pw-(?:in|chip|old|new|cr b|dc b|opt b|chg li a|presugg li b)$/, /^\.pw \.pw-(?:in|exc)$/, /tchart/], 'timetable/planner.css': [/h1$/, / b$/, /tbody th$/], 'terms/app.css': [], 'search/app.css': [/h1$/, /^\.sx-code$/] };
   for (const [f, ok] of Object.entries(codes)) for (const [sel, rule] of rules(f)) if (narrow.test(rule)) assert.ok(ok.some((re) => sel.split(', ').some((x) => re.test(x))), `${f}: ${sel} is condensed`);
   // A faculty's name has the colour its courses' codes do, wherever both are: that's the key.
   const style = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
@@ -138,8 +138,9 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
   for (const p of ['/sponsor', '/sponsors/', '/donate', '/coffee', '/bmc', '/bmac', '/tip', '/support/anything']) assert.equal(to(p), '/support/', p);
 });
 
-test('the home page: what uwloo is, to someone who has never heard of it, a box to search with, and the term people are choosing for', async () => {
+test('the home page: a box to search with, the two planners as they are, and the term people are choosing for', async () => {
   const { homePage } = await import('./lib/render.mjs');
+  const { homeShots } = await import('./lib/examples.mjs');
   const { keyDates, nextDates, quickPicks } = await import('./lib/termpages.mjs');
   const dates = [['Classes begin', '', '2027-01-11', '2027-01-11', ''], ['Add Period ends', '', '2027-01-22', '2027-01-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
   assert.equal(nextDates(dates, new Date('2026-12-24T12:00:00Z')), 'Classes start Jan 11. Last day to add is Jan 22. Exams are Apr 15 to Apr 29.');
@@ -162,9 +163,18 @@ test('the home page: what uwloo is, to someone who has never heard of it, a box 
   const picks = quickPicks({ term: '1271', courses, source: { kind: 'live' }, facts });
   assert.deepEqual(picks, [{ href: '/2627w/?easy', label: 'Easy', n: 1 }, { href: '/2627w/?nopre', label: 'No prereqs', n: 2 }, { href: '/2627w/?open', label: 'Open seats', n: 3 }]);
   assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
-  const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11. WD: Jan 30 to Mar 29.', picks });
+  const home = homePage({ builtAt: new Date('2026-12-24'), version: 'v', current: { label: '2026–27', yearCode: '2627' }, catalogs: [], gradCatalogs: [], groups: [{ key: 'mat', name: 'Mathematics', subjects: [{ subject: 'CS', name: 'Computer Science' }] }], shots: homeShots([{ term: '1271' }]), now: { term: '1271', name: 'Winter 2027', href: '/2627w/' }, dates: 'Classes start Jan 11. WD: Jan 30 to Mar 29.', picks });
   const main = home.slice(home.indexOf('<main'), home.indexOf('</main>'));
-  assert.match(main, /^<main id="main">\n<div class="hello">\n<div>\n<h1>Every Waterloo Course in One Place<\/h1>\n<p class="lede"><span><a href="\/timetable\/">Timetable<\/a> finds every schedule that fits\.<\/span> <span><a href="\/pathways\/">Pathways<\/a> shows what’s left in your degree\.<\/span><\/p>\n<form class="go"/);
+  // The box is the first thing on it: what the page is called is for whoever can't see it, and search engines.
+  assert.match(main, /^<main id="main">\n<div class="hello">\n<div class="home-find">\n<h1 class="vh">Every Waterloo Course in One Place<\/h1>\n<form class="go"/);
+  // Then the two planners, each a picture of itself that's a link, with what it does under it.
+  const figures = main.split('<figure ').slice(1);
+  assert.deepEqual(figures.map((f) => /<figcaption>(.*?)<\/figcaption>/.exec(f)[1]), ['<a href="/timetable/">Timetable</a> finds every schedule that fits.', '<a href="/pathways/">Pathways</a> shows what’s left in your degree.']);
+  for (const f of figures) {
+    assert.match(f, /^class="shot shot-(\w+)"><a href="\/\1\/" data-eg="\/\1\/[?#][^"]+"><picture class="day"><source media="\(max-width: 48rem\)" srcset="\/img\/home\/\1-phone-day\.webp\?v=[0-9a-f]{8}" width="\d+" height="\d+"><img src="\/img\/home\/\1-day\.webp\?v=[0-9a-f]{8}" width="\d+" height="\d+" alt="[^"]{60,}" loading="lazy"><\/picture><picture class="night">/);
+    assert.equal(f.match(/loading="lazy"/g).length, 2, 'the picture for the other theme isn’t fetched');
+  }
+  assert.ok(main.indexOf('</figure>\n<div class="home-now">') > main.lastIndexOf('<figure'), 'then the term');
   assert.match(main, /<input id="home-q" name="q" placeholder="cs 135, calculus, film…"[^>]*>\n  <button type="submit">Search<\/button>/);
   assert.match(main, /<h2 class="now-h"><a href="\/2627w\/">Winter 2027<\/a><\/h2>\n<p class="t now-d"><span>Classes start Jan 11\.<\/span> <span>WD: Jan 30 to Mar 29\.<\/span><\/p>\n<p class="picks"><a href="\/2627w\/\?easy">Easy <small>1<\/small><\/a>/);
   assert.match(main, /<p class="yours" data-term="1271" data-name="Winter 2027" hidden><\/p>/, 'nothing about yours until there’s something in your timetable or Pathways');
@@ -174,9 +184,55 @@ test('the home page: what uwloo is, to someone who has never heard of it, a box 
   assert.match(main, /<section aria-labelledby="g-mat" class="home-f f-mat"><h3 id="g-mat">Mathematics<\/h3>/, 'a faculty’s name and codes in its colour');
   assert.doesNotMatch(home, /<title>[^<]*short/i, 'a course planner, not a link shortener');
   // (It shows off by what uwloo does, and never by what another site doesn't.)
-  assert.match(main, /<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks\.<\/p>/);
   assert.doesNotMatch(home, /log ?in|two-factor|maintenance|quest\b/i);
-  assert.match(main, /<div class="home-grid">\n<div class="home-sub"><h2 id="subjects">Courses by Subject<\/h2>/, 'the subjects come straight after the box and the term');
+  assert.match(main, /<div class="home-grid">\n<div class="home-sub"><h2 id="subjects">Courses by Subject<\/h2>/, 'the subjects come straight after the box, the pictures and the term');
+});
+
+test('the home page’s pictures: a real timetable and a real degree, sharp enough to read, that open as they’re shown', async () => {
+  const { DEGREE, TIMETABLE, exampleLinks, homeShots, webpSize } = await import('./lib/examples.mjs');
+  const { cleanState } = await import('../site/pathways/engine.js');
+  // Eight courses, the most the planner takes.
+  assert.equal(new Set(TIMETABLE.courses).size, 8);
+  assert.match(TIMETABLE.term, /^1\d\d[159]$/);
+  // Six years of three terms, from a fall. The link's plan is what Pathways reads back from it, nothing dropped.
+  const { rows, start } = DEGREE.state;
+  assert.equal(rows.length, 18);
+  assert.match(start, /9$/);
+  const links = exampleLinks([{ term: '1269' }, { term: TIMETABLE.term }]);
+  assert.equal(links.timetable, `/timetable/?t=${TIMETABLE.term}&c=${TIMETABLE.courses.join(',')}`);
+  const read = cleanState(JSON.parse(Buffer.from(links.pathways.split('#')[1], 'base64url').toString('utf8')), { slots: 7, types: ['Minor'] });
+  assert.deepEqual(read.rows.map((r) => [r.k, r.c]), rows.map((r) => [r.k, r.c]));
+  assert.deepEqual([read.plans, read.pre, read.start], [DEGREE.state.plans, DEGREE.state.pre, start]);
+  const all = rows.flatMap((r) => r.c);
+  assert.equal(new Set(all).size, all.length, 'no course twice');
+  assert.ok(all.includes(DEGREE.pick), 'the course whose lines are drawn is in it');
+  assert.ok(new Set(all.map((c) => /^[A-Z]+/.exec(c)[0])).size >= 40, 'a little of nearly everything');
+  // What a row spells is for whoever notices; keep it when the courses change.
+  const spelled = rows.filter((r) => r.k === 's').map((r) => r.c.map((c) => c[0]).join(''));
+  assert.deepEqual(spelled.slice(4), ['SCALE', 'CLICK', 'CACHE', 'CRASH', 'STAGE', 'CHIPS', 'CRISP', 'GEESE']);
+  // A term that has left the planner: the picture still goes somewhere that works.
+  assert.equal(exampleLinks([{ term: '1275' }]).timetable, '/timetable/');
+  // The files: all eight, at least twice as fine as they're shown on a laptop or a phone, and small.
+  const shots = homeShots([]);
+  assert.deepEqual(shots.map((x) => x.tool), ['timetable', 'pathways']);
+  for (const x of shots) {
+    assert.deepEqual([x.day.wide.w, x.day.wide.h, x.day.phone.w, x.day.phone.h], [x.night.wide.w, x.night.wide.h, x.night.phone.w, x.night.phone.h], `${x.tool}: the same picture by day and by night`);
+    assert.ok(x.day.wide.w >= (x.tool === 'timetable' ? 1600 : 1040), `${x.tool}, laptop: ${x.day.wide.w} wide`);
+    assert.ok(x.day.phone.w >= 1000, `${x.tool}, phone: ${x.day.phone.w} wide`);
+    for (const f of [x.day.wide, x.day.phone, x.night.wide, x.night.phone]) assert.ok(readFileSync(new URL(`../site${f.src.replace(/\?.*/, '')}`, import.meta.url)).length < 250_000, `${f.src} is under 250 kB`);
+  }
+  assert.equal(webpSize(Buffer.from('not a picture at all, not at all')), null);
+  assert.deepEqual(homeShots([], new URL('./nowhere/', import.meta.url)), [], 'no pictures, no gap: the page does without');
+});
+
+test('a plan opened from a link is looked at: it never writes over yours', () => {
+  // (Until 2027, opening someone's Pathways link replaced the plan saved in your browser. Tried in a browser each time
+  // either page's saving changes; this keeps the guard itself from going.)
+  const pathways = readFileSync(new URL('../site/pathways/app.js', import.meta.url), 'utf8');
+  assert.match(pathways, /function save\(\) \{\n  if \(linked\) \{\n    if \(!linkedChanged\(\) \|\| linked\.own\) return;\n    keepLinked\(\);\n  \}/);
+  const planner = readFileSync(new URL('../site/timetable/planner.js', import.meta.url), 'utf8');
+  assert.match(planner, /if \(!initial && !\(linked && own\(\)\)\) \{\n    persist = true;/);
+  assert.match(planner, /if \(!persist\) return;/);
 });
 
 test('page titles are in title case, and the home page keeps the CPA list out of the way', async () => {

@@ -57,9 +57,13 @@ function datesHtml() {
 // ---------------- state, kept in the address ----------------
 
 const DEFAULT_TERM = Plans.defaultTerm(TERMS) ?? root.dataset.default;
-// Whether changes are saved to this browser's plans. A timetable opened from a link is shown as it is and saved
-// only once the person changes something, so opening someone's link doesn't replace their own plan.
+// Whether changes are saved to this browser's plans. A timetable opened from a link (someone else's, or the one
+// pictured on the home page) is shown as it is, and saved once the person changes something in it; when they have one
+// of their own for that term, only when they say to keep it (renderLinked).
 let persist = false;
+let linked = false;
+/** Whether this browser has a timetable of its own for the term. */
+const own = () => Plans.codesOf(Plans.readPlans()?.terms[state.term]).length > 0;
 const state = {
   term: DEFAULT_TERM,
   courses: [],
@@ -95,15 +99,17 @@ function apply(src) {
 
 function load() {
   const q = new URLSearchParams(location.search);
-  const linked = TERMS.some((t) => t.term === q.get('t')) ? q.get('t') : null;
+  const term = TERMS.some((t) => t.term === q.get('t')) ? q.get('t') : null;
   if (q.has('c')) {
-    state.term = linked ?? DEFAULT_TERM;
+    state.term = term ?? DEFAULT_TERM;
     apply(q);
+    // (One course and nothing of yours yet is a course page's "Plan Fall 2026 with it": the start of your own.)
+    linked = state.courses.length > 1 || own();
     return;
   }
   // /timetable/ or /timetable/?t=1271: the saved plan for that term (or the term being planned).
   const all = Plans.readPlans();
-  state.term = linked ?? Plans.chooseTerm(all, TERMS) ?? DEFAULT_TERM;
+  state.term = term ?? Plans.chooseTerm(all, TERMS) ?? DEFAULT_TERM;
   apply(new URLSearchParams(all?.terms[state.term] ?? ''));
   persist = true;
 }
@@ -195,9 +201,13 @@ function compute(term, entries, prefs) {
 let timer = 0;
 let busyTimer = 0;
 function update({ keepView = false, initial = false } = {}) {
-  if (!initial) persist = true;
+  if (!initial && !(linked && own())) {
+    persist = true;
+    linked = false;
+  }
   said('');
   save();
+  renderLinked();
   renderChips();
   clearTimeout(timer);
   timer = setTimeout(() => go(keepView), 80);
@@ -326,6 +336,7 @@ box.addEventListener('paste', async (e) => {
     return classes.filter((n) => own.has(n));
   });
   persist = true;
+  linked = false;
   if (term !== state.term) {
     save();
     state.term = term;
@@ -338,6 +349,23 @@ box.addEventListener('paste', async (e) => {
   syncControls();
   update();
   said(`Your ${termName(term)} schedule: ${plural(state.courses.length, 'course')}${kept.length ? ', each in the section you’re in. Unlock one under Sections to see what else fits' : ''}.`);
+});
+/** About a timetable opened from a link: whose it is, and the way back to yours (or to a blank one). */
+function renderLinked() {
+  const el = $('pl-linked');
+  el.hidden = !linked;
+  if (!linked) return;
+  const back = `/timetable/?t=${state.term}`;
+  el.innerHTML = own()
+    ? `From a link. Yours is safe, and changes to this one aren’t kept. <a href="${back}">Back to yours</a> <button type="button" class="pl-link" id="pl-keep">Keep this one instead</button>`
+    : `From a link. Change something and it’s yours. <a href="${back}">Start your own</a>`;
+}
+$('pl-linked').addEventListener('click', (e) => {
+  if (!e.target.closest('#pl-keep')) return;
+  persist = true;
+  linked = false;
+  save();
+  renderLinked();
 });
 /** A line under the courses about what just went in, until the next change to them. */
 function said(text) {
@@ -366,7 +394,7 @@ function renderChips() {
   $('pl-intro').hidden = $('pl-paste').hidden = state.courses.length > 0;
   const full = state.courses.length >= MAX;
   box.disabled = full;
-  box.placeholder = full ? '8 courses: the most it takes' : state.courses.length ? 'Add another' : 'cs 136, math 138…';
+  box.placeholder = full ? '8 is the most' : state.courses.length ? 'Add another' : 'cs 136, math 138…';
 }
 $('pl-chips').addEventListener('click', (e) => {
   const b = e.target.closest('[data-remove]');
@@ -423,8 +451,11 @@ root.addEventListener('click', (e) => {
     // The other term's own plan if there is one; otherwise these courses, tried in that term.
     const saved = Plans.readPlans()?.terms[t.dataset.term];
     state.term = t.dataset.term;
-    if (saved && Plans.codesOf(saved).length) apply(new URLSearchParams(saved));
-    else state.prefs.locks = [];
+    if (saved && Plans.codesOf(saved).length) {
+      apply(new URLSearchParams(saved));
+      persist = true;
+      linked = false;
+    } else state.prefs.locks = [];
     termFile(state.term).then((d) => (files.get(state.term).done = d)).catch(() => {});
     syncControls();
     update();

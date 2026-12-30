@@ -103,7 +103,9 @@
 .pl-day { position: relative; height: calc(var(--span) * var(--ppm)); background: repeating-linear-gradient(to bottom, var(--rule) 0 1px, transparent 1px calc(60 * var(--ppm))) var(--card); border-bottom: 1px solid var(--rule); }
 .pl-hours .pl-day { background: none; border: 0; }
 .pl-hours span { position: absolute; right: 0.35rem; top: calc((var(--s) - var(--lo)) * var(--ppm) + 2px); font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
-.pl-blk { position: absolute; left: 1px; right: 1px; top: calc((var(--s) - var(--lo)) * var(--ppm) + 1px); height: calc((var(--e) - var(--s)) * var(--ppm) - 2px); overflow: hidden; text-align: left; padding: 0.15rem 0.35rem; border: 0; border-left: 4px solid var(--cc); border-radius: 5px; background: color-mix(in srgb, var(--cc) 17%, var(--card)); cursor: pointer; font-size: 0.8rem; line-height: 1.2; }
+.pl-blk { position: absolute; left: 1px; right: 1px; top: calc((var(--s) - var(--lo)) * var(--ppm) + 1px); height: calc((var(--e) - var(--s)) * var(--ppm) - 2px); overflow: hidden; text-align: left; padding: 0.15rem 0.35rem; border: 0; border-left: 4px solid var(--cc); border-radius: 5px; background: color-mix(in srgb, var(--cc) 17%, var(--card)); cursor: pointer; }
+/* (Past ".pl button", which gives every button the page's font: at its line height a 50-minute class cut its second line.) */
+.pl .pl-blk { font-size: 0.8rem; line-height: 1.25; }
 .pl-blk b { font-stretch: 75%; font-size: 0.86rem; }
 .pl-blk em { font-style: normal; font-size: 0.78rem; }
 .pl-blk span { display: block; color: var(--muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -115,7 +117,7 @@
 .pl-blocking .pl-col .pl-day { cursor: crosshair; touch-action: none; outline: 2px dashed var(--muted); outline-offset: 1px; }
 @media (max-width: 40rem) {
   .pl-grid { grid-template-columns: 2.3rem repeat(var(--n), minmax(0, 1fr)); gap: 0 2px; }
-  .pl-blk { padding: 0.1rem 0.2rem; font-size: 0.7rem; border-left-width: 3px; }
+  .pl .pl-blk { padding: 0.1rem 0.2rem; font-size: 0.7rem; line-height: 1.2; border-left-width: 3px; }
   .pl-blk b { font-size: 0.72rem; display: block; }
   .pl-blk em { font-size: 0.66rem; color: var(--muted); }
   .pl-hours span { font-size: 0.64rem; right: 0.15rem; }

@@ -885,27 +885,40 @@ export function termIndexPage({ cat, gradCatalogs, subjects, builtAt, version })
 }
 
 /**
- * The home page: what uwloo is and what its two planners do, the box to search it with, the term people are choosing for
- * (its next dates, and the four things they ask for most, each with how many courses there are), a few of the other
- * things here in a word or three, every subject, then the calendars. app.js shows what's yours under the term (.yours).
- * now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}] (termpages.mjs).
+ * One of the home page's two pictures: the tool itself, with a real plan open in it (examples.mjs, homeShots). By day and
+ * by night (style.css shows the one that's on, and only that one is fetched), and a narrower one for a phone. The picture
+ * opens the plan it shows (data-eg), or the visitor's own once they have one (app.js); its name opens the tool.
  */
-export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, now = null, dates = '', picks = [] }) {
+const homeShot = ({ tool, href, eg, name, says, alt, day, night }) =>
+  `<figure class="shot shot-${tool}"><a href="${href}" data-eg="${esc(eg)}">${[
+    ['day', day],
+    ['night', night],
+  ]
+    .map(([when, x]) => `<picture class="${when}"><source media="(max-width: 48rem)" srcset="${x.phone.src}" width="${x.phone.w}" height="${x.phone.h}"><img src="${x.wide.src}" width="${x.wide.w}" height="${x.wide.h}" alt="${esc(alt)}" loading="lazy"></picture>`)
+    .join('')}</a><figcaption><a href="${href}">${name}</a> ${says}</figcaption></figure>`;
+
+/**
+ * The home page: the box to search with, its two planners as they are (homeShot), the term people are choosing for (its
+ * next dates, and the four things they ask for most, each with how many courses there are), a few of the other things
+ * here in a word or three, every subject, then the calendars. app.js shows what's yours under the term (.yours).
+ * shots: homeShots(); now: {term, name, href}; dates: that term's next ones, in words; picks: [{href, label, n}]
+ * (termpages.mjs).
+ */
+export function homePage({ current, catalogs, gradCatalogs, groups, builtAt, version, shots = [], now = null, dates = '', picks = [] }) {
   const n = (x) => x.toLocaleString('en-CA');
   const facs = groups.filter((g) => g.subjects.length);
   const body = `<div class="hello">
-<div>
-<h1>Every Waterloo Course in One Place</h1>
-<p class="lede"><span><a href="/timetable/">Timetable</a> finds every schedule that fits.</span> <span><a href="/pathways/">Pathways</a> shows what’s left in your degree.</span></p>
+<div class="home-find">
+<h1 class="vh">Every Waterloo Course in One Place</h1>
 <form class="go" action="/" role="search">
   <label class="vh" for="home-q">A course code, a title, or what it’s about</label>
   <input id="home-q" name="q" placeholder="cs 135, calculus, film…" autocomplete="off" autocapitalize="none" spellcheck="false" role="combobox" aria-controls="results" aria-expanded="true" autofocus>
   <button type="submit">Search</button>
 </form>
 <ol id="results" class="results" role="listbox" aria-label="Matching courses"></ol>
-<p class="tip">One search shows open seats, who teaches it, how hard it is and what it unlocks.</p>
 </div>
-<div>
+${shots.map(homeShot).join('\n')}
+<div class="home-now">
 ${
   now
     ? `<h2 class="now-h"><a href="${esc(now.href)}">${esc(now.name)}</a></h2>
@@ -914,6 +927,7 @@ ${dates ? `<p class="t now-d">${dates.split(/(?<=\.) /).map((x) => `<span>${esc(
     : ''
 }
 <p class="yours"${now ? ` data-term="${esc(now.term)}" data-name="${esc(now.name)}"` : ''} hidden></p>
+</div>
 <nav class="home-links" aria-label="Also on uwloo">${[
     ['/changes/', 'Senate’s calendar changes'],
     ['/programs/combinations/', 'Invalid combos'],
@@ -924,7 +938,6 @@ ${dates ? `<p class="t now-d">${dates.split(/(?<=\.) /).map((x) => `<span>${esc(
   ]
     .map(([to, name]) => `<a href="${to}">${name}</a>`)
     .join(' ')}</nav>
-</div>
 </div>
 <div class="home-grid">
 <div class="home-sub"><h2 id="subjects">Courses by Subject</h2>${facs.length > 1 ? `<nav class="home-fac" aria-label="Faculties">${facs.map((g) => `<a href="#g-${g.key}">${esc(g.name)}</a>`).join('')}</nav>` : ''}</div>

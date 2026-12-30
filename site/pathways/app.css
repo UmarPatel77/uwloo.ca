@@ -111,9 +111,10 @@
 
 /* the grid */
 .pw-gridwrap { position: relative; overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--card); }
-.pw-grid { border-collapse: collapse; width: 100%; min-width: 46rem; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+/* (Not collapsed: the terms' column stays put as the rest slides, and painted over every few lines between terms.) */
+.pw-grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 46rem; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
 .pw-grid th, .pw-grid td { border-bottom: 1px solid var(--rule); padding: 0; }
-.pw-grid thead th { font-size: 0.78rem; color: var(--muted); font-weight: 600; padding: 0.35rem 0.4rem; text-align: left; background: var(--soft); position: sticky; top: 0; }
+.pw-grid thead th { font-size: 0.78rem; line-height: 1.25rem; color: var(--muted); font-weight: 600; padding: 0.3125rem 0.4rem; text-align: left; background: var(--soft); position: sticky; top: 0; }
 .pw-grid tbody th { text-align: left; font-weight: 600; font-size: 0.86rem; padding: 0 0.55rem; white-space: nowrap; }
 /* The term column stays put while the courses scroll sideways, like a frozen column. */
 .pw-grid tbody th, .pw-grid thead th:first-child { position: sticky; left: 0; z-index: 2; background: var(--card); box-shadow: 1px 0 0 var(--rule); }
@@ -124,7 +125,12 @@
 .pw-kind:hover { border-color: var(--rule); }
 .pw-kind.c, .pw-kind.o { color: var(--muted); font-weight: 600; font-size: 0.82rem; }
 .pw-c { position: relative; border-left: 1px solid var(--rule); min-width: 5.3rem; }
-.pw-in { width: 100%; box-sizing: border-box; border: 0; background: transparent; padding: 0.55rem 0.35rem 0.65rem; font-size: 0.86rem; font-weight: 650; font-stretch: 87.5%; letter-spacing: -0.01em; text-transform: uppercase; }
+/* (Its height comes to whole pixels: in rows a fraction taller, the terms' column, which stays put, lost lines.) */
+.pw-in { display: block; width: 100%; box-sizing: border-box; border: 0; background: transparent; padding: 0.5625rem 0.35rem 0.625rem; letter-spacing: -0.01em; text-transform: uppercase; }
+/* (Past ".pw input", which gives every box the page's font.) As narrow as codes are everywhere else, so the longest
+   ("THPERF 364", "EASIA 262R") isn't cut off in the narrowest cell. */
+.pw .pw-in { font-size: 0.88rem; font-weight: 650; font-stretch: 75%; line-height: 1.1875rem; }
+@media (pointer: coarse) { .pw .pw-in { line-height: 1.375rem; } } /* a finger needs the taller row */
 .pw-in::placeholder { color: transparent; }
 .pw-in:focus { outline: 2px solid var(--ink); outline-offset: -2px; background: var(--card); }
 .pw-c.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); }
@@ -547,7 +553,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
 .pw-gr { position: absolute; right: 0.22rem; bottom: 0.14rem; font-size: 0.64rem; font-weight: 750; line-height: 1; padding: 0.06rem 0.2rem; border-radius: 3px; background: var(--soft); color: var(--ink); pointer-events: none; font-variant-numeric: tabular-nums; }
 .pw-gr.fail { background: color-mix(in srgb, var(--bad) 18%, var(--card)); color: var(--bad); }
 .pw-gr.wait { background: color-mix(in srgb, var(--warn) 18%, var(--card)); color: var(--warn); }
-.pw-c.graded .pw-in { padding-top: 0.45rem; padding-bottom: 0.75rem; }
+.pw-c.graded .pw-in { padding-top: 0.4375rem; padding-bottom: 0.75rem; }
 .pw-c.graded .pw-in:focus ~ .pw-gr { display: none; }
 .pw-tavg { display: inline-block; margin-left: 0.35rem; font-size: 0.72rem; font-weight: 700; padding: 0 0.25rem; border-radius: 3px; background: var(--soft); }
 .pw-row.coop .pw-c { background: color-mix(in srgb, var(--soft) 55%, transparent); }
@@ -602,7 +608,7 @@ ol.pw-exitems { list-style: decimal; padding-left: 1.4rem; }
   .pw-gridwrap { overflow: visible; border: 1px solid #999; }
   .pw-grid { min-width: 0; font-size: 8.5pt; }
   .pw-grid thead th, .pw-grid tbody th { position: static; box-shadow: none; }
-  .pw-in { padding: 0.25rem 0.2rem; }
+  .pw .pw-in { padding: 0.25rem 0.2rem; font-size: inherit; line-height: 1.35; }
   .pw-row { break-inside: avoid; }
   .pw-side { display: block; margin-top: 0.8rem; }
   .pw-box { margin-bottom: 0.6rem; }

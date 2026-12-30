@@ -407,6 +407,18 @@ const shareable = ({ explore, exorder, exview, exfac, ...s }) => ({ ...s, rows: 
 let state = null;
 const hash = location.hash.slice(1);
 const fromHash = hash && !/^(?:add|show|course|grad|away)=|^(?:browse|grad|away|cpa)$/.test(hash) ? decode(hash) : null;
+// A plan opened from a link (someone else's, or the one pictured on the home page) is looked at first. It's saved here
+// once you change something in it, unless this browser has a plan of your own: then only when you say to keep it
+// (linkedHtml), so a link never writes over your plan. {own: yours or null, first: the link's plan as first drawn}
+let linked = fromHash ? { own: ownPlan(), first: null } : null;
+function ownPlan() {
+  try {
+    const s = cleanState(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+    return s && (s.plans.length || s.pre?.length || s.rows.some((r) => r.c?.some(Boolean))) ? s : null;
+  } catch {
+    return null;
+  }
+}
 if (fromHash) state = fromHash;
 else {
   try {
@@ -500,15 +512,37 @@ addEventListener('hashchange', () => {
     history.replaceState(null, '', location.pathname);
     return openAway(away.school, away.q);
   }
+  if (!/^(?:show|add)=/.test(h)) {
+    // A plan's link, followed from here: read the way any is.
+    if (decode(h)) location.reload();
+    return;
+  }
   const s = decodeURIComponent(h.replace(/^(?:show|add)=/, ''));
-  if (!/^(?:show|add)=/.test(h) || !bySlug.has(s)) return;
+  if (!bySlug.has(s)) return;
   history.replaceState(null, '', location.pathname);
   if (h.startsWith('add=')) addPlan(s);
   else openPanel(s);
 });
-if (hash) history.replaceState(null, '', location.pathname);
+// (A plan being looked at keeps its link in the address, so a reload shows it again.)
+if (hash && !linked) history.replaceState(null, '', location.pathname);
 
+/** The plan from the link is yours from now on: saved like any other, with its link gone from the address. */
+function keepLinked() {
+  linked = null;
+  history.replaceState(null, '', location.pathname);
+}
+/** Whether something in the link's plan has changed since it was opened (browsing the plans below isn't a change). */
+function linkedChanged() {
+  const { explore, exorder, exview, exfac, dir, cut, ...plan } = state;
+  const now = JSON.stringify(plan);
+  linked.first ??= now;
+  return now !== linked.first;
+}
 function save() {
+  if (linked) {
+    if (!linkedChanged() || linked.own) return;
+    keepLinked();
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {}
@@ -927,6 +961,7 @@ function render() {
   // Cells whose prerequisites weren't met, to flash the ones the change settles (a course added before them).
   const unmet = new Set();
   (A?.flags ?? []).forEach((row, i) => row?.forEach((f, j) => f?.issues.some((x) => x[2] === 'pre' && x[0] === 'bad') && unmet.add(`${i},${j},${f.code}`)));
+  if (linked && linkedChanged() && !linked.own) keepLinked();
   analyze();
   root.classList.toggle('begun', state.plans.length > 0);
   const focus = document.activeElement?.closest?.('[data-r]');
@@ -1013,6 +1048,13 @@ function streamsHtml() {
     })
     .join('');
 }
+/** About a plan opened from a link: whose it is, and the way back to yours (or to a blank one). */
+function linkedHtml() {
+  if (!linked) return '';
+  return linked.own
+    ? '<p class="pw-offer pw-linked"><span>This plan is from a link. Yours is safe, and changes to this one aren’t kept.</span> <button type="button" class="pw-linkbtn" data-act="mine">Back to yours</button> <button type="button" class="pw-linkbtn" data-act="keep">Keep this one instead</button></p>'
+    : '<p class="pw-offer pw-linked"><span>This plan is from a link. Change something and it’s yours.</span> <button type="button" class="pw-linkbtn" data-act="mine">Start your own</button></p>';
+}
 function plansHtml() {
   const chips = A.plans
     .map((p, k) => {
@@ -1082,7 +1124,7 @@ ${codes.length ? `<p class="t">New codes: ${more(codes, 10, (it) => `${esc(fmt(i
 <form class="pw-addplan" id="pw-addplan" autocomplete="off"><label class="vh" for="pw-pq">Add a plan</label><div class="pw-pqbox"><input id="pw-pq" placeholder="${esc(planType ? `Search ${kindName(planType).toLowerCase()}, or pick from the list` : A.plans.length ? 'Add a minor, option, specialization…' : 'Your major: math/cpa, cs, afm…')}" role="combobox" aria-expanded="false" aria-controls="pw-psugg" aria-autocomplete="list" spellcheck="false"><div class="pw-pop">${kindChips()}<ul id="pw-psugg" class="pw-sugg" role="listbox" hidden></ul></div></div></form>
 <p class="pw-stilltease"><button type="button" class="pw-linkbtn" data-act="still">Browse them all ↓</button> <span class="t" id="pw-extease">${esc(exTease)}</span></p>
 ${barHtml()}</div>
-<div class="pw-do">${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill" title="Every course your plans require goes in its year, and you pick where there’s a choice; or the whole degree, in the fewest courses">Fill in courses…</button> <button type="button" class="pw-findbtn" data-act="find" title="Courses that would count toward what your plans still need">Find courses…</button> <button type="button" class="pw-findbtn" data-act="away" title="An exchange term, or a course at another university on a Letter of Permission: what Waterloo has counted before, and what it would fill in your plans. Also the CPA’s courses">Exchange…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="A field your program doesn’t cover (astrophysics, music theory, machine learning): its deep courses you can reach from where you are, and what each needs first">Explore a field…</button></p>' : ''}
+<div class="pw-do">${linkedHtml()}${A.plans.length ? '<p class="pw-acts"><button type="button" class="pw-fillbtn" data-act="fill" title="Every course your plans require goes in its year, and you pick where there’s a choice; or the whole degree, in the fewest courses">Fill in courses…</button> <button type="button" class="pw-findbtn" data-act="find" title="Courses that would count toward what your plans still need">Find courses…</button> <button type="button" class="pw-findbtn" data-act="away" title="An exchange term, or a course at another university on a Letter of Permission: what Waterloo has counted before, and what it would fill in your plans. Also the CPA’s courses">Exchange…</button> <button type="button" class="pw-findbtn pw-deepbtn" data-act="deep" title="A field your program doesn’t cover (astrophysics, music theory, machine learning): its deep courses you can reach from where you are, and what each needs first">Explore a field…</button></p>' : ''}
 ${undo ? `<p class="pw-offer" role="status"><span>${undo.text ? esc(undo.text) : `Added ${plural(undo.n, 'course')} from ${undo.names.length > 2 ? `${undo.names.length} plans` : esc(undo.names.join(' and '))}.`}</span> <button type="button" class="pw-linkbtn" data-act="undo">Undo</button></p>` : offered ? `<p class="pw-offer" role="status"><span>Added <b>${esc(offered.n)}</b>.</span>${coop} <button type="button" class="pw-fillbtn" data-act="fill" data-only="${esc(offered.s)}">Fill in its courses</button> <button type="button" class="pw-linkbtn" data-act="nooffer">Not now</button></p>` : ''}
 ${majorAsk()}
 ${deg ? `<p class="pw-hint">Add the <button type="button" class="pw-linkbtn" data-plan="${esc(deg.s)}">${esc(deg.n)}</button> too, for the degree’s own rules.</p>` : ''}
@@ -1182,7 +1224,7 @@ function gridHtml() {
       const next = { s: 'co-op', c: 'off', o: 'study' }[r.k];
       const kind = `<button type="button" class="pw-kind ${esc(r.k)}" data-kind="${i}" aria-label="${esc(`${E.termName(term)}: ${{ s: `study term ${A.lv[i]}`, c: 'co-op work term', o: 'off' }[r.k]}. Make it ${next}`)}" title="Click to make it ${next}">${esc(label)}</button>`;
       const n = r.c.filter(Boolean).length;
-      const u = r.c.filter(Boolean).reduce((sum, c) => sum + (C[c]?.[1] ?? 0.5), 0);
+      const u = E.termLoad(r.c, C).units; // (PD courses and work-term reports carry none)
       const avg = average(A.graded.filter((x) => x.row === i));
       const avgHtml = avg ? `<span class="pw-tavg" title="Term average, over ${plural(avg.n, 'graded course')}">${pct(avg.avg)}</span>` : '';
       if (r.k === 'o') return `<tr class="pw-row off"><th scope="row">${esc(E.termName(term))}</th><td class="pw-lv">${kind}</td><td colspan="${SLOTS}" class="pw-note">Off</td><td></td></tr>`;
@@ -1932,9 +1974,10 @@ function drawLinks() {
     (l.kind === 'pre' ? a : b).classList.add(l.kind === 'pre' ? 'lk-pre' : 'lk-post');
     const ra = a.getBoundingClientRect();
     const rb = b.getBoundingClientRect();
-    const x1 = ra.left + ra.width / 2 - base.left;
+    // (Right of the middle, so a line down a column runs beside its codes, not through them.)
+    const x1 = ra.left + ra.width * 0.7 - base.left;
     const y1 = ra.bottom - base.top - 3;
-    const x2 = rb.left + rb.width / 2 - base.left;
+    const x2 = rb.left + rb.width * 0.7 - base.left;
     const y2 = rb.top - base.top + 3;
     const bend = Math.max(10, Math.min(46, (y2 - y1) / 2));
     paths.push(`<path class="${l.kind}" d="M${x1.toFixed(1)} ${y1.toFixed(1)} C${x1.toFixed(1)} ${(y1 + bend).toFixed(1)}, ${x2.toFixed(1)} ${(y2 - bend).toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}"/><circle class="${l.kind}" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="2.6"/><circle class="${l.kind}" cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="2.6"/>`);
@@ -3617,6 +3660,12 @@ app.addEventListener('click', async (e) => {
     if (pre?.length) state.pre = pre;
     selected = null;
     undo = null;
+    render();
+  } else if (act === 'mine') {
+    history.replaceState(null, '', location.pathname);
+    location.reload();
+  } else if (act === 'keep') {
+    keepLinked();
     render();
   } else if (act === 'link') {
     const url = `${location.origin}${location.pathname}#${encode(shareable(state))}`;

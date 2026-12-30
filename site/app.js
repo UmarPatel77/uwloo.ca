@@ -306,13 +306,27 @@ import(`/timetable/plans.js${new URL(import.meta.url).search}`)
     addEventListener('pageshow', (e) => {
       if (!e.persisted) return;
       Plans.paintCount();
+      paintHome(Plans);
       box?.repaint?.();
     });
   })
   .catch(() => {});
 
+/** The home page's two pictures: each opens the plan it's of, or yours once this browser has one. */
+function paintShots(Plans) {
+  const pw = pathwaysGrid();
+  const yours = {
+    '/timetable/': Object.values(Plans.readPlans()?.terms ?? {}).some((qs) => Plans.codesOf(qs).length),
+    '/pathways/': Boolean(pw && (pw.where.size || pw.plans.size)),
+  };
+  for (const a of document.querySelectorAll('[data-eg]')) {
+    a.dataset.own ??= a.getAttribute('href');
+    a.href = yours[a.dataset.own] ? a.dataset.own : a.dataset.eg;
+  }
+}
 /** The home page, under the term: what's in your timetable for it and in your Pathways, once there's something. */
 function paintHome(Plans) {
+  paintShots(Plans);
   const line = document.querySelector('.yours');
   if (!line) return;
   const { term, name } = line.dataset;

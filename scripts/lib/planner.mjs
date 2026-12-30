@@ -186,6 +186,7 @@ export function plannerPage({ terms, builtAt, version }) {
   <ul id="pl-sugg" class="pl-sugg" role="listbox" aria-label="Matching courses" hidden></ul>
 </form>
 <ul class="pl-chips" id="pl-chips" aria-label="Your courses"></ul>
+<p class="pl-said" id="pl-linked" hidden></p>
 <p class="pl-said" id="pl-said" role="status" hidden></p>
 <p class="t pl-pick" id="pl-paste">Already enrolled? Paste your class schedule page from Quest in the box.</p>
 <p class="pl-pick"><a id="pl-pick" href="/${termSlug(last.term)}/">Find a course to add</a></p>
