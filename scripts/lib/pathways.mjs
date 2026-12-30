@@ -19,6 +19,7 @@
 //   ran: {from, n, c: {CODE: bits}}: which of the n terms from `from` each course ran in, for the ones that don't run
 //     every year in each season they run (ranBits): every other Fall, new, stopped. engine.js's expected().
 //   seasons: [Fall, Winter, Spring] terms with sections in the last 4 academic years, plus any published term
+import { deliveryOf } from './online.mjs';
 import { FACULTY } from './opendata.mjs';
 import { giveNote, shell } from './render.mjs';
 import { codesIn, esc, find, findAll, fmtCode, norm, parseHtml, textOf } from './requisites.mjs';
@@ -711,7 +712,7 @@ const oldTitle = (r) => r?.od?.title ?? r?.ug?.latest.title ?? r?.arch?.latest.t
  * undergraduate catalog (its courses); schedules: code → {terms}; published: {term: Set of codes} (this term
  * and next, from Open Data); curTerm: e.g. '1269'; years: [{year, label, file}] for every calendar with programs.
  */
-export function pathwaysData({ programs, combos, catalog, schedules, published = {}, curTerm, retired = new Map(), years = [], faculty = new Map() }) {
+export function pathwaysData({ programs, combos, catalog, schedules, published = {}, curTerm, retired = new Map(), years = [], faculty = new Map(), listings = new Map() }) {
   const from = String(Number(curTerm) - 40); // four academic years back
   const courses = {};
   // The terms of the window, oldest first: four years back to the last term with a published schedule.
@@ -793,7 +794,27 @@ export function pathwaysData({ programs, combos, catalog, schedules, published =
   }
   // Without Open Data there's no map: the app checks faculty averages by hand then.
   const sf = Object.fromEntries([...votes].map(([subj, v]) => [subj, [...v].sort((a, b) => b[1] - a[1])[0][0]]));
-  return { cat: catalog.label, term: curTerm, year: catalog.start ?? null, years, courses, programs: list, sf, ran: { from, n: window.length, c: ran } };
+  return { cat: catalog.label, term: curTerm, year: catalog.start ?? null, years, courses, programs: list, sf, ran: { from, n: window.length, c: ran }, on: onlineTerms(listings, courses) };
+}
+
+/**
+ * How a course can be taken online in each term whose listing is out: {term: {code: 1 only online, 2 online or in
+ * person}}. One that isn't there runs in person, if it runs.
+ */
+export function onlineTerms(listings, courses) {
+  const out = {};
+  for (const [term, doc] of listings) {
+    const at = {};
+    for (const [code, x] of Object.entries(doc.courses ?? {})) {
+      if (!courses[code]) continue;
+      const kind = (x.s ?? []).some((s) => s[0].startsWith('LEC ')) ? 'LEC ' : (x.s?.[0]?.[0] ?? '').slice(0, 4);
+      const main = (x.s ?? []).filter((s) => s[0].startsWith(kind));
+      const on = main.filter((s) => deliveryOf(s[2]) === 'online').length;
+      if (on) at[code] = on === main.length ? 1 : 2;
+    }
+    if (Object.keys(at).length) out[term] = at;
+  }
+  return out;
 }
 
 // ---------------- averages, breadth, and units by level ----------------

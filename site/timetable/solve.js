@@ -32,6 +32,7 @@ export const maskText = (mask) => DAYS.filter((_, i) => mask & (1 << i)).join(''
  * One section from a term file, [comp, sec, assoc, class, cap, enrolled, meets, more], with meets as
  * [days, start, end] (weekly, the term's usual weeks), [days, start, end, from, to] (weekly, other weeks) or
  * [days, start, end, date] (one day). Times are minutes after midnight.
+ * on: 'online', 'part' (part of it is) or ''.
  *
  * A test's one-day meeting becomes {one: true}: it may overlap a class, at a cost. Other one-day meetings (labs
  * on given dates, say) are gathered by weekday and time into {dates: [...]}: they're classes, on those dates only.
@@ -60,7 +61,8 @@ export function readSection(row, term = {}) {
     meets.push(d);
   }
   const full = Number.isFinite(cap) && cap > 0 && Number.isFinite(enrl) && enrl >= cap;
-  return { comp, sec, assoc, cls, cap, enrl, meets, full, online: !meets.length, no: more?.n ?? null, rel: more?.r ?? null };
+  const on = ['', 'online', 'part'][more?.o ?? 0] ?? '';
+  return { comp, sec, assoc, cls, cap, enrl, meets, full, on, no: more?.n ?? null, rel: more?.r ?? null };
 }
 
 /** Two meetings at the same time on a shared day, in weeks that overlap (on a shared date, for dated ones). */
@@ -141,7 +143,7 @@ export function buildCourse(code, entry, term = {}, prefs = DEFAULTS) {
     const kindRel = comp === kinds[0] ? [] : [...new Set(all.filter((s) => s.comp === kinds[0]).flatMap((s) => s.rel ?? []))].filter((n) => all.some((s) => s.comp === comp && s.sec === n));
     const groups = new Map();
     for (const s of list) {
-      const key = `${s.assoc}|${(s.no ?? []).join()}|${(s.rel ?? []).join()}|${kindRel.includes(s.sec) ? s.sec : ''}|${s.meets.map((m) => `${m.mask},${m.s},${m.e},${m.from},${m.to}`).join(';')}`;
+      const key = `${s.assoc}|${s.on}|${(s.no ?? []).join()}|${(s.rel ?? []).join()}|${kindRel.includes(s.sec) ? s.sec : ''}|${s.meets.map((m) => `${m.mask},${m.s},${m.e},${m.from},${m.to}`).join(';')}`;
       if (!groups.has(key)) groups.set(key, { code, comp, assoc: s.assoc, no: s.no, rel: s.rel, kindRel, meets: s.meets, sections: [] });
       groups.get(key).sections.push(s);
     }
@@ -203,39 +205,40 @@ function lunchFree(list) {
   return b - t >= need;
 }
 
-/** What one day costs: being on campus at all, on a day you wanted off, how long it is, no time for lunch. */
+/** What one day costs: being on campus at all, a class on a day you wanted off, how long it is, no time for lunch. */
 function dayCost(list, bit, p) {
   if (!list.length) return 0;
   let c = 0;
   if (p.off & bit) c += W.dayOff;
-  c += p.fewerDays ? W.day : W.dayBase; // a trip to campus costs a little even when days don’t matter much
   let lo = Infinity;
   let hi = -Infinity;
-  for (const [s, e] of list) {
+  let there = false;
+  for (const [s, e, home] of list) {
     if (s < lo) lo = s;
     if (e > hi) hi = e;
+    if (!home) there = true;
   }
+  // A trip to campus costs a little even when days don’t matter much; a day of online classes isn’t one.
+  if (there) c += p.fewerDays ? W.day : W.dayBase;
   c += (hi - lo) * (p.compact ? W.span : W.spanSoft);
   if (p.lunch && !lunchFree(list)) c += W.lunch;
   return c;
 }
 
-/** A timetable's numbers: days on campus, first start, last finish, time between classes, full sections. */
+/** A timetable's numbers: days on campus (not ones with only online classes), first start, last finish, time between classes, full sections. */
 export function metrics(picks) {
   const days = DAYS.map(() => []);
   const tests = [];
   for (const pk of picks)
     for (const m of pk.opt.meets) {
       if (m.one) tests.push({ ...m, pick: pk });
-      else for (let d = 0; d < 7; d++) if (m.mask & (1 << d)) days[d].push([m.s, m.e]);
+      else for (let d = 0; d < 7; d++) if (m.mask & (1 << d)) days[d].push([m.s, m.e, pk.opt.section.on === 'online']);
     }
   let gaps = 0;
   let first = Infinity;
   let last = -Infinity;
-  let used = 0;
   for (const list of days) {
     if (!list.length) continue;
-    used++;
     list.sort((a, b) => a[0] - b[0]);
     let t = list[0][0];
     for (const [s, e] of list) {
@@ -248,14 +251,14 @@ export function metrics(picks) {
   // Each test or one-day meeting that overlaps another pick's class or test: [meeting, the pick it overlaps].
   for (const t of tests) t.over = picks.find((pk) => pk !== t.pick && pk.opt.meets.some((m) => clash(t, m))) ?? null;
   return {
-    days: used,
+    days: days.filter((l) => l.some((x) => !x[2])).length,
     dayMask: days.reduce((m, l, i) => (l.length ? m | (1 << i) : m), 0),
-    first: used ? first : null,
-    last: used ? last : null,
+    first: Number.isFinite(first) ? first : null,
+    last: Number.isFinite(last) ? last : null,
     gaps,
     full: picks.filter((p) => p.opt.section.full).length,
     overlaps: tests.filter((t) => t.over).length,
-    online: picks.filter((p) => p.opt.section.online).length,
+    online: picks.filter((p) => p.opt.section.on === 'online').length,
     tests: tests.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.s - b.s)),
   };
 }
@@ -307,11 +310,12 @@ export function solve(courses, prefs = DEFAULTS, { keep = 60, budget = 4_000_000
       }
   };
   const place = (o) => {
+    const home = o.section.on === 'online';
     let mask = 0;
     for (const m of o.meets) {
       placed.push(m);
       if (!m.one) {
-        for (let d = 0; d < 7; d++) if (m.mask & (1 << d)) days[d].push([m.s, m.e]);
+        for (let d = 0; d < 7; d++) if (m.mask & (1 << d)) days[d].push([m.s, m.e, home]);
         mask |= m.mask;
       }
     }

@@ -95,8 +95,8 @@
 .pl-arrow:disabled { opacity: 0.35; cursor: default; }
 .pl-which { font-size: 1.15rem; min-width: 9.5rem; text-align: center; }
 .pl-link { border: 0; background: none; text-decoration: underline; cursor: pointer; color: var(--muted); padding: 0; }
-.pl-sum { margin: 0; display: flex; flex-wrap: wrap; gap: 0.3rem; flex: 1 1 18rem; }
-.pl-sum span { background: var(--soft); border-radius: 999px; padding: 0.15rem 0.65rem; font-size: 0.9rem; white-space: nowrap; }
+.pl-sum { margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem; flex: 1 1 18rem; }
+.pl-sum span { background: var(--soft); border-radius: 999px; padding: 0.15rem 0.55rem; font-size: 0.87rem; white-space: nowrap; }
 
 /* the week */
 .pl-grid { display: grid; grid-template-columns: 3.1rem repeat(var(--n), minmax(0, 1fr)); gap: 0 4px; scroll-margin-top: calc(var(--bar) + 0.75rem); }
@@ -108,7 +108,7 @@
 /* (Past ".pl button", which gives every button the page's font: at its line height a 50-minute class cut its second line.) */
 .pl .pl-blk { font-size: 0.8rem; line-height: 1.25; }
 .pl-blk b { font-stretch: 75%; font-size: 0.86rem; }
-.pl-blk em { font-style: normal; font-size: 0.78rem; }
+.pl-blk em, .pl-blk em i { font-style: normal; font-size: 0.78rem; }
 .pl-blk span { display: block; color: var(--muted); font-size: 0.74rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A third line, for a class that's only on some dates: its full height, in a 50-minute class too. */
 .pl .pl-blk:has(span + span) { padding-block: 0; line-height: 1.2; }
@@ -121,8 +121,12 @@
 @media (max-width: 40rem) {
   .pl-grid { grid-template-columns: 2.3rem repeat(var(--n), minmax(0, 1fr)); gap: 0 2px; }
   .pl .pl-blk { padding: 0.1rem 0.2rem; font-size: 0.7rem; line-height: 1.2; border-left-width: 3px; }
-  .pl-blk b { font-size: 0.72rem; display: block; }
+  .pl-blk b { font-size: 0.72rem; }
   .pl-blk em { font-size: 0.66rem; color: var(--muted); }
+  .pl-blk em i { display: none; }
+  /* A whole line or none: a kind that doesn't fit under a name on two lines goes to a second column, out of sight. */
+  .pl .pl-blk { display: flex; flex-flow: column wrap; justify-content: center; align-content: flex-start; column-gap: 1rem; }
+  .pl-blk > * { width: 100%; }
   .pl-hours span { font-size: 0.64rem; right: 0.15rem; }
   /* A phone's day is as wide as a course's name: where it sits says when, and the sections below say it in words. */
   .pl-blk span { display: none; }
@@ -133,9 +137,11 @@
 /* What to take to Quest, under the week: each course's class numbers, then the buttons. */
 .pl-enrol { margin-top: 1rem; }
 .pl-nums { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 1.3rem; font-variant-numeric: tabular-nums; }
-.pl-nums li { white-space: nowrap; }
+/* (A number stays whole; a course with four of them can still turn the line.) */
+.pl-nums b, .pl-nums span { white-space: nowrap; }
 .pl-nums b { font-stretch: 75%; }
 .pl-nums span:not(.pl-dot) { font-weight: 700; }
+.pl-nums .onl { margin-left: 0.15rem; }
 .pl-oh .t { font-weight: 500; font-size: 0.9rem; margin-left: 0.3rem; }
 .pl-from { border: 1px solid var(--ink); background: var(--card); border-radius: 8px; padding: 0.35rem 0.8rem; font-weight: 700; cursor: pointer; }
 .pl-from:hover { background: var(--soft); }
@@ -198,6 +204,35 @@ tr.pl-flash td, tr.pl-flash th { background: color-mix(in srgb, var(--gold) 30%,
    so a change shows without scrolling. */
 @media (min-width: 68rem) {
   .rail .pl-head h1 { font-size: clamp(2.2rem, 13.5cqi, 3.9rem); margin: 0; line-height: 0.95; }
-  .rail .pl-pgrid label, .rail .pl-off { flex: 1 1 100%; }
   .sheet .pl-out { margin-top: 0; }
+  /* Eight courses and everything you can ask of a week, in sight together: a course to a line (its whole name is in its
+     tooltip and on its page), and the choices as close as they read well. */
+  .rail .pl-chips { gap: 0.2rem; }
+  .rail .pl-chip { flex: 1 1 100%; gap: 0 0.2rem; padding: 0.05rem 0 0.05rem 0.5rem; border-radius: 6px; }
+  .rail .pl-chip a { display: flex; gap: 0.35rem; align-items: baseline; }
+  .rail .pl-chip a b { flex: none; font-size: 0.97rem; }
+  .rail .pl-chip .onl { flex: none; align-self: center; font-size: 0.68rem; line-height: 1.35; }
+  .rail .pl-chip a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; }
+  .rail .pl-chip button { padding: 0.15rem 0.35rem; }
+  .rail .pl-pick, .rail .pl-prefs { margin-top: 0.55rem; }
+  .rail .pl-prefs { font-size: 0.92rem; }
+  .rail .pl-prefs[open] { padding-bottom: 0.65rem; }
+  .rail .pl-prefs summary { padding: 0.4rem 0 0.5rem; line-height: 1.4; }
+  .rail .pl-prefs summary .t { font-size: 0.86rem; }
+  .rail .pl-prefs select { padding: 0.2rem 0.25rem; }
+  .rail .pl-pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.6rem; }
+  .rail .pl-pgrid label { flex-direction: column; align-items: stretch; gap: 0.1rem; }
+  .rail .pl-off { grid-column: 1 / -1; }
+  .rail .pl-off button { padding: 0.18rem 0.4rem; }
+  .rail .pl-checks { display: grid; gap: 0.2rem; margin-top: 0.6rem; }
+  .rail .pl-busyrow { gap: 0.35rem 0.4rem; margin-top: 0.6rem; padding-top: 0.6rem; }
+  .rail .pl-busyform { display: contents; }
+  .rail .pl-busyform > span { margin-right: 0; }
+  .rail .pl-busyform select { font-size: 0.86rem; padding-inline: 0.1rem 0; }
+  .rail .pl-busyform button { padding: 0.15rem 0.6rem; }
+}
+/* (A wide rail has room for what each choice is beside it.) */
+@container rail (min-width: 22rem) {
+  .rail .pl-pgrid label { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .rail .pl-chip a span { font-size: 0.86rem; }
 }

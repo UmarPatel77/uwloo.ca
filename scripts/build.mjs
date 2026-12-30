@@ -26,6 +26,7 @@ import { available, entryPages, linksAboutPage, loadResources, publishFiles, res
 import { loadHistory } from './lib/history.mjs';
 import { archiveAppearances, mentionsOf, retiredCourses, retiredPage, retiredTitle } from './lib/retired.mjs';
 import { offeringsSection, termsWithData, yearOfTerm } from './lib/offerings.mjs';
+import { loadOnline, pastOnline } from './lib/online.mjs';
 import { loadSchedules } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
 import { gradAppearances, loadGradArchive, oldTermIndexPage, oldTermSubjectPage, oldTerms } from './lib/gradarchive.mjs';
@@ -294,6 +295,10 @@ async function main() {
     }
   }
   const through = [...odTerms.keys()].sort().at(-1);
+  // Which of those classes were online (data/online), or are (the listings).
+  const readOnline = await loadOnline();
+  const onlineThen = pastOnline({ read: readOnline, listings });
+  console.log(`Online classes: ${readOnline.size} past terms read`);
   console.log(`Past class schedules: ${schedules.size} courses, ${[...schedules.values()].filter((e) => Object.keys(e.terms ?? {}).length).length} with sections`);
   // Undergraduate calendars a course was likely in that uwloo doesn't host: from 1995–96 if the 1994–95 scan
   // has it, else from the year it first ran, to 2023–24.
@@ -344,7 +349,7 @@ async function main() {
       topics.set(code, own);
     }
   }
-  const topicsFor = (code, gone = false) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [], gone });
+  const topicsFor = (code, gone = false) => topicsSection(code, topics.get(code), { curTerm, official: official.get(code) ?? [], gone, onlineOf: (term, sec) => onlineThen(code, term, sec) });
   // Courses at other universities that count here (data/elsewhere, kept monthly by scripts/elsewhere.mjs):
   // Mathematics' and Engineering's exchange lists, Engineering's courses for clearing a failed first-year course,
   // Pharmacy's acceptable courses for PharmD admission, the college transfer guides and Athabasca's own decisions
@@ -510,7 +515,7 @@ async function main() {
           console.warn(`! Pathways: ${cat.label} programs skipped (${err.message})`);
         }
       }
-      const pw = pathwaysData({ programs, combos: byProgram, catalog: progCat, schedules, published, curTerm, retired, years, faculty: offerings?.faculty ?? new Map() });
+      const pw = pathwaysData({ programs, combos: byProgram, catalog: progCat, schedules, published, curTerm, retired, years, faculty: offerings?.faculty ?? new Map(), listings });
       {
         const fin = finishYear(pw.programs, { linesOf: (x) => kualiParts(programs.bySlug.get(x.s) ?? {}).flatMap((part) => part.l) });
         console.log(`Pathways ${progCat.label}: ${fin.cse} plans' complementary studies rules read, ${fin.waives} waiving CS breadth and depth`);
@@ -768,7 +773,7 @@ async function main() {
         beside: besideOf(code, course.subject),
         ugFirst,
         ugOlder: cat.level === 'grad' ? [] : ugOlderFor(code),
-        offerings: offeringsSection(code, schedules.get(code), { through }),
+        offerings: offeringsSection(code, schedules.get(code), { through, onlineOf: (t, sec) => onlineThen(code, t, sec) }),
         offeredTerms: termsWithData(schedules.get(code)),
         rating: flowLine(code, flow?.courses[code]),
         uwflow: flowSection(code, flow?.courses[code]),
@@ -804,7 +809,7 @@ async function main() {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
     const extra = topicsFor(r.code, true) + flowSection(r.code, flow?.courses[r.code], { stats: true }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || flow?.courses[r.code]?.top.length ? takedown(`/${slug(r.code)}/`, repo) : '');
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, onlineOf: (t, sec) => onlineThen(r.code, t, sec), through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;
@@ -1051,7 +1056,7 @@ async function main() {
         needs = needsKept.get(course);
       }
       const now = (live_?.[code] ?? []).filter((x) => !arranged(x, live_));
-      const meets = now.length ? meetings(now) : meetingsOfRows(rows);
+      const meets = now.length ? meetings(now) : meetingsOfRows(rows, (sec) => onlineThen(code, term, sec));
       const known_ = course ?? primary.get(code)?.course ?? null;
       const names = [...new Set((topics.get(code)?.get(term) ?? []).map((x) => x.t).filter(Boolean))];
       return {
@@ -1095,7 +1100,7 @@ async function main() {
   console.log(`Planner: ${planTerms.map((t) => `${t.name} (${t.courses} courses)`).join(', ') || 'no terms with sections'}`);
   pages.push(['about/links/index.html', linksAboutPage({ ...ctxBase, repo, meta: foundFile && { links: foundFile.links.length, courses: foundFor.size, generated: foundFile.generated } })]);
   // /topics/: every topics course's sections this term and the next few.
-  pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, now: nowTerm?.term, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources })]);
+  pages.push(['topics/index.html', topicsPage({ ...ctxBase, topics, curTerm, now: nowTerm?.term, onlineOf: onlineThen, titleOf, facultyOf: (c) => faculty(c, /^[A-Z]+/.exec(c)[0]), subjectName: nameOfSubject, sources: topicSources })]);
   sitemap.push('/topics/');
   // /exchange/: courses at other universities that have counted here, a page per university; /cpa/.
   if (away.schools.size) {

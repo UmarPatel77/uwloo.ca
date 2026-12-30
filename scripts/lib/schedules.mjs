@@ -1,6 +1,7 @@
 // Past class schedules, from WClasses (wclasses.vercel.app, by Marcus Chan, who said uwloo could): every
 // section it has of a course, Spring 2004 to early 2026, with enrolment, times and instructor. WClasses read
-// them from the Registrar's Schedule of Classes, which uwloo can't read itself (its robots.txt says no).
+// them from the Registrar's Schedule of Classes. (That still answers for old terms: scripts/online.mjs asks it which
+// classes were online.)
 //
 // Two ways in. A course in today's catalog: its WClasses page, one request for every term at once (the
 // page's data is in its __NEXT_DATA__). A course that's gone (that page says "not found"): WClasses' API,

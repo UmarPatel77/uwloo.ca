@@ -19,6 +19,7 @@ function event(pk, m, day, uid, stamp, term, weekly, except = []) {
     `DTEND;TZID=America/Toronto:${icsTime(day, m.e)}`,
     ...(weekly ? [`RRULE:FREQ=WEEKLY;BYDAY=${BYDAY.filter((_, d) => m.mask & (1 << d)).join(',')};UNTIL=${addDays(m.to, 1).replace(/-/g, '')}T045959Z`] : []),
     ...(except.length ? [`EXDATE;TZID=America/Toronto:${except.map((d) => icsTime(d, m.s)).join(',')}`] : []),
+    ...(s.on === 'online' ? ['LOCATION:Online'] : []),
     `DESCRIPTION:${icsText(`Class ${s.cls ?? ''}. https://uwloo.ca/${slug(pk.code)}/`)}`,
     'END:VEVENT',
   ];

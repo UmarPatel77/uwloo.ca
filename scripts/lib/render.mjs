@@ -6,6 +6,7 @@ import { dateFmt } from './fmt.mjs';
 import { linkNote, noteEmails, noteRules } from './classes.mjs';
 import { consentLine, contactFor, permissionSection, termConsent, termConsentWords, termLine, WHO } from './consent.mjs';
 import { split, stacks } from './layout.mjs';
+import { onlineIn, onlineTag } from './online.mjs';
 
 export const SITE = 'https://uwloo.ca';
 const FONTS = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap';
@@ -131,9 +132,14 @@ function stripHtml(strip, hint, sectionsByTerm, linked = new Set()) {
     const ran = known.filter((s) => s.state === 'on').length;
     const ahead = strip.filter((s) => s.future);
     const nextBits = ahead.map((s) => {
-      const n = sectionsByTerm.find((x) => x.term === s.term)?.list.filter((x) => x.comp === 'LEC').length;
+      const list = sectionsByTerm.find((x) => x.term === s.term)?.list ?? [];
+      const on = onlineIn(list);
+      const lecs = list.filter((x) => x.comp === 'LEC');
+      const n = lecs.length;
+      const k = lecs.filter((x) => on.get(x) === 'online').length;
+      const how = !k ? '' : k < n ? `, ${k} online` : n > 1 ? ', all online' : ', online';
       const name = termName(s.term);
-      if (s.state === 'on') return s.prelim ? `On ${name}’s preliminary schedule.` : n ? `${name} has ${plural(n, 'lecture section')}.` : `It’s on in ${name}.`;
+      if (s.state === 'on') return s.prelim ? `On ${name}’s preliminary schedule.` : n ? `${name} has ${plural(n, 'lecture section')}${how}.` : `It’s on in ${name}.`;
       if (s.state === 'tbd') return s.prelim ? `Not on ${name}’s preliminary schedule.` : `${name} isn’t out yet.`;
       return `Not on in ${name}.`;
     });
@@ -176,12 +182,11 @@ function sectionTopics(list, topics = []) {
 const AT = { G: 'Conrad Grebel', J: 'St. Jerome’s', R: 'Renison', L: 'Laurier', UTD: 'United College', CAMBRIDGE: 'Cambridge campus', STRATFORD: 'Stratford campus', KITCHENER: 'Kitchener campus' };
 /**
  * Where a class is taught, from the listing's campus and location ("STJ U"): the first says who offers it, the second
- * where it meets. '' for main campus, or when there's no word.
+ * where it meets. '' for main campus, for one that's online (it's marked: online.mjs), or when there's no word.
  */
 export function placeOf(loc) {
   const [camp = '', at = ''] = String(loc ?? '').split(' ');
-  if (/^BLND/.test(camp)) return `Part online, part ${AT[at] ? `at ${AT[at]}` : 'on campus'}`;
-  if (at === 'ONLINE' || /^ONLN/.test(camp)) return 'Online';
+  if (/^ONLN/.test(camp)) return '';
   if (camp === 'OFF') return 'Off campus';
   return AT[at] ?? '';
 }
@@ -198,11 +203,17 @@ function heldWith(list, course) {
 }
 
 const KINDS_OF = { LEC: 'lecture', SEM: 'seminar', LAB: 'lab', STU: 'studio', TUT: 'tutorial', TST: 'test slot', PRJ: 'project', RDG: 'reading', CLN: 'clinic', PRA: 'practicum', ESS: 'essay', FLD: 'field course', WRK: 'work term', DIS: 'discussion' };
-/** "9 lectures, 9 tutorials, 1 test slot": what a folded term holds. */
+/** "4 lectures (1 online), 4 tutorials, 1 test slot": what a folded term holds. */
 function kindsText(list) {
+  const on = onlineIn(list);
   const by = new Map();
-  for (const s of list) by.set(s.comp, (by.get(s.comp) ?? 0) + 1);
-  return [...by].map(([k, n]) => plural(n, KINDS_OF[k] ?? k)).join(', ');
+  for (const s of list) by.set(s.comp, [...(by.get(s.comp) ?? []), on.get(s) === 'online']);
+  const all = list.every((s) => on.get(s) === 'online');
+  const how = (xs) => {
+    const k = xs.filter(Boolean).length;
+    return all || !k ? '' : ` (${k < xs.length ? `${k} online` : k > 1 ? 'all online' : 'online'})`;
+  };
+  return `${[...by].map(([k, xs]) => `${plural(xs.length, KINDS_OF[k] ?? k)}${how(xs)}`).join(', ')}${all ? `, ${list.length > 1 ? 'all ' : ''}online` : ''}`;
 }
 
 /**
@@ -223,6 +234,7 @@ function sectionsHtml({ term, list, topics = [], notes = [], read = null, prelim
   const main = list.filter((s) => s.comp === list[0].comp && s.con);
   const mixed = new Set(main.map((s) => s.con)).size > 1;
   const reserved = list.some((s) => s.reserves?.length);
+  const on = onlineIn(list);
   const rows = list
     .map((s) => {
       const pct = s.cap ? Math.min(100, Math.round((100 * (s.enrl ?? 0)) / s.cap)) : 0;
@@ -235,7 +247,8 @@ function sectionsHtml({ term, list, topics = [], notes = [], read = null, prelim
       const under = [mixed && WHO[s.con] ? `${WHO[s.con]} consent` : '', held?.by?.get(s)?.length ? `with ${and(held.by.get(s).map(code))}` : ''].filter(Boolean).map((x) => `<small>${x}</small>`).join('');
       const place = placeOf(s.loc);
       const when = s.meets.map(meetText).join('<br>');
-      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}${under}</td>${tcell(s)}<td>${s.cls ?? ''}</td><td>${seats}${holds}${prelim || s.free == null ? '' : `<small class="rsv">Unreserved: ${s.free} left</small>`}</td><td>${when ? `${when}${place ? `<small>${esc(place)}</small>` : ''}` : `<span class="t">${prelim ? [place && esc(place), 'time not posted yet'].filter(Boolean).join(', ').replace(/^t/, 'T') : place ? `${esc(place)}, no set time` : s.loc ? 'By arrangement' : 'Online or by arrangement'}</span>`}</td></tr>`;
+      const no = prelim ? 'time not posted yet' : on.get(s) || place ? 'no set time' : s.loc ? 'by arrangement' : 'online or by arrangement';
+      return `<tr><td>${esc(s.comp)} ${esc(s.sec)}${on.get(s) ? ` ${onlineTag(on.get(s))}` : ''}${under}</td>${tcell(s)}<td>${s.cls ?? ''}</td><td>${seats}${holds}${prelim || s.free == null ? '' : `<small class="rsv">Unreserved: ${s.free} left</small>`}</td><td>${when ? `${when}${place ? `<small>${esc(place)}</small>` : ''}` : `<span class="t">${place ? `${esc(place)}, ${no}` : no.replace(/^./, (x) => x.toUpperCase())}</span>`}</td></tr>`;
     })
     .join('');
   const grad = Number.parseInt(course.number, 10) >= 600;

@@ -332,6 +332,11 @@ section > .fold { margin-top: 0.9rem; }
 .cc { font-weight: 750; font-stretch: 75%; white-space: nowrap; }
 .cc.gone { color: var(--muted); font-weight: 600; }
 .t { color: var(--muted); }
+/* A class that's online, wherever one is shown (scripts/lib/online.mjs): in a box, so it reads as a mark on the class and
+   not as part of its name. One that's only part online, or was Distance Education, has a broken line around it. */
+.onl { display: inline-block; padding: 0 0.35em; border: 1px solid currentColor; border-radius: 4px; color: var(--ink); font-size: 0.72rem; font-style: normal; font-weight: 600; font-stretch: 100%; line-height: 1.4; letter-spacing: 0; white-space: nowrap; vertical-align: 0.1em; }
+.onl.part { border-style: dashed; color: var(--muted); }
+.sec .onl, .tpl .onl { margin-left: 0.2rem; }
 
 .notes { color: var(--ink); }
 
@@ -1015,6 +1020,7 @@ a.og:hover, a.og:focus-visible { outline: 2px solid var(--ink); outline-offset: 
 }
 @container (max-width: 26rem) {
   .meter { display: none; }
+  .sec td:first-child .onl, .sec th[scope="row"] .onl, .tps .onl { display: block; width: fit-content; margin-left: 0; }
   .sec td:last-child { white-space: normal; }
   .sec td.tp { min-width: 7rem; }
 }

@@ -553,6 +553,10 @@ const termOf = (i) => {
   for (let k = 0; k < i; k++) t = E.nextTerm(t);
   return t;
 };
+/** A course in a term whose class listing is out: 1 only online, 2 online or in person, 0 not online; null, no listing yet. */
+const onlineIn = (term, code) => (data.on?.[term] ? (data.on[term][E.baseCode(code)] ?? 0) : null);
+/** What marks it as online, as on every page (style.css, .onl). */
+const onlineMark = (term, code) => ['', ' <i class="onl">Online</i>', ' <i class="onl part">Online or in person</i>'][onlineIn(term, code) ?? 0];
 
 // ---------------- analysis ----------------
 
@@ -812,7 +816,11 @@ function analyze() {
         if (olds.length) issues.push(['warn', `${olds.map(fmt).join(', ')}, also in your grid, is the same course under ${c[7] ? 'its code today' : 'the code it used to have'}, so only one counts`, 'dup']);
         const stand = key !== null ? [...ovrOf].filter(([x, v]) => v.a === code && x !== code && planned.has(x)).map(([x]) => x) : [];
         if (stand.length) issues.push(['warn', `${stand.map(fmt).join(', ')} already counts as ${fmt(code)} in your grid: only one of them counts`, 'dup']);
-        if (r.k === 'c' && !E.WORK_COURSE.test(code) && !taken && !away) issues.push(['check', 'On a work term: check that it’s offered online that term and that your faculty allows a course while you work', 'wt']);
+        if (r.k === 'c' && !E.WORK_COURSE.test(code) && !taken && !away) {
+          const on = onlineIn(termOf(i), code);
+          const then = E.termName(termOf(i));
+          issues.push([on === 0 ? 'warn' : 'check', on === 0 ? `On a work term, and it isn’t online in ${then}` : `On a work term: ${on ? `it can be taken online in ${then}; check that` : 'check that it’s offered online that term and that'} your faculty allows a course while you work`, 'wt']);
+        }
       }
       if (o?.a && !C[o.a]) issues.push(['warn', `Counts as ${fmt(o.a)}: that isn’t in the calendar, so it changes nothing`, 'as']);
       if (away) {
@@ -1735,7 +1743,7 @@ function clearPart(code, at) {
     ways.push(`<li>${kd('exam')} <span>${g >= 40 ? `No course to take: you write the final with the next class. First-Year Engineering awards one for a grade of 40 to 49 in a term you passed, where the course has one. ${supBtn}` : `<span class="t">Not for a ${esc(String(g))}: First-Year Engineering awards one for a grade of 40 to 49.</span>`}</span></li>`);
   else if (numeric(g) && isEng(code)) ways.push(`<li>${kd('exam')} <span>No course to take: you write its final again, where your department awards one. Ask your advisor. ${supBtn}</span></li>`);
   const stand = (AWAY?.clears.get(code) ?? []).filter((o) => o.codes.some((x) => C[x]));
-  const standBtn = (o, k) => `<button type="button" class="pw-chip" data-clear="uw" data-k="${k}" title="${esc(`First-Year Engineering accepts ${o.codes.map(fmt).join(o.both ? ' and ' : ' / ')} in place of a failed ${fmt(code)}${o.note ? ` (${o.note})` : ''}`)}">${esc(o.codes.map(fmt).join(o.both ? ' + ' : ' / '))}${o.online ? ' <span class="t">online</span>' : ''}</button>`;
+  const standBtn = (o, k) => `<button type="button" class="pw-chip" data-clear="uw" data-k="${k}" title="${esc(`First-Year Engineering accepts ${o.codes.map(fmt).join(o.both ? ' and ' : ' / ')} in place of a failed ${fmt(code)}${o.note ? ` (${o.note})` : ''}`)}">${esc(o.codes.map(fmt).join(o.both ? ' + ' : ' / '))}${o.online ? ' <i class="onl">Online</i>' : ''}</button>`;
   ways.push(`<li>${kd('uw')} <span><button type="button" class="pw-chip" data-clear="again">${esc(fmt(code))} again</button>${stand.length ? ` or in its place ${stand.map(standBtn).join(' ')}` : ''}</span></li>`);
   // At another university: what First-Year Engineering accepts; failing that, what Athabasca itself matches to it.
   const seen = new Set();
@@ -2050,7 +2058,7 @@ ${counts ? `<p class="t">Counts toward:</p><ul class="pw-counts">${counts}</ul>`
       if (box?.dataset.code === code) box.innerHTML = pagePart(code);
     });
   return `<div class="pw-dcard" data-code="${esc(code)}"><div class="pw-dhead"><h3><a href="/${code.toLowerCase()}/">${esc(fmt(code))}</a> ${esc(c?.[0] ?? '')}</h3>${close}
-<p class="pw-dsub">${c ? `${units(c[1])} units · ` : ''}<b>${esc(where)}</b> <span class="pw-seasons" aria-label="Terms with sections in the last 4 years">${seasons}</span> ${acts}${at && liveOn() ? ' <span class="t pw-linkkey">In the grid: <i style="background:var(--d1)"></i>what it needs <i style="background:var(--d2)"></i>what needs it</span>' : ''}</p></div>
+<p class="pw-dsub">${c ? `${units(c[1])} units · ` : ''}<b>${esc(where)}</b>${at ? onlineMark(termOf(at.r), code) : ''} <span class="pw-seasons" aria-label="Terms with sections in the last 4 years">${seasons}</span> ${acts}${at && liveOn() ? ' <span class="t pw-linkkey">In the grid: <i style="background:var(--d1)"></i>what it needs <i style="background:var(--d2)"></i>what needs it</span>' : ''}</p></div>
 <div class="pw-dcols"><div class="pw-dmain">
 <div id="pw-dpage" data-code="${esc(code)}">${pagePart(code)}</div>
 ${ask || pre || co || anti || cross || chgRow ? `<dl class="pw-reqs">${chgRow}${ask ? `<dt>Permission</dt><dd>${ask} consent to enrol: you can’t add it on Quest yourself. <a href="/${code.toLowerCase()}/#perm-h">Who to ask</a></dd>` : ''}${pre ? `<dt>Prerequisites</dt><dd>${esc(pre)}</dd>` : ''}${co ? `<dt>Corequisites</dt><dd>${esc(co)}</dd>` : ''}${anti ? `<dt title="Courses that stop this one once they’re done or in the same term. It runs one way: taking one of them afterwards is up to that course’s own list.">Antirequisites</dt><dd>${esc(anti)} <span class="t">· not after or alongside these</span></dd>` : ''}${cross ? `<dt>Cross-listed</dt><dd>${esc(cross)}</dd>` : ''}</dl>` : ''}

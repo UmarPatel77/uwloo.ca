@@ -45,15 +45,16 @@ const SHOTS = [
     window: [1100, 760],
     sharp: 2,
     ready: () => document.querySelectorAll('.pl-blk').length > 5,
-    // The week, with the courses beside it scrolled to the top of their column.
+    // The week, with the courses and the preferences beside it, scrolled to the top of their column.
     take: () => {
       const rail = document.querySelector('.rail');
       const chips = document.getElementById('pl-chips');
       const nav = box(document.querySelector('.pl-nav'));
+      rail.style.paddingBottom = '40rem'; // (so that it can scroll as far as that)
       rail.scrollTop += box(chips).top - nav.top;
       const week = box(document.querySelector('.pl-grid'));
       const [side, top, foot] = [14, 9, 3]; // (above the courses is the box they're typed in)
-      // Under the courses are the preferences, as many as there's room for: none cut through by the bottom edge.
+      // (A preference that the bottom edge would cut through is left out.)
       const cut = (el) => box(el).top < week.bottom + foot && box(el).bottom > week.bottom + foot;
       for (const row of rail.querySelectorAll('.pl-prefs summary, .pl-pgrid > *, .pl-checks > *, .pl-busyrow')) if (cut(row)) row.style.visibility = 'hidden';
       return [box(chips).left - side, nav.top - top, week.right - box(chips).left + 2 * side, week.bottom - nav.top + top + foot];
@@ -66,14 +67,15 @@ const SHOTS = [
     window: [480, 900],
     sharp: 2.5,
     ready: () => document.querySelectorAll('.pl-blk').length > 5,
+    // The week, from the line above it that says what was asked of it (inside the rule over that line).
     take: () => {
-      const nav = document.querySelector('.pl-nav');
-      window.scrollBy({ top: box(nav).top - 90, behavior: 'instant' });
+      const asks = document.querySelector('.pl-prefs');
+      window.scrollBy({ top: box(asks).top - 90, behavior: 'instant' });
       const week = box(document.querySelector('.pl-grid'));
       // (With the line under it, for the ones that have no set time.)
       const foot = box(document.querySelector('.pl-online') ?? document.querySelector('.pl-grid')).bottom;
       const edge = 10;
-      return [week.left - edge, box(nav).top - edge, week.width + 2 * edge, foot - box(nav).top + 2 * edge];
+      return [week.left - edge, box(asks).top + 1, week.width + 2 * edge, foot - box(asks).top - 1 + edge];
     },
     says: () => document.querySelector('.pl-which').innerText.replace(/\s+/g, ' '),
   },

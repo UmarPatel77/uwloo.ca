@@ -10,6 +10,7 @@ import { esc, slug } from './requisites.mjs';
 import { parseTerm, shiftTerm, termFrom, termName, termRange, termShort, yearLabel } from './terms.mjs';
 import { split } from './layout.mjs';
 import { arranged } from './classes.mjs';
+import { tagOnline } from './online.mjs';
 import { shell } from './render.mjs';
 import { EMPTY, ENOUGH, FLAG, LINE, matches } from '../../site/terms/filter.js';
 
@@ -203,7 +204,7 @@ function rowData(c, f, st, ask, live) {
   const secs = [];
   const seen = new Set();
   for (const m of f.meets ?? []) {
-    const x = [!live || m.room !== 0 ? 1 : 0, m.online ? 1 : m.slots.length ? 0 : 2, ...m.slots.flat()];
+    const x = [!live || m.room !== 0 ? 1 : 0, m.on === 'online' ? (m.slots.length ? 3 : 1) : m.slots.length ? 0 : 2, ...m.slots.flat()];
     const k = x.join();
     if (!seen.has(k)) seen.add(k) && secs.push(x);
   }
@@ -287,8 +288,8 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
       if (ask) has.ask = true;
       if (d[0] & FLAG.noPre) has.nopre = true;
       if (d[4] >= ENOUGH) has.rated = true;
-      if (d[8].some((x) => x[1] === 1)) has.online = true;
-      if (d[8].some((x) => x[1] === 0)) has.times = true;
+      if (d[8].some((x) => x[1] === 1 || x[1] === 3)) has.online = true;
+      if (d[8].some((x) => x[1] === 0 || x[1] === 3)) has.times = true;
       if (d[0] & (FLAG.only | FLAG.rare)) has.often = true;
       if (d[5]) units.add(d[5]);
       const href = hrefOf(c.code, term);
@@ -297,7 +298,7 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
       const rated = d[4] ? `Easy ${d[1] < 0 ? '–' : `${d[1]}%`} · liked ${d[2] < 0 ? '–' : `${d[2]}%`} <span class="t">(${d[4].toLocaleString('en-CA')})</span>` : '';
       const topics = f.topics?.length ? `<span class="tm-p">${f.topics.length > 1 ? 'Topics' : 'Topic'}: ${f.topics.slice(0, 3).map(esc).join('; ')}${f.topics.length > 3 ? `<span class="tm-px">; ${f.topics.slice(3).map(esc).join('; ')}</span><i> and ${f.topics.length - 3} more</i>` : ''}</span>` : '';
       const more = [f.needs?.text && esc(f.needs.text), ask && `<b>${ask}</b>`, f.units != null && f.units !== 0.5 && `${f.units.toFixed(2)} units`, f.often?.text && esc(f.often.text), topics].filter(Boolean).join(' · ');
-      return `<li>${code}<span class="tm-t">${esc(titleOf(c.code) ?? '')}</span><span class="tm-w">${esc(whole(when))}</span><span class="tm-s">${[esc(st.text), rated].filter(Boolean).join('<br>')}</span>${more ? `<span class="tm-m">${more}</span>` : ''}</li>`;
+      return `<li>${code}<span class="tm-t">${esc(titleOf(c.code) ?? '')}</span><span class="tm-w">${tagOnline(esc(whole(when)))}</span><span class="tm-s">${[esc(st.text), rated].filter(Boolean).join('<br>')}</span>${more ? `<span class="tm-m">${more}</span>` : ''}</li>`;
     };
     // By faculty, each subject folded: the page is a contents list until something's opened or asked for.
     const byFaculty = new Map(Object.keys(FACULTIES).map((f) => [f, []]));

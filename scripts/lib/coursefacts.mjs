@@ -6,6 +6,7 @@
 // said for the students it holds for: Computer Science's breadth and depth are one thing for someone who started in
 // Fall 2025 or before, and another from Fall 2026.
 import { cseListsFromSections } from './breadth.mjs';
+import { deliveryOf } from './online.mjs';
 import { compact } from './pathways.mjs';
 import { fmtCode } from './requisites.mjs';
 import { parseTerm, shiftTerm, termName } from './terms.mjs';
@@ -266,9 +267,10 @@ export const mainOf = (list, comp = (s) => s.comp) => {
   return list.filter((s) => comp(s) === kind);
 };
 /**
- * Each main section as the filters read it: {slots: [[days, start, end]], online, room, held?}. room: seats left (null
- * when there's no telling); held: every one of them is held for some group (from the Schedule of Classes). A class that meets on given dates only counts by its weekday, once.
- *   sections: opendata.toSection's shape (with loc, from the listing); or rows: data/schedules' [sec, cap, tot, time, …]
+ * Each main section as the filters read it: {slots: [[days, start, end]], on, room, held?}. on: 'online', 'part' (part
+ * of it is), 'distance' or '' (online.mjs); room: seats left (null when there's no telling); held: every one of them is held for some group (from the Schedule of Classes). A class that meets on given dates only counts by its weekday, once.
+ *   sections: opendata.toSection's shape (with loc, from the listing); or rows: data/schedules' [sec, cap, tot, time, …],
+ *   with onlineOf('LEC 041') for what each was
  */
 export function meetings(sections) {
   return mainOf(sections).map((s) => {
@@ -282,13 +284,13 @@ export function meetings(sections) {
       if (same) same[0] |= mask;
       else slots.push([mask, st, en]);
     }
-    return { slots, online: /ONLINE|^ONLN/.test(s.loc ?? '') && !slots.length, room: Number.isFinite(s.cap) ? Math.max(0, s.cap - (s.enrl ?? 0)) : null, held: s.free === 0 };
+    return { slots, on: deliveryOf(s.loc), room: Number.isFinite(s.cap) ? Math.max(0, s.cap - (s.enrl ?? 0)) : null, held: s.free === 0 };
   });
 }
-export function meetingsOfRows(rows) {
+export function meetingsOfRows(rows, onlineOf = () => '') {
   const by = new Map();
   for (const [sec, cap, tot, time] of rows) {
-    const x = by.get(sec) ?? { slots: [], online: false, room: Number.isFinite(cap) ? Math.max(0, cap - (tot ?? 0)) : null };
+    const x = by.get(sec) ?? { slots: [], on: onlineOf(sec), room: Number.isFinite(cap) ? Math.max(0, cap - (tot ?? 0)) : null };
     by.set(sec, x);
     const m = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s+(\S+)$/.exec(time ?? '');
     const mask = m ? maskOf(m[3]) : 0;
@@ -298,19 +300,29 @@ export function meetingsOfRows(rows) {
 }
 /**
  * When a course can be taken: "TTh 10:00–11:20 am or MWF 1:30–2:20 pm", "MW 2:30–3:50 pm, TTh 4:00–5:20 pm, 3 other
- * times or online". One class's two meetings are joined by a plus: "MW 10:00–11:20 am + F 1:00–1:50 pm".
+ * times or online". One class's two meetings are joined by a plus: "MW 10:00–11:20 am + F 1:00–1:50 pm". An online
+ * class with a set time says so after it: "W 6:00–8:50 pm online"; when they all are, it's said once, at the end:
+ * "T 10:00–11:50 am or T 2:00–3:50 pm, all online".
  */
 export function whenText(meets, most = 2) {
   const seen = [];
+  const all = new Set(meets.map((s) => s.on)).size === 1 ? meets[0].on : '';
   for (const s of [...meets].sort((a, b) => (a.slots[0]?.[1] ?? 9999) - (b.slots[0]?.[1] ?? 9999))) {
     if (!s.slots.length) continue;
-    const t = s.slots.slice(0, 2).map(slotText).join(' + ') + (s.slots.length > 2 ? ' + more' : '');
+    const t = s.slots.slice(0, 2).map(slotText).join(' + ') + (s.slots.length > 2 ? ' + more' : '') + (s.on && !all ? ` ${SAID[s.on]}` : '');
     if (!seen.includes(t)) seen.push(t);
   }
   const more = seen.length - most;
-  const ways = [...seen.slice(0, most), more > 0 ? `${more} other time${more === 1 ? '' : 's'}` : '', meets.some((s) => s.online) ? (seen.length ? 'online' : 'Online') : ''].filter(Boolean);
-  return list(ways, 'or');
+  const times = [...seen.slice(0, most), more > 0 ? `${more} other time${more === 1 ? '' : 's'}` : ''].filter(Boolean);
+  if (all && times.length) {
+    if (meets.some((s) => !s.slots.length)) times.push('no set time');
+    return `${list(times, 'or')}${times.length > 1 ? ', all' : ''} ${SAID[all]}`;
+  }
+  const free = ['online', 'part', 'distance'].filter((k) => meets.some((s) => !s.slots.length && s.on === k)).map((k) => SAID[k]);
+  const said = list([...times, ...free], 'or');
+  return seen.length ? said : said.replace(/^./, (x) => x.toUpperCase());
 }
+const SAID = { online: 'online', part: 'part online', distance: 'by distance' };
 
 // ---------------- how often it runs ----------------
 

@@ -4,7 +4,8 @@
 // A course's row, as the page carries it (scripts/lib/termpages.mjs writes it, in the list's order):
 //   [flags, easy, liked, useful, ratings, units × 100, lists, seats left, sections]
 //   easy, liked, useful: UW Flow's percentages, or -1; lists: a bit for each list it's on (breadth and the rest);
-//   sections: [[open, kind, days, start, end, …]], the main ones, alike ones once. kind: 0 meets, 1 online, 2 no set time.
+//   sections: [[open, kind, days, start, end, …]], the main ones, alike ones once. kind: 0 meets, 1 online, 2 no set
+//   time, 3 online at a set time.
 export const FLAG = { ask: 1, noPre: 2, plans: 4, only: 8, rare: 16 };
 export const EVENING = 17 * 60;
 /** Ratings from fewer people than this don't make a course "easy": one person's 5 out of 5 isn't a pattern. */
@@ -35,7 +36,7 @@ function timely(sec, s) {
   return true;
 }
 /** One section that is all of what's asked at once: open, online, at those times. */
-const suits = (secs, s) => secs.some((x) => (!s.open || x[0]) && (!s.online || x[1] === 1) && timely(x, s));
+const suits = (secs, s) => secs.some((x) => (!s.open || x[0]) && (!s.online || x[1] === 1 || x[1] === 3) && timely(x, s));
 
 /** Letters then a number ("cs 2", "math13") is the start of a code, and only a code; words match from their start. */
 export function finder(q) {

@@ -15,6 +15,7 @@
 // pages say so themselves, and every page here repeats it. Nothing is a promise of credit.
 
 import { finder, split } from './layout.mjs';
+import { onlineTag } from './online.mjs';
 import { giveNote, shell } from './render.mjs';
 import { esc, find, findAll, fmtCode, norm, parseHtml, textOf } from './requisites.mjs';
 
@@ -1028,7 +1029,7 @@ function countsBy(s) {
 }
 
 /** One of the Waterloo courses accepted in a failed one's place, in HTML: "MATH 127 online". */
-const standIn = (o, link) => `${o.codes.map(link).join(o.both ? ' and ' : ' / ')}${o.online ? ' <span class="t">online</span>' : ''}${o.note ? ` <span class="t">(${esc(o.note)})</span>` : ''}`;
+const standIn = (o, link) => `${o.codes.map(link).join(o.both ? ' and ' : ' / ')}${o.online ? ` ${onlineTag('online')}` : ''}${o.note ? ` <span class="t">(${esc(o.note)})</span>` : ''}`;
 const courseLink = (known) => (x) => (known?.href(x) ? `<a class="cc" href="${known.href(x)}">${esc(fmtCode(x))}</a>` : `<b>${esc(fmtCode(x))}</b>`);
 
 /**

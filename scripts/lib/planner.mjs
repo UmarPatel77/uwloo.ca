@@ -9,6 +9,7 @@
 //            [days, start, end, from, to]  weekly, over other weeks
 //            [days, start, end, date]      one day (a test, say)
 //   days: a bitmask, M = 1, T = 2, W = 4, Th = 8, F = 16, Sa = 32, Su = 64. Times: minutes after midnight.
+import { onlineIn } from './online.mjs';
 import { esc } from './requisites.mjs';
 import { shell } from './render.mjs';
 import { termName } from './terms.mjs';
@@ -29,7 +30,12 @@ export function plannerData(term, sections, { asOf = null, titleOf = () => '', d
     for (const s of list) for (const m of s.meets ?? []) if (!m.date && m.from && m.to) weeks.set(`${m.from}|${m.to}`, (weeks.get(`${m.from}|${m.to}`) ?? 0) + 1);
   const [from = null, to = null] = ([...weeks].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '').split('|').map((x) => x || null);
   const c = {};
+  let listed = false; // whether the Schedule of Classes' word on where classes are is in it
   for (const code of Object.keys(sections).sort()) {
+    const on = onlineIn(sections[code]);
+    // [7] what else there is to know: n the kinds a lecture needs none of, r the ones it brings, o 1 online, 2 part online.
+    const more = (s) => ({ ...(s.no?.length ? { n: s.no } : {}), ...(s.rel?.length ? { r: s.rel } : {}), ...(on.get(s) ? { o: on.get(s) === 'online' ? 1 : 2 } : {}) });
+    listed ||= sections[code].some((s) => s.loc);
     const rows = sections[code].map((s) => [
       s.comp,
       s.sec,
@@ -48,14 +54,14 @@ export function plannerData(term, sections, { asOf = null, titleOf = () => '', d
           return (m.from ?? null) === from && (m.to ?? null) === to ? [mask, st, en] : [mask, st, en, m.from ?? null, m.to ?? null];
         })
         .filter(Boolean),
-      ...(s.no?.length || s.rel?.length ? [{ ...(s.no?.length ? { n: s.no } : {}), ...(s.rel?.length ? { r: s.rel } : {}) }] : []),
+      ...(Object.keys(more(s)).length ? [more(s)] : []),
     ]);
     const ask = permission(code);
     if (rows.length) c[code] = [titleOf(code) ?? '', rows, ...(ask ? [ask] : [])];
   }
   // The term's dates and its courses' final exams (Open Data), for the calendar file.
   const x = Object.fromEntries(Object.entries(exams).filter(([code]) => c[code]));
-  return { term, name: termName(term), asOf, from, to, c, ...(dates.length ? { d: dates } : {}), ...(Object.keys(x).length ? { x } : {}) };
+  return { term, name: termName(term), asOf, from, to, ...(listed ? { w: 1 } : {}), c, ...(dates.length ? { d: dates } : {}), ...(Object.keys(x).length ? { x } : {}) };
 }
 
 // ---------------- term dates and final exams (Open Data) ----------------

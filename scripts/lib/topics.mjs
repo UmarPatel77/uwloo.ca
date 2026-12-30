@@ -19,6 +19,7 @@
 
 import { FACULTY_NAMES } from './opendata.mjs';
 import { finder, split } from './layout.mjs';
+import { onlineTag } from './online.mjs';
 import { shell } from './render.mjs';
 import { decodeEntities, esc, find, fmtCode, norm, parseHtml, slug, textOf } from './requisites.mjs';
 import { shiftTerm, termName } from './terms.mjs';
@@ -941,17 +942,23 @@ export function addClassTopics(topics, term, doc, { titleOf }) {
 
 // ---------------- on the site ----------------
 
-/** Sections with the very same topic as one offering: AFM 415's six, "LEC 001 to LEC 006". */
-function merged(list) {
+/**
+ * Sections with the very same topic as one offering: AFM 415's six, "LEC 001 to LEC 006". An online one is apart from
+ * those that aren't (on: its kind; onlineOf('LEC 001') says).
+ */
+function merged(list, onlineOf = () => '') {
   const out = [];
   for (const x of list) {
-    const same = x.sec && out.find((y) => y.sec && y.t === x.t && y.u === x.u && y.p === x.p && y.d === x.d && y.num === x.num);
+    const on = x.sec ? onlineOf(x.sec) : '';
+    const same = x.sec && out.find((y) => y.sec && y.on === on && y.t === x.t && y.u === x.u && y.p === x.p && y.d === x.d && y.num === x.num);
     if (same) same.secs.push(x.sec);
-    else out.push({ ...x, secs: x.sec ? [x.sec] : [] });
+    else out.push({ ...x, on, secs: x.sec ? [x.sec] : [] });
   }
   return out.map((x) => (x.secs.length > 1 ? { ...x, sec: x.secs.length > 3 ? `${x.secs[0]} to ${x.secs.at(-1)}` : x.secs.join(', ') } : x));
 }
 const secLabel = (x) => [x.sec && (/^\d{3}$/.test(x.sec) ? `Section ${x.sec}` : x.sec), x.num != null && `Topic ${x.num}`].filter(Boolean).join(' · ');
+/** Its section, marked if it's online (online.mjs). */
+const secHtml = (x) => [esc(secLabel(x)), onlineTag(x.on)].filter(Boolean).join(' ');
 const topicText = (x) => (x.u ? `<a href="${esc(x.u)}">${esc(x.t)}</a>` : esc(x.t));
 const sourceLinks = (ids) =>
   [...ids]
@@ -968,14 +975,14 @@ function splitTerms(terms, curTerm) {
   return { first, earlier: sorted.filter((t) => !first.includes(t)).reverse() };
 }
 
-function termRows(byTerm, terms, who, secs) {
+function termRows(byTerm, terms, who, secs, onlineOf) {
   return terms
     .map((term) => {
-      const list = merged(byTerm.get(term));
+      const list = merged(byTerm.get(term), (sec) => onlineOf(term, sec));
       return `<tbody>${list
         .map(
           (x, i) =>
-            `<tr>${i ? '' : `<th scope="rowgroup" rowspan="${list.length}">${esc(termName(term))}</th>`}${secs ? `<td>${esc(secLabel(x))}</td>` : ''}<td class="tp">${topicText(x)}${x.d ? `<details class="tp-d"><summary>About it</summary><p>${esc(x.d)}</p></details>` : ''}</td>${who ? `<td>${esc(x.p ?? '')}</td>` : ''}</tr>`,
+            `<tr>${i ? '' : `<th scope="rowgroup" rowspan="${list.length}">${esc(termName(term))}</th>`}${secs ? `<td>${secHtml(x)}</td>` : ''}<td class="tp">${topicText(x)}${x.d ? `<details class="tp-d"><summary>About it</summary><p>${esc(x.d)}</p></details>` : ''}</td>${who ? `<td>${esc(x.p ?? '')}</td>` : ''}</tr>`,
         )
         .join('')}</tbody>`;
     })
@@ -985,9 +992,10 @@ function termRows(byTerm, terms, who, secs) {
 /**
  * A course page's "Topics": what each offering is about, this term and next first, then earlier terms folded; and
  * the Graduate Calendar's numbered list, folded. Empty when there's neither.
- *   byTerm: Map term → [{sec, num, t, u, p, d, src}] (topicsByCourse); official: [{n, t}]; gone: no longer offered.
+ *   byTerm: Map term → [{sec, num, t, u, p, d, src}] (topicsByCourse); official: [{n, t}]; gone: no longer offered;
+ *   onlineOf(term, 'LEC 001'): whether that class is, or was, online.
  */
-export function topicsSection(code, byTerm, { curTerm, official = [], gone = false } = {}) {
+export function topicsSection(code, byTerm, { curTerm, official = [], gone = false, onlineOf = () => '' } = {}) {
   byTerm ??= new Map();
   if (!byTerm.size && !official.length) return '';
   const { first, earlier } = splitTerms(byTerm.keys(), curTerm);
@@ -996,7 +1004,7 @@ export function topicsSection(code, byTerm, { curTerm, official = [], gone = fal
   const table = (terms) => {
     const who = terms.some((t) => byTerm.get(t).some((x) => x.p));
     const secs = terms.some((t) => byTerm.get(t).some((x) => secLabel(x)));
-    return `<div class="scroll"><table class="sec tps"><thead><tr><th scope="col">Term</th>${secs ? '<th scope="col">Section</th>' : ''}<th scope="col">Topic</th>${who ? '<th scope="col">Taught by</th>' : ''}</tr></thead>${termRows(byTerm, terms, who, secs)}</table></div>`;
+    return `<div class="scroll"><table class="sec tps"><thead><tr><th scope="col">Term</th>${secs ? '<th scope="col">Section</th>' : ''}<th scope="col">Topic</th>${who ? '<th scope="col">Taught by</th>' : ''}</tr></thead>${termRows(byTerm, terms, who, secs, onlineOf)}</table></div>`;
   };
   const parts = [];
   if (first.length) parts.push(table(first));
@@ -1021,16 +1029,16 @@ export function topicsSection(code, byTerm, { curTerm, official = [], gone = fal
 
 /**
  * /topics/: every topics course's topics this term and the next few, by faculty and subject.
- *   topics: Map code → Map term → [...]; titleOf(code); facultyOf(code); known: has/href.
+ *   topics: Map code → Map term → [...]; titleOf(code); facultyOf(code); known: has/href; onlineOf(code, term, 'LEC 001').
  */
-export function topicsPage({ topics, curTerm, now = null, titleOf, facultyOf, subjectName = () => null, sources = {}, builtAt, version }) {
+export function topicsPage({ topics, curTerm, now = null, onlineOf = () => '', titleOf, facultyOf, subjectName = () => null, sources = {}, builtAt, version }) {
   const last = shiftTerm(curTerm, 3);
   const byTerm = new Map(); // term → [{code, x}]
   for (const [code, terms] of topics) {
     for (const [term, list] of terms) {
       if (Number(term) < Number(curTerm) || Number(term) > Number(last)) continue;
       if (!byTerm.has(term)) byTerm.set(term, []);
-      for (const x of merged(list)) byTerm.get(term).push({ code, x });
+      for (const x of merged(list, (sec) => onlineOf(code, term, sec))) byTerm.get(term).push({ code, x });
     }
   }
   // The term people are choosing for first and open, then the ones after it, then what's on now.
@@ -1060,7 +1068,7 @@ ${order
       .get(f)
       .map(
         ({ code, x }) =>
-          `<li><span class="tpc"><a class="cc" href="/${slug(code)}/#topics-h">${esc(fmtCode(code))}</a>${secLabel(x) ? ` <span class="t">${esc(secLabel(x))}</span>` : ''}</span><span class="tpt">${topicText(x)}${x.p ? ` <span class="t">${esc(x.p)}</span>` : ''}<small>${esc(titleOf(code) ?? '')}</small></span></li>`,
+          `<li><span class="tpc"><a class="cc" href="/${slug(code)}/#topics-h">${esc(fmtCode(code))}</a>${secLabel(x) ? ` <span class="t">${secHtml(x)}</span>` : ''}</span><span class="tpt">${topicText(x)}${x.p ? ` <span class="t">${esc(x.p)}</span>` : ''}<small>${esc(titleOf(code) ?? '')}</small></span></li>`,
       )
       .join('')}</ul>`,
   )

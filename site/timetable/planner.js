@@ -25,6 +25,19 @@ const fmtDate = (d, o = { month: 'short', day: 'numeric' }) => new Date(`${d}T12
 const addDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const hm = (m) => `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// What marks an online class, as on every page (scripts/lib/online.mjs; style.css, .onl).
+const ONLINE = { online: 'Online', part: 'Part online' };
+const onl = (k) => (ONLINE[k] ? `<i class="onl${k === 'part' ? ' part' : ''}">${ONLINE[k]}</i>` : '');
+/** How a course is taken in a timetable: online if all its classes are, part online if some are. */
+function takenOnline(picks, code) {
+  const on = picks.filter((p) => p.code === code).map((p) => p.opt.section.on);
+  return on.length && on.every((k) => k === 'online') ? 'online' : on.some(Boolean) ? 'part' : '';
+}
+/** Whether online is the only way to take a course that term. */
+const onlyOnline = (entry) => {
+  const main = (entry?.[1] ?? []).filter((r) => r[0] === (entry[1].some((x) => x[0] === 'LEC') ? 'LEC' : entry[1][0][0]));
+  return main.length > 0 && main.every((r) => r[7]?.o === 1);
+};
 const dateRange = (a, b) => (a === b ? fmtDate(a, { weekday: 'short', month: 'short', day: 'numeric' }) : `${fmtDate(a, { weekday: 'short', month: 'short', day: 'numeric' })} – ${fmtDate(b, { weekday: 'short', month: 'short', day: 'numeric' })}`);
 
 /** Final exams for the courses in a timetable (Open Data's, once the Registrar publishes them). */
@@ -269,7 +282,7 @@ function suggest() {
   }
   active = hits.length ? 0 : -1;
   list.innerHTML = hits
-    .map((c, i) => `<li id="pl-s${i}" role="option" aria-selected="${i === active}" data-code="${c}"><b>${esc(fmtCode(c))}</b> <span>${esc(data.c[c][0])}</span></li>`)
+    .map((c, i) => `<li id="pl-s${i}" role="option" aria-selected="${i === active}" data-code="${c}"><b>${esc(fmtCode(c))}</b> <span>${esc(data.c[c][0])}</span>${onlyOnline(data.c[c]) ? ` ${onl('online')}` : ''}</li>`)
     .join('');
   list.hidden = !hits.length;
   box.setAttribute('aria-expanded', String(!!hits.length));
@@ -384,12 +397,15 @@ function renderChips() {
   const probs = new Map(state.result?.problems ?? []);
   const notes = new Map();
   for (const [c, n] of state.result?.notes ?? []) notes.set(c, n);
+  // Online or not goes by the timetable you're looking at: MATH 239 can be either.
+  const picks = current() ?? [];
+  const how = (c, entry) => (picks.some((p) => p.code === c) ? takenOnline(picks, c) : onlyOnline(entry) ? 'online' : '');
   $('pl-chips').innerHTML = state.courses
     .map((c) => {
       const entry = data?.c[c];
       const other = !entry && TERMS.find((t) => t.term !== state.term && files.get(t.term)?.done?.c[c]);
       const warn = !data ? '' : !entry ? `Not scheduled in ${termName(state.term)}${other ? `; it is in ${other.name}` : ''}` : probs.get(c)?.startsWith('blocked') ? `Every ${probs.get(c).split(':')[1]} is in a time you blocked off` : [notes.get(c), ASKS[entry[2]]].filter(Boolean).join(' ');
-      return `<li class="pl-chip c${colour(c)}${entry ? '' : ' off'}"><a href="/${slug(c)}/"><b>${esc(fmtCode(c))}</b>${entry ? ` <span>${esc(entry[0])}</span>` : ''}</a>${warn ? `<small>${esc(warn)}</small>` : ''}<button type="button" data-remove="${c}" aria-label="Remove ${esc(fmtCode(c))}">×</button></li>`;
+      return `<li class="pl-chip c${colour(c)}${entry ? '' : ' off'}"><a href="/${slug(c)}/"${entry ? ` title="${esc(entry[0])}"` : ''}><b>${esc(fmtCode(c))}</b>${entry ? ` ${onl(how(c, entry))} <span>${esc(entry[0])}</span>` : ''}</a>${warn ? `<small>${esc(warn)}</small>` : ''}<button type="button" data-remove="${c}" aria-label="Remove ${esc(fmtCode(c))}">×</button></li>`;
     })
     .join('');
   $('pl-intro').hidden = $('pl-paste').hidden = state.courses.length > 0;
@@ -528,11 +544,12 @@ function gridHtml(picks, { mini = false, blocks = [] } = {}) {
         for (const m of pk.opt.meets) {
           if (m.one || !(m.mask & bit)) continue;
           const weeks = weeksText(m);
-          const label = `${fmtCode(pk.code)} ${pk.comp} ${pk.opt.section.sec}, ${range(m.s, m.e)}${weeks ? `, ${weeks}` : ''}`;
+          const live = pk.opt.section.on === 'online';
+          const label = `${fmtCode(pk.code)} ${pk.comp} ${pk.opt.section.sec}, ${range(m.s, m.e)}${weeks ? `, ${weeks}` : ''}${live ? ', online' : ''}`;
           items.push(
             mini
               ? `<i class="c${colour(pk.code)}" style="--s:${m.s};--e:${m.e}"></i>`
-              : `<button type="button" class="pl-blk c${colour(pk.code)}" style="--s:${m.s};--e:${m.e}" data-pick="${k}" aria-label="${esc(label)}"><b>${esc(fmtCode(pk.code))}</b> <em>${esc(pk.comp)}</em><span>${esc(range(m.s, m.e))}</span>${weeks ? `<span>${esc(weeks)}</span>` : ''}</button>`,
+              : `<button type="button" class="pl-blk c${colour(pk.code)}" style="--s:${m.s};--e:${m.e}" data-pick="${k}" aria-label="${esc(label)}"><b>${esc(fmtCode(pk.code))}</b> <em>${live ? `<i>${esc(pk.comp)}</i> online` : esc(pk.comp)}</em><span>${esc(range(m.s, m.e))}</span>${weeks ? `<span>${esc(weeks)}</span>` : ''}</button>`,
           );
         }
       });
@@ -564,7 +581,7 @@ const meetText = (m) => {
   const w = m.dates ? weeksText(m) : '';
   return `${S.maskText(m.mask)} ${range(m.s, m.e)}${w ? ` (${w})` : ''}`;
 };
-const optText = (o) => (o.meets.filter((m) => !m.one).map(meetText).join(', ') || (o.meets.length ? o.meets.map(meetText).join(', ') : 'Online or no set time'));
+const optText = (o) => (o.meets.filter((m) => !m.one).map(meetText).join(', ') || (o.meets.length ? o.meets.map(meetText).join(', ') : state.data?.w ? 'No set time' : 'Online or no set time'));
 
 function tableHtml(picks) {
   const locks = new Set(state.prefs.locks);
@@ -577,20 +594,20 @@ function tableHtml(picks) {
         alts.length > 1
           ? `<label class="vh" for="pl-sw${k}">Swap ${esc(fmtCode(pk.code))} ${esc(pk.comp)}</label><select id="pl-sw${k}" data-swap="${k}">${alts
               .map((a, j) => {
-                const label = `${a.opt.section.comp} ${a.opt.section.sec} · ${optText(a.opt)}${a.clash ? ` · clashes with ${fmtCode(a.clash.code)} ${a.clash.comp}` : a.opt.full ? ' · full' : ''}${a.brings.length ? ` · brings ${a.brings.map((o) => `${o.section.comp} ${o.section.sec}`).join(', ')}` : ''}`;
+                const label = `${a.opt.section.comp} ${a.opt.section.sec} · ${optText(a.opt)}${a.opt.section.on ? ` · ${ONLINE[a.opt.section.on].toLowerCase()}` : ''}${a.clash ? ` · clashes with ${fmtCode(a.clash.code)} ${a.clash.comp}` : a.opt.full ? ' · full' : ''}${a.brings.length ? ` · brings ${a.brings.map((o) => `${o.section.comp} ${o.section.sec}`).join(', ')}` : ''}`;
                 return `<option value="${j}"${a.opt === pk.opt ? ' selected' : ''}${a.clash ? ' disabled' : ''}>${esc(label)}</option>`;
               })
               .join('')}</select>`
           : '<span class="t">Only choice</span>';
       const locked = locks.has(Number(s.cls));
-      return `<tr id="pl-row${k}"><th scope="row"><span class="pl-dot c${colour(pk.code)}" aria-hidden="true"></span><a href="/${slug(pk.code)}/">${esc(fmtCode(pk.code))}</a></th><td>${esc(s.comp)} ${esc(s.sec)}${same.length ? `<br><small class="t">or ${esc(same.join(', '))}, same time</small>` : ''}</td><td class="pl-cls">${esc(s.cls ?? '')}</td><td>${esc(optText(pk.opt))}</td><td>${seatsText(s)}</td><td>${select}</td><td><button type="button" class="pl-lock" data-lock="${esc(s.cls ?? '')}" aria-pressed="${locked}" title="${locked ? 'Unlock: let other timetables change this' : 'Lock: keep this section in every timetable'}">${locked ? 'Locked' : 'Lock'}</button></td></tr>`;
+      return `<tr id="pl-row${k}"><th scope="row"><span class="pl-dot c${colour(pk.code)}" aria-hidden="true"></span><a href="/${slug(pk.code)}/">${esc(fmtCode(pk.code))}</a></th><td>${esc(s.comp)} ${esc(s.sec)}${s.on ? ` ${onl(s.on)}` : ''}${same.length ? `<br><small class="t">or ${esc(same.join(', '))}, same time</small>` : ''}</td><td class="pl-cls">${esc(s.cls ?? '')}</td><td>${esc(optText(pk.opt))}</td><td>${seatsText(s)}</td><td>${select}</td><td><button type="button" class="pl-lock" data-lock="${esc(s.cls ?? '')}" aria-pressed="${locked}" title="${locked ? 'Unlock: let other timetables change this' : 'Lock: keep this section in every timetable'}">${locked ? 'Locked' : 'Lock'}</button></td></tr>`;
     })
     .join('');
 }
 
 function summary(m) {
   const bits = [
-    plural(m.days, 'day') + ' on campus',
+    `${m.days ? plural(m.days, 'day') : 'no days'} on campus`,
     m.first != null ? `${t12(m.first)} ${ap(m.first)} to ${t12(m.last)} ${ap(m.last)}` : null,
     m.gaps ? `${hm(m.gaps)} between classes` : 'no gaps',
     m.full ? `${plural(m.full, 'full section')}` : null,
@@ -619,10 +636,11 @@ function fromPathways() {
 function classNumbers(picks) {
   const by = new Map();
   for (const p of picks) by.set(p.code, [...(by.get(p.code) ?? []), p.opt.section]);
-  return `<ul class="pl-nums">${[...by].map(([c, secs]) => `<li><span class="pl-dot c${colour(c)}" aria-hidden="true"></span><b>${esc(fmtCode(c))}</b> ${secs.map((s) => `<span title="${esc(`${s.comp} ${s.sec}`)}">${esc(s.cls ?? '')}</span>`).join(' + ')}</li>`).join('')}</ul>`;
+  return `<ul class="pl-nums">${[...by].map(([c, secs]) => `<li><span class="pl-dot c${colour(c)}" aria-hidden="true"></span><b>${esc(fmtCode(c))}</b> ${secs.map((s) => `<span title="${esc(`${s.comp} ${s.sec}`)}">${esc(s.cls ?? '')}</span>`).join(' + ')}${takenOnline(picks, c) ? ` ${onl(takenOnline(picks, c))}` : ''}</li>`).join('')}</ul>`;
 }
 
 function renderOut() {
+  renderChips(); // (which are online goes by the timetable shown)
   const out = $('pl-out');
   const r = state.result;
   const data = state.data;
@@ -650,7 +668,11 @@ function renderOut() {
   const m = S.metrics(picks);
   const n = r.schedules.length;
   const scope = r.all ? (n === 1 ? 'The only timetable that fits.' : `All ${n} timetables that fit, best first.`) : r.complete ? `The best ${n} of the timetables that fit.` : `The best ${n} uwloo found before it stopped looking. Lock a section to narrow it down.`;
-  const online = picks.filter((p) => !p.opt.meets.length);
+  // Not on the week: the online ones, and the ones with no set time (which is which, once the term's listing says).
+  const nameOf = (p) => `${esc(fmtCode(p.code))} ${esc(p.comp)} ${esc(p.opt.section.sec)}`;
+  const off = picks.filter((p) => !p.opt.meets.length);
+  const online = off.filter((p) => p.opt.section.on === 'online');
+  const untimed = off.filter((p) => p.opt.section.on !== 'online');
   // (Only when nothing fits without one: otherwise a full section is there because someone asked for them.)
   const fullOnes = r.full ? picks.filter((p) => p.opt.section.full).map((p) => `${fmtCode(p.code)} ${p.comp} ${p.opt.section.sec}`) : [];
   const others = r.schedules.slice(0, 12);
@@ -662,7 +684,7 @@ function renderOut() {
 </div>
 ${fullOnes.length ? `<p class="pl-fullones">${n === 1 ? 'The only timetable that fits has a full section: ' : 'Every timetable that fits has a full section. In this one: '}${esc(fullOnes.join(', '))}.</p>` : ''}
 ${gridHtml(picks, { blocks })}
-${online.length ? `<p class="t pl-online">Online or no set time: ${online.map((p) => `${esc(fmtCode(p.code))} ${esc(p.comp)} ${esc(p.opt.section.sec)}`).join(', ')}</p>` : ''}
+${off.length ? `<p class="t pl-online">${[online.length ? `${onl('online')} ${online.map(nameOf).join(', ')}` : '', untimed.length ? `${data.w ? 'No set time' : 'Online or no set time'}: ${untimed.map(nameOf).join(', ')}` : ''].filter(Boolean).join(' · ')}</p>` : ''}
 <div class="pl-enrol">
 <h3 class="pl-oh">Class numbers for Quest</h3>
 ${classNumbers(picks)}

@@ -3,6 +3,7 @@
 // one-student sections (individual arrangements) listed with their professor.
 //
 // A term WClasses has nothing for is unknown, not "didn't run": its scraper skipped failed reads silently.
+import { onlineBy, onlineTag } from './online.mjs';
 import { esc } from './requisites.mjs';
 import { termName, termShort } from './terms.mjs';
 
@@ -50,12 +51,14 @@ export function summarize(entry) {
 
 const when = (r) => {
   const m = /^(\d{1,2}:\d\d)-(\d{1,2}:\d\d)\s*(\S*)$/.exec(r[3] ?? '');
+  if (m && m[1] === m[2]) return ''; // "12:00-12:00", which the archive has for a class with no time
   return m ? `${m[3]} ${m[1]}–${m[2]}`.trim() : r[3] || '';
 };
 
-function termTable(t, od) {
+function termTable(t, od, onlineOf) {
+  const on = (r) => onlineTag(onlineOf(t.term, r[0]));
   const row = (r, note) =>
-    `<tr><th scope="row">${esc(r[0])}</th><td>${r[2] ?? '?'} / ${r[1] ?? '?'}</td><td>${esc(when(r)) || '<span class="t">—</span>'}</td><td>${esc(r[5] ?? '') || '<span class="t">—</span>'}</td><td>${esc(personName(r[4])) || '<span class="t">not listed</span>'}${note ? ` <span class="t">${note}</span>` : ''}</td></tr>`;
+    `<tr><th scope="row">${esc(r[0])}${on(r) ? ` ${on(r)}` : ''}</th><td>${r[2] ?? '?'} / ${r[1] ?? '?'}</td><td>${esc(when(r)) || '<span class="t">—</span>'}</td><td>${esc(r[5] ?? '') || '<span class="t">—</span>'}</td><td>${esc(personName(r[4])) || '<span class="t">not listed</span>'}${note ? ` <span class="t">${note}</span>` : ''}</td></tr>`;
   const rows = [...t.classes.map((r) => row(r)), ...t.solo.map((r) => row(r, 'individual arrangement, 1 student'))].join('');
   const late = t.term === LAST_TERM && !od.has(t.term) ? '<p class="t">WClasses’ last read, from before enrolment settled: the numbers may not be final.</p>' : '';
   return `<section class="og-term" id="t${t.term}" aria-label="${esc(termName(t.term))}">
@@ -67,8 +70,9 @@ function termTable(t, od) {
 /**
  * "Every term since 2001": the summary, then one row per year (newest first) of Winter, Spring, Fall boxes.
  * A box that ran links to #t1159, whose sections open under its row (CSS :target, no script needed).
+ * onlineOf(term, 'LEC 041'): whether that class was online, part online or by distance (online.mjs, pastOnline).
  */
-export function offeringsSection(code, entry, { current = true, now = new Date(), through = null } = {}) {
+export function offeringsSection(code, entry, { current = true, now = new Date(), through = null, onlineOf = (term, sec) => onlineBy(sec, term) } = {}) {
   const s = summarize(entry);
   if (!s) return '';
   const byTerm = new Map(s.terms.map((t) => [t.term, t]));
@@ -92,7 +96,7 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
     }).join('');
     const details = SEASONS.map(([m]) => byTerm.get(`1${yy}${m}`))
       .filter(Boolean)
-      .map((t) => termTable(t, od))
+      .map((t) => termTable(t, od, onlineOf))
       .join('');
     rows.push(`<div class="og-row"><span class="og-y">${y}</span>${cells}</div>${details}`);
   }

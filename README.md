@@ -200,7 +200,7 @@ Under each course's Resources, "Around the web" lists course websites, notes, sl
 
 ## Past class schedules
 
-`data/schedules/{SUBJ}.json` holds each course's past main sections (lectures, or seminars or labs when it has none) from Spring 2004 to early 2026, with enrolment cap and total, times and instructor. They come from WClasses (wclasses.vercel.app), whose author agreed to uwloo reading it; WClasses read them from the Registrar's Schedule of Classes, which uwloo can't read itself because its robots.txt says no.
+`data/schedules/{SUBJ}.json` holds each course's past main sections (lectures, or seminars or labs when it has none) from Spring 2004 to early 2026, with enrolment cap and total, times and instructor. They come from WClasses (wclasses.vercel.app), whose author agreed to uwloo reading it; WClasses read them from the Registrar's Schedule of Classes.
 
 The "Past class schedules" workflow (`scripts/schedules.mjs`) reads them in two ways:
 - **Today's courses** (from uwloo.ca/courses.csv): one request each, for the course's WClasses page, which has every term.
@@ -232,7 +232,7 @@ It was at `/calendar/` until November 2026. That address is still a page (`plann
 Add up to 8 courses and uwloo tries every combination of their sections, then shows the timetables that fit, best first. It covers the terms Open Data has sections for (this term, and next term once it's published). It opens on next term, unless this term started under three weeks ago.
 
 - **What counts as a timetable:** one section of each kind a course has (lecture, tutorial, lab, test…). A tutorial or lab goes with the lecture that has the same associated-class number, or with any lecture when its number is 99, the same rule Quest uses. Open Data gives 0 for every section, so the numbers come from the Schedule of Classes (see [Class notes and permission to enrol](#class-notes-and-permission-to-enrol)); before they did, 41 Winter 2027 courses could be given a tutorial from the wrong lecture. A lecture whose note says it needs none ("LEC 081 does not require a TUT nor a TST") has none, one that brings its own tutorial takes only that, and one whose own tutorials are all full isn't offered without. Quest has the final say. Classes can't overlap; ones in different weeks (a lab in the first half of the term, or labs on given dates) can. A test that overlaps a class or another test is allowed but ranked lower and flagged, since instructors arrange another sitting.
-- **Preferences**, folded on a phone with what's set in its own line ("short gaps, no full sections"), and open beside the week on a wide screen.
+- **Preferences**, folded on a phone with what's set in its own line ("short gaps, no full sections"), and open beside the week on a wide screen, where the courses take a line each so that both are in sight.
 - **Best first:** fewer early and late classes (or none before/after the times you pick), the days you want off, short gaps, a free 45 minutes for lunch if you ask, fewer days on campus if you ask, and sections with seats left. Full sections are skipped unless a kind has nothing else, or nothing fits without one (it says which is full, and never calls that a clash).
 - **Busy times:** pick a day and times, or "draw it on the week" and drag down a day. No section that meets in a busy time is used.
 - **From Quest:** copy your class schedule's whole page and paste it in the box (`readSchedule` in `site/quest.js` reads both of Quest's layouts). Its term opens with its courses, each locked in the section you're enrolled in, so unlocking one shows what else fits. A class you dropped is left out, and a room's number isn't taken for a class number: only ones the course has that term count.
@@ -271,6 +271,15 @@ Which courses need the department's or the instructor's consent, and everything 
 - **By hand:** Actions → Class notes → Run workflow, or `node scripts/classes.mjs --terms 1271`.
 
 Consent added or dropped between calendars is in [Calendar changes](#calendar-changes-changes), and Pathways says on a course's card when it takes consent, and doesn't pick such a course when another would do.
+
+## Online classes
+
+A class that's online says so beside its section, in a small box, wherever one is shown: a course's sections and its past terms, a term's list, the Timetable (the courses in the sidebar, the week, the class numbers, the calendar file), Topics, a course's card in Pathways, and Exchange. "Part online" has some of it in person. "Distance ed" is an older class that was by mail or on the web. The rules and the mark are in `scripts/lib/online.mjs`.
+
+- **This term and the next ones:** the Schedule of Classes' "Camp Loc", read daily with the class notes. `ONLN` is online. `BLND` is part online, and where such a course lists its online classes apart from the ones in person, each is what it is: AFM 112's lecture is online and its tutorial isn't. "No set time" isn't "online": 416 of Winter 2027's classes have no time and aren't online (reading courses, projects).
+- **Past terms:** the listing still answers for them, back to 2004. `scripts/online.mjs` asks about each term once, when it's over, and keeps which classes were online in `data/online/{term}.json`; the daily run does a few a day until they're all in. Until a term is read, a class's number says it: 081 is the Centre for Extended Learning's, online from Spring 2009 ("DE ONLINE", then "ONLN ONLINE") and Distance Education before that ("DE HOME", "DE WEB").
+- **In the Timetable** a day with only online classes isn't a day on campus, in the count above the week or for "Fewer days on campus". Two online choices of the same course, or one online and one by arrangement, are never taken for the same.
+- **In Pathways** a course on a work term is checked against the listing: online that term, or not.
 
 ## A term's courses (`/2627w/`)
 
@@ -550,11 +559,11 @@ Checked at 22 sizes from 320×568 to 3840×2160 (phones both ways, a foldable op
 
 ### The pictures on the home page
 
-They're the site itself: `scripts/lib/examples.mjs` has a timetable (eight courses) and a degree (six years), and `scripts/shots.mjs` opens each in an installed Chrome or Edge, as if they were saved there, and takes it by day and by night, for a laptop and for a phone (`site/img/home/`, eight files, about 0.6 MB). The home page shows the one for the visitor's theme and screen, and only fetches that one. A picture opens the plan it shows, or the visitor's own once they have one; its name under it opens the planner.
+They're the site itself: `scripts/lib/examples.mjs` has a timetable (eight courses) and a degree (six years), and `scripts/shots.mjs` opens each in an installed Chrome or Edge, as if they were saved there, and takes it by day and by night, for a laptop and for a phone (`site/img/home/`, eight files, about 0.7 MB). The home page shows the one for the visitor's theme and screen, and only fetches that one. A picture opens the plan it shows, or the visitor's own once they have one; its name under it opens the planner.
 
 Retake them when the term changes, or when either page's look does:
 
-1. Pick courses that run in the new term, and put them in `TIMETABLE` in `scripts/lib/examples.mjs` with what the picture says for someone who can't see it (`alt`), and any class it should be locked to (`lock`). The degree only needs changing when its courses do.
+1. Pick courses that run in the new term, and put them in `TIMETABLE` in `scripts/lib/examples.mjs` with what the picture says for someone who can't see it (`alt`), and what it asks of the week (`asks`), copied from the planner's own address once it looks right. The degree only needs changing when its courses do.
 2. `node scripts/shots.mjs` (Node 22 or later). It says how many timetables fit, and names anything in the degree that has a problem.
 3. Look at the eight files, then commit them.
 
@@ -621,6 +630,8 @@ scripts/lib/changelog.mjs      its pages (/changes/, /changes/2627/) and the not
 scripts/schedules.mjs          reads past class schedules from WClasses into data/schedules/
 scripts/classes.mjs            reads the Schedule of Classes into data/classes/ (.github/workflows/classes.yml, daily)
 scripts/lib/classes.mjs        how a listing is read, what its notes mean, and what's kept
+scripts/online.mjs             which classes of past terms were online, from the same listing, into data/online/ (each term once)
+scripts/lib/online.mjs         which classes are online, and the mark that says so
 scripts/lib/consent.mjs        whose consent a course takes, who to ask, and "Permission to enrol"
 scripts/term-archive.mjs       keeps each term's sections from Open Data in data/terms-od/ (weekly)
 scripts/grad-archive.mjs       reads the older calendars uwloo hosts (.github/workflows/grad-archive.yml)

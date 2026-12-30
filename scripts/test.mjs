@@ -159,7 +159,7 @@ test('the home page: a box to search with, the two planners as they are, and the
   assert.match(keyDates(marks, new Date('2026-12-26T12:00:00Z')), /<span>Last day to drop without a WD <b>Jan 29<\/b><\/span> <span>Last day to drop with a WD <b>Mar 29<\/b><\/span> <span>Exams/, 'the term’s own page says them as last days');
   // What's asked for most, each with how many the term's page will show for it; one with none isn't offered.
   const courses = ['CS100', 'CS135', 'CS240'].map((code) => ({ code, rows: [['LEC 001', 100, 90, '', '', '']] }));
-  const facts = (c) => ({ meets: [{ slots: [[1, 600, 680]], online: false, room: 10 }], needs: { kind: c === 'CS240' ? 'courses' : 'none' }, flow: { easy: c === 'CS100' ? 0.9 : 0.2, liked: 0.5, useful: 0.5, ratings: 50 }, units: 0.5, lists: 0, topics: [] });
+  const facts = (c) => ({ meets: [{ slots: [[1, 600, 680]], on: '', room: 10 }], needs: { kind: c === 'CS240' ? 'courses' : 'none' }, flow: { easy: c === 'CS100' ? 0.9 : 0.2, liked: 0.5, useful: 0.5, ratings: 50 }, units: 0.5, lists: 0, topics: [] });
   const picks = quickPicks({ term: '1271', courses, source: { kind: 'live' }, facts });
   assert.deepEqual(picks, [{ href: '/2627w/?easy', label: 'Easy', n: 1 }, { href: '/2627w/?nopre', label: 'No prereqs', n: 2 }, { href: '/2627w/?open', label: 'Open seats', n: 3 }]);
   assert.deepEqual(quickPicks({ term: '1271', courses, source: { kind: 'prelim' }, facts }).map((x) => x.label), ['Easy', 'No prereqs'], 'before enrolment opens there are no seats to count');
@@ -201,7 +201,10 @@ test('the home page’s pictures: a real timetable and a real degree, sharp enou
   const links = exampleLinks([{ term: '1269' }, { term: TIMETABLE.term }]);
   assert.equal(links.timetable, `/timetable/?t=${TIMETABLE.term}&${savedTimetable(TIMETABLE)}`);
   assert.equal(savedTimetable({ courses: ['CS136', 'CS136L'] }), 'c=CS136,CS136L');
-  assert.equal(savedTimetable({ courses: ['CS136'], lock: [5718, 6327] }), 'c=CS136&l=5718_6327', 'as the planner writes the sections it’s locked to');
+  assert.equal(savedTimetable({ courses: ['CS136'], asks: 's=570&l=5718_6327' }), 'c=CS136&s=570&l=5718_6327');
+  // What it asks of the week is written as the planner writes it, so opening the picture changes nothing in the address.
+  const asks = new URLSearchParams(TIMETABLE.asks);
+  assert.deepEqual([...asks.keys()], ['s', 'e', 'off', 'f', 'b', 'l'].filter((k) => asks.has(k)));
   const read = cleanState(JSON.parse(Buffer.from(links.pathways.split('#')[1], 'base64url').toString('utf8')), { slots: 7, types: ['Minor'] });
   assert.deepEqual(read.rows.map((r) => [r.k, r.c]), rows.map((r) => [r.k, r.c]));
   assert.deepEqual([read.plans, read.pre, read.start], [DEGREE.state.plans, DEGREE.state.pre, start]);
@@ -2575,6 +2578,83 @@ test('planner: full sections are skipped unless they’re all that’s left; loc
   const none = plan(entries, { blocks: [{ mask: 31, s: 480, e: 1200 }] });
   assert.equal(none.schedules.length, 0);
   assert.deepEqual(none.problems, [['C300', 'blocked:LEC']]);
+});
+
+test('online classes: one rule and one mark, on a course’s page, in a term’s list, in the Timetable, in Pathways and in the past', async () => {
+  const { deliveryOf, onlineBy, onlineIn, onlineTag, pastOnline, tagOnline } = await import('./lib/online.mjs');
+  const { offeringsSection } = await import('./lib/offerings.mjs');
+  const { onlineTerms } = await import('./lib/pathways.mjs');
+  assert.deepEqual(['ONLN ONLINE', 'ONLNR ONLINE', 'ONLN GUELPH', 'ONLNL WLUOC', 'BLND U', 'BLND ONLINE', 'BLNDJ J', 'UW U', 'STJ J', 'OFF ONTARIO', '', undefined].map(deliveryOf), ['online', 'online', 'online', 'online', 'part', 'part', 'part', '', '', '', '', '']);
+  // Distance Education, as the old terms' listings have it.
+  assert.deepEqual(['DE HOME', 'DEJ WEB', 'DE ONLINE'].map(deliveryOf), ['distance', 'distance', 'online']);
+  const kinds = (...locs) => {
+    const list = locs.map((loc) => ({ loc }));
+    const on = onlineIn(list);
+    return list.map((s) => on.get(s));
+  };
+  // AFM 112, Winter 2027: "Lecture is online, tutorial and midterm are in person."
+  assert.deepEqual(kinds('BLND ONLINE', 'BLND U', 'BLND U'), ['online', '', '']);
+  // ACC 607's lectures, part online every week; a course that's mostly online (SWREN 431R): neither says which part.
+  assert.deepEqual(kinds('BLND U', 'BLND U'), ['part', 'part']);
+  assert.deepEqual(kinds('BLNDR ONLINE'), ['part']);
+  assert.deepEqual(kinds('UW U', 'ONLN ONLINE', undefined), ['', 'online', '']);
+  // The past: the listing's word for a term it has or that's been read (scripts/online.mjs), or the class's number.
+  assert.deepEqual([onlineBy('LEC 081', '1095'), onlineBy('LEC 081', '1091'), onlineBy('LEC 001', '1251'), onlineBy('LEC 181', '1251')], ['online', 'distance', '', '']);
+  const then = pastOnline({
+    read: new Map([['1205', new Map([['CS136 LEC 001', 'online'], ['CS136 LEC 081', '']])]]),
+    listings: new Map([['1269', { courses: { AFM112: { s: [['LEC 001', 1, 'BLND ONLINE'], ['TUT 101', 2, 'BLND U']] } } }]]),
+  });
+  assert.deepEqual([then('CS136', '1205', 'LEC 001'), then('CS136', '1205', 'LEC 002'), then('CS136', '1205', 'LEC 081'), then('AFM112', '1269', 'LEC 001'), then('CO331', '1251', 'LEC 081')], ['online', '', '', 'part', 'online']);
+  assert.equal(onlineTag('online'), '<i class="onl">Online</i>');
+  assert.equal(onlineTag('part') + onlineTag(''), '<i class="onl part">Part online</i>');
+  assert.equal(tagOnline('M 1:00–2:20 pm part online or online'), 'M 1:00–2:20 pm <i class="onl part">Part online</i> or <i class="onl">Online</i>');
+
+  // (A course's page: in "course page: permission first" below.) The past: on the row, by the listing or the number.
+  const list = [
+    { comp: 'LEC', sec: '001', cls: 1, cap: 150, enrl: 144, loc: 'UW U', meets: [{ days: 'MWF', start: '11:30', end: '12:20' }] },
+    { comp: 'LEC', sec: '003', cls: 2, cap: 120, enrl: 66, loc: 'ONLN ONLINE', meets: [] },
+    { comp: 'TUT', sec: '101', cls: 3, cap: 80, enrl: 70, loc: 'ONLN ONLINE', meets: [{ days: 'T', start: '13:00', end: '13:50' }] },
+  ];
+  const past = offeringsSection('CO331', { terms: { 1081: [['LEC 081', 90, 80, '12:00-12:00', '', '']], 1211: [['LEC 041', 90, 80, '', '', '']], 1261: [['LEC 081', 140, 130, '', '', '']], 1269: [['LEC 003', 120, 66, '', '', '']] } }, { current: false, onlineOf: (t, sec) => (t === '1269' || t === '1211' ? 'online' : onlineBy(sec, t)) });
+  assert.match(past, /id="t1261"[\s\S]*?<th scope="row">LEC 081 <i class="onl">Online<\/i><\/th>/);
+  assert.match(past, /id="t1269"[\s\S]*?<th scope="row">LEC 003 <i class="onl">Online<\/i><\/th>/, 'the listing’s word, where there is one');
+  assert.match(past, /id="t1081"[\s\S]*?<th scope="row">LEC 081 <i class="onl part">Distance ed<\/i><\/th><td>80 \/ 90<\/td><td><span class="t">—<\/span><\/td>/, '12:00–12:00 isn’t a time');
+  assert.match(past, /id="t1211"[\s\S]*?<th scope="row">LEC 041 <i class="onl">Online<\/i><\/th>/);
+
+  // The Timetable's file and search: an online lecture is its own choice, and one with no time and no word stays apart from it.
+  const file = plannerData('1271', { MATH239: list, ANTH391: [{ comp: 'RDG', sec: '001', loc: 'UW U', meets: [] }] });
+  assert.deepEqual([file.w, file.c.MATH239[1].map((r) => r[7]?.o)], [1, [undefined, 1, 1]]);
+  assert.equal(plannerData('1271', { X100: [{ comp: 'LEC', sec: '001', meets: [] }] }).w, undefined, 'no listing: it can’t say which is which');
+  const built = P.buildCourse('X', ['', [['LEC', '001', 1, 1, 50, 0, []], ['LEC', '081', 1, 2, 50, 0, [], { o: 1 }]]], TERM, P.DEFAULTS);
+  assert.deepEqual(built.opts.LEC.map((o) => o.section.on), ['', 'online']);
+  const picks = [{ code: 'MATH239', comp: 'TUT', opt: { section: P.readSection(file.c.MATH239[1][2], TERM), meets: P.readSection(file.c.MATH239[1][2], TERM).meets } }];
+  assert.equal(P.metrics(picks).online, 1);
+  // A day of nothing but online classes isn't a day on campus, in the count or in the search for fewer of them.
+  assert.deepEqual([P.metrics(picks).days, P.metrics(picks).first], [0, 780]);
+  const row = (sec, cls, day, more) => ['LEC', sec, 1, cls, 50, 0, [[day, 600, 680]], ...(more ? [more] : [])];
+  const two = (o) => [P.buildCourse('A1', ['', [row('001', 1, 1)]], TERM, P.DEFAULTS), P.buildCourse('B1', ['', [row('001', 2, 4, o), row('002', 3, 2)]], TERM, P.DEFAULTS)];
+  const few = (o) => P.solve(two(o), { ...P.DEFAULTS, fewerDays: true }).schedules[0].picks;
+  assert.deepEqual([few({ o: 1 })[1].opt.section.cls, P.metrics(few({ o: 1 })).days], [2, 1], 'the online one');
+  assert.equal(P.metrics(few({ o: 2 })).days, 2, 'part of it’s in person');
+  assert.match(icsFile(picks, 'Winter 2027', { dayBit: P.dayBit }).text, /\r\nLOCATION:Online\r\n/);
+
+  // A term's filter: online at a set time counts, and has to suit the hours asked for.
+  const T = await import('../site/terms/filter.js');
+  const live = { code: 'chem720', text: ' chem 720', d: [0, -1, -1, -1, 0, 50, 0, 5, [[1, 3, 4, 1080, 1250]]] };
+  assert.ok(T.matches(live, { ...T.EMPTY, online: 1 }));
+  assert.ok(!T.matches(live, { ...T.EMPTY, online: 1, to: 1020 }));
+
+  // Topics: an online section apart from the ones in person, though they share a topic.
+  const { topicsPage, topicsSection } = await import('./lib/topics.mjs');
+  const offered = new Map([['1271', ['LEC 001', 'LEC 002', 'LEC 081'].map((sec) => ({ sec, t: 'Food and Culture', src: 'soc' }))]]);
+  assert.match(topicsSection('ANTH389', offered, { curTerm: '1269', onlineOf: (t, sec) => onlineBy(sec, t) }), /<td>LEC 001, LEC 002<\/td><td class="tp">Food and Culture<\/td><\/tr><tr><td>LEC 081 <i class="onl">Online<\/i><\/td>/);
+  const all = topicsPage({ topics: new Map([['ANTH389', offered]]), curTerm: '1269', onlineOf: (c, t, sec) => onlineBy(sec, t), titleOf: () => 'Special Topics', facultyOf: () => null, builtAt: new Date(), version: 'v' });
+  assert.match(all, /<span class="t">LEC 081 <i class="onl">Online<\/i><\/span>/);
+  assert.match(all, /2 offerings of 1 course</);
+
+  // Pathways: only online, or online too.
+  const doc = { courses: { CO331: { s: [['LEC 081', 1, 'ONLN ONLINE']] }, MATH239: { s: [['LEC 001', 1, 'UW U'], ['LEC 003', 2, 'ONLN ONLINE'], ['TUT 101', 3, 'UW U']] }, CS135: { s: [['LEC 001', 1, 'UW U']] }, GONE1: { s: [['LEC 001', 1, 'ONLN ONLINE']] } } };
+  assert.deepEqual(onlineTerms(new Map([['1271', doc]]), { CO331: 1, MATH239: 1, CS135: 1 }), { 1271: { CO331: 1, MATH239: 2 } });
 });
 
 test('planner: when nothing fits in sections with room, full ones count; a clash is when every section overlaps', () => {
@@ -6977,7 +7057,7 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   const clear = L.clearSection('MATH117', m, { known });
   assert.match(clear, /<h2 id="clear-h">Failed it\? Ways to clear it<\/h2>/);
   assert.match(clear, /<li><b class="kd kd-exam">Supplemental exam<\/b> <span>No course to take/);
-  assert.match(clear, /<li><b class="kd kd-uw">At Waterloo<\/b> <span>MATH 117 again when it next runs, or in its place <a class="cc" href="\/math127\/">MATH 127<\/a> <span class="t">online<\/span>, <a class="cc" href="\/math137\/">MATH 137<\/a> <span class="t">online<\/span>\. The online ones fit a work term\.<\/span><\/li>/);
+  assert.match(clear, /<li><b class="kd kd-uw">At Waterloo<\/b> <span>MATH 117 again when it next runs, or in its place <a class="cc" href="\/math127\/">MATH 127<\/a> <i class="onl">Online<\/i>, <a class="cc" href="\/math137\/">MATH 137<\/a> <i class="onl">Online<\/i>\. The online ones fit a work term\.<\/span><\/li>/);
   assert.match(clear, /<li><b class="kd kd-lop">Letter of Permission<\/b> <span><a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> <b>MATH 265<\/b>\. Approved before you enrol, and it needs 60% there\.<\/span><\/li>/);
   const stands = L.clearSection('MATH137', m, { known });
   assert.match(stands, /<h2 id="clear-h">Clears a failed course<\/h2>/);
@@ -6988,7 +7068,7 @@ test('elsewhere: every list in one model, each shown for what it is', async () =
   assert.equal(L.clearSection('CS135', m, { known }), '', 'not on the table: nothing');
   assert.match(hub, /<h2 id="fail-h">First-Year Engineering: clearing a 1A or 1B course<\/h2>/);
   assert.match(hub, /<a href="#fail-h">First-year Engineering<\/a>/, 'in the contents');
-  assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <span class="t">online<\/span>, <b>MATH 137<\/b> <span class="t">online<\/span><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
+  assert.match(hub, /<li><span class="tpt"><b>MATH 116<\/b>, <b>MATH 117<\/b><\/span><span class="el-way"><b class="kd kd-uw">At Waterloo<\/b> <b>MATH 127<\/b> <i class="onl">Online<\/i>, <b>MATH 137<\/b> <i class="onl">Online<\/i><\/span><span class="el-way"><b class="kd kd-lop">Letter of Permission<\/b> <a href="\/exchange\/athabasca-university\/">Athabasca University<\/a> MATH 265<\/span><\/li>/, 'the table’s row, each way by its kind');
   assert.match(hub, /<ul class="el-kinds">\n<li><b class="kd kd-abroad">Abroad<\/b> <span>On exchange at a partner university\.<\/span><\/li>/);
   assert.equal((hub.match(/<ul class="el-kinds">[\s\S]*?<\/ul>/)[0].match(/<li>/g) ?? []).length, 8, 'every kind, once');
   assert.doesNotMatch(L.elsewherePage({ model: L.model({ math: L.readMath(MATH_PAGE) }), builtAt: new Date('2026-12-08T12:00:00Z'), version: 't' }), /id="fail-h"/, 'no table read: no section');
@@ -8045,9 +8125,17 @@ test('a course at a glance: what it needs, when it meets, how often it runs, wha
   const m = (days, start, end) => ({ days, start, end });
   const list = [sec('LEC', '001', [m('TTh', '10:00', '11:20')]), sec('LEC', '002', [m('MW', '11:30', '12:50'), m('F', '13:00', '13:50')]), sec('LEC', '081', [], { loc: 'ONLN ONLINE', enrl: 50, free: 0 }), sec('TUT', '101', [m('M', '08:30', '09:20')])];
   const meets = F.meetings(list);
-  assert.deepEqual(meets.map((x) => [x.slots.length, x.online, x.room]), [[1, false, 10], [2, false, 10], [0, true, 0]], 'the lectures, not the tutorials');
+  assert.deepEqual(meets.map((x) => [x.slots.length, x.on, x.room]), [[1, '', 10], [2, '', 10], [0, 'online', 0]], 'the lectures, not the tutorials');
   assert.equal(F.whenText(meets), 'TTh 10:00–11:20 am, MW 11:30 am–12:50 pm + F 1:00–1:50 pm or online');
   assert.equal(F.whenText(F.meetings([sec('LEC', '001', [], { loc: 'ONLN ONLINE' })])), 'Online');
+  // Online at a set time, part online, and past classes, by their number.
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [m('W', '18:00', '20:50')], { loc: 'ONLN GUELPH' }), sec('LEC', '002', [], { loc: 'ONLN ONLINE' })])), 'W 6:00–8:50 pm or no set time, all online');
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [m('W', '18:00', '20:50')], { loc: 'ONLN ONLINE' })])), 'W 6:00–8:50 pm online');
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [m('T', '10:00', '11:50')], { loc: 'ONLN ONLINE' }), sec('LEC', '002', [m('T', '14:00', '15:50')], { loc: 'ONLN ONLINE' })])), 'T 10:00–11:50 am or T 2:00–3:50 pm, all online');
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [m('T', '10:00', '11:50')], { loc: 'UW U' }), sec('LEC', '002', [m('T', '14:00', '15:50')], { loc: 'ONLN ONLINE' })])), 'T 10:00–11:50 am or T 2:00–3:50 pm online');
+  assert.equal(F.whenText(F.meetings([sec('LEC', '001', [m('M', '13:00', '14:20')], { loc: 'BLND ONLINE' }), sec('TUT', '101', [], { loc: 'BLND U' })])), 'M 1:00–2:20 pm part online', 'its tutorial is in person');
+  assert.equal(F.whenText(F.meetingsOfRows([['LEC 001', 90, 80, '8:30-9:50 TTh', '', ''], ['LEC 081', 90, 80, '12:00-12:00', '', '']], (sec) => (sec === 'LEC 081' ? 'online' : ''))), 'TTh 8:30–9:50 am or online');
+  assert.equal(F.whenText(F.meetingsOfRows([['LEC 081', 90, 80, '', '', '']], () => 'distance')), 'By distance');
   assert.equal(F.whenText(F.meetingsOfRows([['LEC 001', 90, 80, '8:30-9:50 TTh', '', ''], ['LEC 002', 90, 80, '', '', ''], ['LEC 003', 90, 80, '8:30-9:50 TTh', '', '']])), 'TTh 8:30–9:50 am', 'the same time once');
   // How often.
   const known = ['1229', '1231', '1235', '1239', '1241', '1245', '1249', '1251', '1255', '1259', '1261', '1265', '1269'];
@@ -8102,8 +8190,8 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   const names = { CS135: 'Designing Functional Programs', MATH135: 'Algebra for Honours Mathematics' };
   const facts = (c) =>
     c === 'CS135'
-      ? { meets: [{ slots: [[10, 600, 680]], online: false, room: 20, held: true }, { slots: [], online: true, room: 0 }], when: 'TTh 10:00–11:20 am or online', needs: { kind: 'none', text: 'No prerequisites' }, flow: { easy: 0.714, liked: 0.9, useful: 0.8, ratings: 1234 }, units: 0.5, lists: 3, often: null, topics: ['A', 'B', 'C', 'D', 'E'] }
-      : { meets: [{ slots: [[21, 510, 560]], online: false, room: 10 }], when: 'MWF 8:30–9:20 am', needs: { kind: 'courses', text: 'Needs MATH 100' }, flow: null, units: 0.25, lists: 0, often: { kind: 'only', text: 'Only in Fall lately' }, topics: [] };
+      ? { meets: [{ slots: [[10, 600, 680]], on: '', room: 20, held: true }, { slots: [], on: 'online', room: 0 }], when: 'TTh 10:00–11:20 am or online', needs: { kind: 'none', text: 'No prerequisites' }, flow: { easy: 0.714, liked: 0.9, useful: 0.8, ratings: 1234 }, units: 0.5, lists: 3, often: null, topics: ['A', 'B', 'C', 'D', 'E'] }
+      : { meets: [{ slots: [[21, 510, 560]], on: '', room: 10 }], when: 'MWF 8:30–9:20 am', needs: { kind: 'courses', text: 'Needs MATH 100' }, flow: null, units: 0.25, lists: 0, often: { kind: 'only', text: 'Only in Fall lately' }, topics: [] };
   const groups = [{ id: 'arts', name: 'Arts breadth', who: 'Honours Arts', items: [{ id: 'arts-hum', label: 'Humanities', about: '1.0 unit', set: new Set(['CS135']) }, { id: 'arts-soc', label: 'Social Sciences', about: '', set: new Set(['CS135']) }] }];
   const dates = [['Add Period ends', '', '2026-09-22', '2026-09-22', ''], ['Final examinations', 'exam', '2027-04-15', '2027-04-29', '']];
   const page = T.termPage({ term: '1269', courses: fall.courses, solo: fall.solo, have, source: { kind: 'live', asOf: '2026-12-21T15:00:00Z' }, facts, groups, dates, absent: ['CS136'], permission: (c) => (c === 'MATH135' ? 'D' : ''), facultyOf: () => 'mat', titleOf: (c) => names[c], hrefOf: (c, t) => `/${c.toLowerCase()}/#sec-${t}`, subjectName: (s) => ({ CS: 'Computer Science', MATH: 'Mathematics' })[s], subjectHref: (s, y) => `/${String(y).slice(2)}${String(y + 1).slice(2)}/${s.toLowerCase()}/`, builtAt: new Date('2026-12-21T15:00:00Z'), version: 'v1' });
@@ -8116,7 +8204,7 @@ test('term pages: addresses, courses, short terms, the page and the index on /ti
   assert.match(page, /Seats as of Dec\.? 21, 2026, from UW Open Data\. Not listed: 1 course arranged for one student\./);
   // A row: when it meets (in one piece), its seats and who they're for, ratings, and what it needs.
   const li = (c) => new RegExp(`<li><a class="cc" href="/${c}/.*?</li>`).exec(page)[0].replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
-  assert.equal(li('cs135'), '<li><a class="cc" href="/cs135/#sec-1269">CS 135</a><span class="tm-t">Designing Functional Programs</span><span class="tm-w">TTh 10:00–11:20 am or online</span><span class="tm-s">20 of 450 open, all reserved<br>Easy 71% · liked 90% <span class="t">(1,234)</span></span><span class="tm-m">No prerequisites · <span class="tm-p">Topics: A; B; C<span class="tm-px">; D; E</span><i> and 2 more</i></span></span></li>');
+  assert.equal(li('cs135'), '<li><a class="cc" href="/cs135/#sec-1269">CS 135</a><span class="tm-t">Designing Functional Programs</span><span class="tm-w">TTh 10:00–11:20 am or <i class="onl">Online</i></span><span class="tm-s">20 of 450 open, all reserved<br>Easy 71% · liked 90% <span class="t">(1,234)</span></span><span class="tm-m">No prerequisites · <span class="tm-p">Topics: A; B; C<span class="tm-px">; D; E</span><i> and 2 more</i></span></span></li>');
   assert.equal(li('math135'), '<li><a class="cc" href="/math135/#sec-1269">MATH 135</a><span class="tm-t">Algebra for Honours Mathematics</span><span class="tm-w">MWF 8:30–9:20 am</span><span class="tm-s">10 of 100 open</span><span class="tm-m">Needs MATH 100 · <b>department consent</b> · 0.25 units · Only in Fall lately</span></li>');
   assert.match(page, /TTh\u00a010:00–\u206011:20\u00a0am/, 'a time doesn’t break across lines');
   // Subjects are folded, by faculty; the filters' own data is in the list's order.
@@ -8797,7 +8885,29 @@ test('course page: permission first; one term’s own rules under their headings
   assert.match(mixed, /Dropping it takes the department’s consent\./);
   assert.match(mixed, /St\. Jerome’s, no set time/);
   assert.equal(R.placeOf('STJ U'), '', 'a St. Jerome’s course taught on main campus');
-  assert.equal(R.placeOf('BLNDR R'), 'Part online, part at Renison');
+  assert.equal(R.placeOf('BLNDR R'), 'Renison');
+  assert.equal(R.placeOf('ONLN GUELPH') + R.placeOf('ONLNJ ONLINE') + R.placeOf('BLND U'), '', 'the mark says the rest');
+  // An online class is marked on its row, and counted by the strip; the in-person half of a part-online course isn't.
+  const at = (days, start, end) => [{ days, start, end }];
+  const both = R.coursePage({ ...base, course: course(), strip: [{ term: '1269', state: 'on', now: true }, { term: '1271', state: 'on', future: true }], sectionsByTerm: [term({ list: [{ comp: 'LEC', sec: '001', cap: 150, enrl: 144, loc: 'UW U', meets: at('MWF', '11:30', '12:20') }, { comp: 'LEC', sec: '003', cap: 120, enrl: 66, loc: 'ONLN ONLINE', meets: [] }, { comp: 'TUT', sec: '101', cap: 80, enrl: 70, loc: 'ONLN ONLINE', meets: at('T', '13:00', '13:50') }] })] });
+  assert.match(both, /<td>LEC 001<\/td>/);
+  assert.match(both, /<td>LEC 003 <i class="onl">Online<\/i><\/td>[\s\S]*?<span class="t">No set time<\/span>/);
+  assert.match(both, /<td>TUT 101 <i class="onl">Online<\/i><\/td>[\s\S]*?T 13:00–13:50<\/td>/);
+  assert.match(both, /Winter 2027 has 2 lecture sections, 1 online\./);
+  // Folded, a term's summary counts them.
+  const folded = (locs) => {
+    const list = locs.map(([comp, loc], i) => ({ comp, sec: String(i + 1).padStart(3, '0'), cap: 10, enrl: 1, loc, meets: [] }));
+    const html = R.coursePage({ ...base, course: course(), curTerm: '1269', sectionsByTerm: [term({ list: [{ comp: 'LEC', sec: '001', cap: 9, enrl: 1, loc: 'UW U', meets: [] }] }), term({ term: '1269', open: false, list })] });
+    return /id="sec-1269">Fall 2026 sections<\/h2> <span class="t">([^<]*)</.exec(html)?.[1];
+  };
+  assert.equal(folded([['LEC', 'UW U'], ['LEC', 'ONLN ONLINE'], ['TUT', 'UW U']]), '2 lectures (1 online), 1 tutorial');
+  assert.equal(folded([['LEC', 'BLND ONLINE'], ['TUT', 'BLND U'], ['TUT', 'BLND U']]), '1 lecture (online), 2 tutorials');
+  assert.equal(folded([['LEC', 'ONLN ONLINE'], ['TUT', 'ONLN ONLINE']]), '1 lecture, 1 tutorial, all online');
+  assert.equal(folded([['LEC', 'ONLN ONLINE']]), '1 lecture, online');
+  assert.equal(folded([['LEC', 'UW U'], ['LEC', 'UW U']]), '2 lectures');
+  const half = R.coursePage({ ...base, course: course(), sectionsByTerm: [term({ list: [{ comp: 'LEC', sec: '001', cap: 40, enrl: 15, loc: 'BLND ONLINE', meets: at('M', '13:00', '14:20') }, { comp: 'TUT', sec: '101', cap: 40, enrl: 15, loc: 'BLND U', meets: at('W', '13:00', '14:20') }] })] });
+  assert.match(half, /<td>LEC 001 <i class="onl">Online<\/i><\/td>/);
+  assert.match(half, /<td>TUT 101<\/td>/);
   // A preliminary term: seats, no enrolment, and times that aren't posted.
   const early = R.coursePage({ ...base, course: course(), sectionsByTerm: [term({ term: '1275', prelim: true, list: [{ comp: 'LEC', sec: '001', cap: 90, enrl: 0, loc: 'UW U', meets: [] }] })] });
   assert.match(early, /Spring 2027 sections <span class="t">preliminary<\/span>/);
@@ -8874,6 +8984,55 @@ test('class listings reader: a subject at a time, empty ones weekly, and a bad d
   const gone = await checkContacts(async (url) => ({ status: 200, url, html: 'psci.ugrad@uwaterloo.ca' }), { log });
   assert.ok(!gone.includes('psci.ugrad@uwaterloo.ca') && gone.includes('hist.ugrad@uwaterloo.ca'));
   assert.equal(await checkContacts(async (url) => ({ status: 503, url, html: '' }), { log }), null, 'pages down: nothing is called gone');
+});
+
+test('past online classes: only the subjects that ran, by the listing’s word, a term saved whole or not at all', async () => {
+  const { deliveries, main, pagesOf, readOnline } = await import('./online.mjs');
+  const { loadOnline } = await import('./lib/online.mjs');
+  const pages = pagesOf(
+    new Map([['CS135', { terms: { 1209: [['LEC 041', 1, 1, '', '', '']], 1091: [['LEC 001', 1, 1, '', '', '']] } }], ['CS600', { terms: { 1209: [['LEC 041', 1, 1, '', '', '']] } }], ['CS136L', { terms: {} }]]),
+    new Map([['1261', { courses: { MATH239: [['LEC 001', 1, 1, '', '', '']] } }]]),
+  );
+  assert.deepEqual(Object.fromEntries(pages), { 1091: ['CS/under'], 1209: ['CS/grad', 'CS/under'], 1261: ['MATH/under'] });
+  // Fall 2020's CS 135, a course by Distance Education, and an 081 that met in person.
+  const at = (loc) => ({ loc });
+  const page = socPage(
+    socCourse('CS', '135', 'Designing Functional Programs', '', [socSec(5001, 'LEC 041', '&nbsp', at('ONLN  ONLINE')), socSec(5002, 'TUT 141', '&nbsp', at('ONLN  ONLINE')), socSec(5003, 'LEC 001', '08:30-09:50TTh<BR>')]),
+    socCourse('CS', '136', 'Elementary Algorithm Design', '', [socSec(5004, 'LEC 081', '08:30-09:50TTh<BR>'), socSec(5005, 'LEC 002', '&nbsp', at('BLND  U'))]),
+    socCourse('CS', '200', 'Concepts for Advanced Computer Usage', '', [socSec(5006, 'LEC 081', '&nbsp', at('DE    HOME'))]),
+    socCourse('CS', '230', 'Introduction to Computers', '', [socSec(5007, 'LEC 001', '08:30-09:50TTh<BR>')]),
+  );
+  assert.deepEqual(deliveries(page, '1209'), { CS135: { o: ['LEC 041', 'TUT 141'] }, CS136: { n: ['LEC 081'], p: ['LEC 002'] }, CS200: { d: ['LEC 081'] } });
+  const log = { log() {}, warn() {} };
+  const site = (bad = 0) => {
+    const asked = [];
+    let left = bad;
+    const get = async (url) => {
+      const u = new URL(url);
+      asked.push(`${u.searchParams.get('sess')} ${u.searchParams.get('subject')}/${u.searchParams.get('level')}`);
+      if (left-- > 0) return { status: 503, url, html: '' };
+      return { status: 200, url, html: u.searchParams.get('subject') === 'CS' && u.searchParams.get('level') === 'under' ? page : socNone };
+    };
+    return { get, asked };
+  };
+  const once = site(1);
+  const got = await readOnline('1209', ['CS/grad', 'CS/under'], once.get, { log });
+  assert.deepEqual([got.failed, Object.keys(got.doc.courses)], [0, ['CS135', 'CS136', 'CS200']], 'a page that fails is asked for again at the end');
+  assert.deepEqual(once.asked, ['1209 CS/grad', '1209 CS/under', '1209 CS/grad']);
+  assert.equal((await readOnline('1209', ['CS/grad', 'CS/under'], site(9).get, { log })).doc, null, 'and a term with a page missing isn’t saved');
+  // Newest first, terms that are over only, each once.
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const dir = await mkdtemp(`${(await import('node:os')).tmpdir()}/online-`);
+  const all = site();
+  const pagesFor = new Map([['1209', ['CS/under']], ['1261', ['MATH/under']], ['1269', ['CS/under']]]);
+  const now = new Date('2026-12-30T08:00:00Z');
+  assert.equal((await main([], { now, dir, get: all.get, log, pagesFor })).saved, 2);
+  assert.deepEqual(all.asked, ['1261 MATH/under', '1209 CS/under']);
+  assert.equal((await main([], { now, dir, get: all.get, log, pagesFor })).saved, 0, 'nothing to read twice');
+  const read = await loadOnline(dir);
+  assert.deepEqual([...read.keys()], ['1209', '1261']);
+  assert.deepEqual(['CS135 LEC 041', 'CS136 LEC 081', 'CS136 LEC 002', 'CS200 LEC 081', 'CS135 LEC 001'].map((x) => read.get('1209').get(x)), ['online', '', 'part', 'distance', undefined]);
+  await rm(dir, { recursive: true });
 });
 
 test('data/classes: well-formed, a line a course, nobody’s keys or names in it', async () => {
