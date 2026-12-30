@@ -49,7 +49,7 @@ function styled(html) {
   const links = [];
   for (const m of html.matchAll(/<(\/?)([a-z]+)([^>]*)>|([^<]+)/g)) {
     if (m[4] != null) {
-      const s = decode(m[4]);
+      const s = decode(m[4]).replace('St. Jeromes ', "St. Jerome's "); // (pdftohtml drops one Windows apostrophe, in 2011–12)
       const ink = s.replace(/\s/g, '').length;
       n += ink;
       if (b) nb += ink;
@@ -106,6 +106,12 @@ const isSpaced = (raw) => {
   const bits = raw.trim().split(/\s+/);
   return bits.length > 3 && raw === raw.toUpperCase() && bits.filter((x) => x.length === 1).length >= 0.8 * bits.length;
 };
+/** A line that's a subject's name → {name, rest: the note that starts on it ("W O R K - T E R M   R E P O R T Associate Dean …")}. */
+const nameLine = (raw) => {
+  const at = raw.search(/\p{Lu}\p{Ll}/u);
+  const name = (at < 0 ? raw : raw.slice(0, at)).replace('&nbsp', '');
+  return isSpaced(name) ? { name: unspace(name), rest: at < 0 ? '' : raw.slice(at).trim() } : null;
+};
 // What a note starts with: each is a paragraph of its own, whatever the page did with it.
 const STARTS = /^[([]?\s*(?:Prereq|Coreq|Antireq|Pre-?\/?co-?req|Cross-?listed|Also offered|Only offered|Offered at|Department Consent|Instructor Consent|Note:|Offered:)/i;
 
@@ -132,6 +138,7 @@ export const titleName = (caps) =>
  */
 export function readCoursePdf(xml) {
   const lines = pdfLines(pdfRuns(xml));
+  const aside = []; // what's read but isn't kept: the levels' headings, a name printed twice
   const report = { pages: Math.max(0, ...lines.map((l) => l.page)), ids: 0, headers: 0, unread: [], breaks: [], odd: [] };
   const subjects = [];
   let sub = null; // the subject whose section this is
@@ -170,20 +177,27 @@ export function readCoursePdf(xml) {
       if (!m) report.odd.push({ page: l.page, what: 'heading', text: l.text });
       else if (!sub || (sub.code && sub.code !== m[1])) subjects.push((sub = { name: null, code: m[1], notes: [], courses: [] }));
       else sub.code = m[1];
+      aside.push(l.text);
       cur = null;
       state = 'level';
       prev = para = null;
       continue;
     }
-    if (!l.bold && !l.italic && isSpaced(raw)) {
-      // A name can take two lines: PROFESSIONAL DEVELOPMENT / FOR PHARMACY STUDENTS
+    const head = !l.bold && nameLine(raw);
+    if (head) {
+      // A name can take two lines, over two pages in 2017–18: PROFESSIONAL DEVELOPMENT / FOR PHARMACY STUDENTS
       const last = subjects.at(-1);
-      if (state === 'name' && prev?.page === l.page && l.top - prev.top <= 36) last.name = `${last.name} ${unspace(raw)}`;
-      else subjects.push((sub = { name: unspace(raw), code: null, notes: [], courses: [] }));
+      if (state === 'name' && (prev.page === l.page ? l.top - prev.top <= 36 : prev.page === l.page - 1 && prev.top > 1050 && l.top < 75)) last.name = `${last.name} ${head.name}`;
+      else subjects.push((sub = { name: head.name, code: null, notes: [], courses: [] }));
+      if (raw.includes('&nbsp')) aside.push('&nbsp');
       cur = null;
       state = 'name';
       prev = l;
       para = null;
+      if (head.rest) {
+        sub.notes.push({ mark: null, left: l.left, text: head.rest });
+        state = 'notes';
+      }
       continue;
     }
     if (/Course ID/.test(l.text)) {
@@ -214,6 +228,7 @@ export function readCoursePdf(xml) {
     }
     if (state === 'name' || state === 'notes') {
       if (l.bold && /^Notes?:?$/.test(l.text)) {
+        aside.push(l.text);
         state = 'notes';
         prev = para = null;
         continue;
@@ -228,13 +243,21 @@ export function readCoursePdf(xml) {
   // notes again: neither is its own.
   for (let k = subjects.length - 1; k > 0; k--) {
     const [a, b] = [subjects[k - 1], subjects[k]];
-    if (b.name && b.name === a.name && b.code !== a.code && JSON.stringify(b.notes) === JSON.stringify(a.notes)) Object.assign(b, { name: null, notes: [] });
+    if (b.name && b.name === a.name && b.code !== a.code && JSON.stringify(b.notes) === JSON.stringify(a.notes)) {
+      aside.push(b.name, ...noteText(b.notes));
+      Object.assign(b, { name: null, notes: [] });
+    }
   }
+  for (const s of subjects) aside.push(...dropPeople(s.notes));
   // "BUS -----" stands for every course taught at Laurier: a line about them, not a course.
   for (const s of subjects) {
     report.stand = [...(report.stand ?? []), ...s.courses.filter((c) => !/\d/.test(c.number)).map((c) => `${c.subject} ${c.number}: ${c.title}`)];
+    aside.push(...s.courses.filter((c) => !/\d/.test(c.number)).flatMap(courseText));
     s.courses = s.courses.filter((c) => /\d/.test(c.number));
   }
+  // Every character on the pages is in what was read, or in what was set aside above: none lost, none twice.
+  const kept = subjects.flatMap((s) => [s.name ?? '', ...noteText(s.notes), ...s.courses.flatMap(courseText)]);
+  report.ink = { pages: ink(lines.map((l) => l.runs.map((r) => r.text).join(''))), read: ink([...kept, ...aside]) };
   return { subjects, report };
 
   /** A subject's notes: numbered items (and lists inside them), or plain paragraphs. */
@@ -252,6 +275,31 @@ export function readCoursePdf(xml) {
     else notes.push({ mark: null, left: l.left, text: l.text });
     prev = l;
   }
+}
+
+/**
+ * Whoever answered questions that year ("J.Q. Public, CPH 1000, ext. 30000") isn't a subject's note, and their name
+ * and phone number aren't uwloo's to go on printing: taken out of the notes, with what they were ("Associate Dean of
+ * Engineering …") where nothing else was said. → the texts taken out
+ */
+export function dropPeople(notes) {
+  const PERSON = /(?:^|:? )(?:\p{Lu}\.\s?)+\p{Lu}[\p{L}'’-]+, [A-Z]+ ?\d+[A-Z]?, ext\. \d+$/u;
+  const POST = /^Associate Dean of [\p{L} ]+$/u;
+  const out = [];
+  const kept = [];
+  for (const n of notes) {
+    const m = PERSON.exec(n.text);
+    if (!m) {
+      kept.push(n);
+      continue;
+    }
+    const rest = n.text.slice(0, m.index);
+    out.push(rest ? m[0] : n.text);
+    if (rest) kept.push({ ...n, text: rest });
+    if (POST.test(kept.at(-1)?.text ?? '')) out.push(kept.pop().text);
+  }
+  if (out.length) notes.splice(0, notes.length, ...kept);
+  return out;
 }
 
 // Times' own letter widths (thousandths of its size), space to "~": how wide a word is, to the point.
@@ -285,9 +333,14 @@ export function pdfSubjects(subjects) {
     });
 }
 
+export const ink = (texts) => texts.reduce((n, t) => n + t.replace(/\s/g, '').length, 0);
+const noteText = (notes) => notes.flatMap((n) => [n.mark && /\d/.test(n.mark) ? `${n.mark}.` : n.mark ?? '', n.text]);
+const courseText = (c) => [c.subject, c.number, c.comp ?? '', c.units.toFixed(2), 'Course ID:', c.id, c.title, ...c.d, ...c.x];
+
 /**
- * Checks what was read against the years uwloo already has ([{term, ids: Map code → course ID}]): the registrar's
- * course ID stays with a course from year to year, so an ID read onto the wrong header stands out at once.
+ * Checks what was read against the years uwloo already has, the nearest first ([{term, ids: Map code → course ID}]):
+ * the registrar's course ID stays with a course from year to year, so an ID read onto the wrong header stands out
+ * at once. (Over ten years a few codes do go to another course, so only the nearest year has to agree.)
  * → {problems: [what's wrong], near: [{term, both, same, off: [codes]}]}
  */
 export function checkRead({ subjects, report }, years = []) {
@@ -297,18 +350,22 @@ export function checkRead({ subjects, report }, years = []) {
   if (all.length + (report.stand?.length ?? 0) !== report.headers) problems.push(`${report.headers} headers, but ${all.length} courses`);
   for (const u of report.unread) problems.push(`page ${u.page}: a header it couldn't read: ${u.text}`);
   for (const o of report.odd) problems.push(`page ${o.page}: ${o.what}: ${o.text}`);
+  if (report.ink && report.ink.pages !== report.ink.read) problems.push(`${report.ink.pages} characters on the pages, but ${report.ink.read} read`);
   const twice = all.filter((c, i) => all.findIndex((x) => x.code === c.code) !== i);
   if (twice.length) problems.push(`listed twice: ${twice.map((c) => c.code).join(', ')}`);
   const bare = all.filter((c) => !c.title);
   if (bare.length) problems.push(`no title: ${bare.map((c) => c.code).join(', ')}`);
   const swallowed = all.filter((c) => [...c.d, ...c.x].some((t) => /Course ID: \d{6}/.test(t)));
   if (swallowed.length) problems.push(`another course's header inside: ${swallowed.map((c) => c.code).join(', ')}`);
+  const headed = all.filter((c) => [c.title, ...c.d, ...c.x].some((t) => /(?:\b[A-Z] ){5}|&nbsp|^Notes?:?$/.test(t)));
+  if (headed.length) problems.push(`a subject's heading inside: ${headed.map((c) => c.code).join(', ')}`);
   const near = years.map(({ term, ids }) => {
     const both = all.filter((c) => ids.get(c.code));
     const off = both.filter((c) => ids.get(c.code) !== c.id).map((c) => c.code);
     return { term, both: both.length, same: both.length - off.length, off };
   });
-  for (const n of near) if (n.both > 50 && n.off.length > 0.02 * n.both) problems.push(`${n.off.length} of ${n.both} course IDs differ from ${n.term}'s: ${n.off.slice(0, 12).join(', ')}`);
+  const n = near.find((x) => x.both > 50);
+  if (n && n.off.length > 0.02 * n.both) problems.push(`${n.off.length} of ${n.both} course IDs differ from ${n.term}'s: ${n.off.slice(0, 12).join(', ')}`);
   return { problems, near };
 }
 

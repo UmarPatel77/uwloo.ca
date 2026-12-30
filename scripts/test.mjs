@@ -116,7 +116,10 @@ test('support: GitHub Sponsors and Buy Me a Coffee in the header and footer of e
     assert.equal(html.match(/class="give /g).length, 2, `${where}: once each`);
   }
   // The header's come last, after the box; a phone shows the drawings alone, so each link names itself.
-  assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><span>Buy me a coffee<\/span><\/a><button type="button" class="theme" data-theme-flip[^>]*><svg class="give-i"[^>]*aria-hidden="true">.*?<\/svg><\/button><\/span>\n<\/header>/);
+  assert.match(page, /<\/form>\n  <span class="give-set"><a class="give give-gh"[^>]*><i class="give-i i-heart"><\/i><span>Sponsor<\/span><\/a><a class="give give-bmc"[^>]*><i class="give-i i-cup"><\/i><span>Buy me a coffee<\/span><\/a><button type="button" class="theme" data-theme-flip[^>]*><i class="give-i i-contrast"><\/i><\/button><\/span>\n<\/header>/);
+  // Drawn once in the stylesheet: written out on 48,000 pages, they were 50 MB of a site that may hold 1,000.
+  const sheet = readFileSync(new URL('../site/style.css', import.meta.url), 'utf8');
+  for (const i of ['heart', 'cup', 'contrast']) assert.match(sheet, new RegExp(`\\.i-${i} \\{ --i: url\\("data:image/svg\\+xml,`), i);
   assert.match(part(page, '<footer>', '</footer>'), /\n  <p class="support">uwloo is free and has no ads\. If it’s useful to you: <span class="give-set">.*<span>Sponsor on GitHub<\/span>.*<\/span><\/p>/);
   assert.match(giveLinks(), /<span>Sponsor<\/span>/);
   assert.match(giveLinks({ long: true }), /<span>Sponsor on GitHub<\/span>/);
@@ -1415,6 +1418,21 @@ test('course codes: PD 1 to PD 99, and nothing else with short numbers', async (
   assert.equal(to('/pd/20'), '/pd20/');
   assert.equal(to('/2627/pd/1'), '/2627/pd/#PD1');
   assert.equal(resolve('/cs1', meta).type, 'notfound');
+  // An older calendar numbers some with one or two digits in any subject: read as codes after a year, and linked on
+  // its pages when that year has them.
+  const old = { ...meta, years: ['0708', ...meta.years] };
+  assert.deepEqual(['/0708/che35', '/0708/che/35', '/0708/GENE21A', '/0506/coop1'].map((x) => resolve(x, old).to), ['/0708/che/#CHE35', '/0708/che/#CHE35', '/0708/gene/#GENE21A', 'https://ucalendar.uwaterloo.ca/0506/COURSE/course-COOP.html#COOP1']);
+  const has = { has: (c) => c === 'CHE35' };
+  assert.equal(linkCodes('Prereq: CHE 35, CHE 36; 4A', { ...has, short: true }), 'Prereq: <a class="cc" href="/che35/">CHE 35</a>, CHE 36; 4A');
+  assert.equal(linkCodes('Prereq: CHE 35, CHE 36; 4A', has), 'Prereq: CHE 35, CHE 36; 4A');
+});
+
+test('router: a subject a hosted year doesn’t have says so, and links the year and the subject today', () => {
+  const m = { years: ['0708', '2627'], current: '2627', subjects: ['cs', 'mse'] };
+  assert.deepEqual(resolve('/0708/mse/', m), { type: 'notfound', query: 'mse', message: 'The 2007–08 calendar has no MSE courses.', links: [['/0708/', 'Every subject in 2007–08'], ['/2627/mse/', 'MSE today']] });
+  assert.deepEqual(resolve('/0708/dance/', m).links, [['/0708/', 'Every subject in 2007–08']], 'one that’s gone today too');
+  assert.deepEqual(resolve('/2627/xyz/', m).links, [['/2627/', 'Every subject in 2026–27']]);
+  assert.equal(resolve('/0708/mse', m).to ?? resolve('/0708/mse', m).message, 'The 2007–08 calendar has no MSE courses.');
 });
 
 test('history: fetched newest first, a few terms per build, until Open Data runs out', async () => {
@@ -1895,7 +1913,11 @@ test('ug archive: data files are well-formed', async () => {
     const keys = t.subjects.flatMap((s) => s.courses);
     assert.equal(keys.length, t.stats.courses, `${year}: courses`);
     assert.equal(new Set(keys.map((k) => k.split('~')[0])).size, keys.length, `${year}: a code twice`);
-    for (const k of keys) assert.ok(entries[k].t && entries[k].u != null && /^\d{6}$/.test(entries[k].id), `${year}: ${k} lacks a title, its units or its ID`);
+    // (The two printed books have no course IDs.)
+    for (const k of keys) assert.ok(entries[k].t && entries[k].u != null && (t.printed ? entries[k].id === null : /^\d{6}$/.test(entries[k].id)), `${year}: ${k} lacks a title, its units or its ID`);
+    // No heading, header or phone number of whoever ran things that year ended up in a course or a note.
+    for (const k of keys) assert.ok(![entries[k].t, ...entries[k].d, ...entries[k].x].some((x) => /(?:\b[A-Z] ){5}|&nbsp|^Notes?:?$|Course ID: \d|, ext\. \d/.test(x)), `${year}: ${k} has something of another part of the page in it`);
+    for (const x of t.subjects.flatMap((s) => s.notes ?? [])) assert.doesNotMatch(x.t, /, ext\. \d/, `${year}: a note with someone’s number`);
   }
 });
 
@@ -1910,7 +1932,7 @@ const pdfXml = (rows) => {
     if (p !== page) out += `${page ? '</page>' : ''}<page number="${p}" position="absolute" top="0" left="0" height="1188" width="918">${page ? '' : FONTS}`;
     page = p;
     const esc = text.replace(/&/g, '&amp;').replace(/"/g, '&#34;').replace(/</g, '&lt;');
-    const html = /[bh]/.test(style) ? `<b>${esc}</b>` : /i/.test(style) ? `<i>${esc}</i>` : esc;
+    const html = /[bh]/.test(style) ? `<b>${esc}</b>` : /i/.test(style) ? `<i>${esc}</i>` : esc.replace(/\|(.*)/, '<i>$1</i>');
     // As wide as Times sets it, near enough: a line the calendar wrapped runs to the right margin (829).
     out += `<text top="${top}" left="${left}" width="${/w/.test(style) ? 829 - left : Math.min(600, text.length * 6)}" height="12" font="${/h/.test(style) ? 1 : 0}">${html}</text>\n`;
   }
@@ -1993,8 +2015,156 @@ test('ug pdf: reads a calendar’s course chapter', async () => {
   const bad = readCoursePdf(pdfXml([...PDF_ROWS.slice(0, 11), [1, 317, 143, 'CS 13X? LEC', 'b'], [1, 317, 726, 'Course ID: 012040']]));
   assert.match(checkRead(bad).problems.join('; '), /1 course IDs, but 0 headers read; page 1: a header it couldn't read: CS 13X\? LEC/);
   assert.deepEqual(['2019-02-01', '2020-02-02', '2018-11-30'].map(pdfYear), [2018, 2019, 2018], 'made again until the next year’s goes up in February');
+  // A name with a note on its own line, one with a stray "&nbsp", and whose number to call that year (dropped).
+  const w = readCoursePdf(pdfXml([
+    ...PDF_ROWS.slice(0, 20),
+    [3, 58, 54, 'W O R K - T E R M   R E P O R T| Associate Dean of Engineering Undergraduate Studies'],
+    [3, 74, 54, 'J.Q. Public, CPH 1000, ext. 30000'],
+    [3, 123, 54, 'WKRPT 100s', 'hb'],
+    [3, 194, 143, 'WKRPT 100 PRJ 0.13', 'b'],
+    [3, 194, 726, 'Course ID: 009046'],
+    [3, 215, 143, 'Work-term Report', 'b'],
+    [3, 1097, 54, 'D I G I T A L '], // (a name in two lines, over the page)
+    [4, 58, 54, 'A R T S   A N D   S O   O N&nbsp'],
+    [4, 90, 54, 'Note', 'b'],
+    [4, 123, 54, 'For questions, ask W.M. Someone, EIT 2000, ext. 30001', 'i'],
+    [4, 160, 54, 'DAC 200s', 'hb'],
+    [4, 194, 143, 'DAC 201 LEC 0.50', 'b'],
+    [4, 194, 726, 'Course ID: 011111'],
+    [4, 215, 143, 'Digital Things', 'b'],
+  ]));
+  assert.deepEqual(w.subjects.map((s) => [s.code, s.name, s.notes.map((n) => n.text)]).slice(1), [['WKRPT', 'WORK-TERM REPORT', []], ['DAC', 'DIGITAL ARTS AND SO ON', ['For questions, ask']]]);
+  assert.deepEqual(w.subjects[0].courses[0].x.length, 1, 'and none of it in the course before');
+  assert.deepEqual(checkRead(w).problems, []);
+  const slipped = { ...r, subjects: [{ ...by.CS, courses: [{ ...cs, d: ['W O R K - T E R M R E P O R T Associate Dean'] }] }], report: { ...r.report, headers: 1, ids: 1, odd: [], stand: [] } };
+  assert.match(checkRead(slipped).problems.join('; '), /a subject's heading inside: CS135/);
   assert.equal(unspace('C O - O P E R A T I V E  W O R K   T E R M '), 'CO-OPERATIVE WORK TERM');
   assert.deepEqual(['CO-OPERATIVE WORK TERM', "WOMEN'S STUDIES", 'ENGLISH FOR ACADEMIC SUCCESS', 'FRENCH STUDIES/ÉTUDES FRANÇAISES'].map(titleName), ['Co-operative Work Term', "Women's Studies", 'English for Academic Success', 'French Studies/Études Françaises']);
+});
+
+// ---------------- the two printed calendars ----------------
+
+/** scripts/pdf-runs.py's page for [top, left, right, text, style, size] rows: a run's first word ends in proportion. */
+const bookPage = (rows, size) => ({
+  w: 504,
+  h: 720,
+  runs: rows.map(([top, left, right, text, look = '', at = size]) => [top, left, right, left + ((right - left) * text.trim().split(' ')[0].length) / text.trim().length, at, look, text]),
+});
+const intro = [{ w: 504, h: 720, runs: [] }, { w: 504, h: 720, runs: [] }];
+
+test('ug book: 2007–08’s three columns, its type, and the words it broke', async () => {
+  const { BOOKS, bookYear, checkBook, mend, readBookPdf, wordsIn } = await import('./lib/ugbook.mjs');
+  const { pdfSubjects } = await import('./lib/ugpdf.mjs');
+  const list = bookPage([[142, 40, 48, 'CS'], [142, 94, 150, 'Computer Science '], [142, 262, 280, 'PLAN'], [142, 316, 350, 'Plan'], [142, 350, 362, 'ning']], 9);
+  const page = bookPage([
+    [43, 40, 55, '13:4', '', 8],
+    [43, 188, 250, 'COURSE DESCRIPTIONS', 'b', 8],
+    [700, 134, 460, 'Refer to the online Schedule of Classes', '', 7],
+    [104, 40, 137, 'Computer', '', 16],
+    [125, 40, 130, 'Science ', '', 16],
+    [145, 40, 54, 'Notes', 'b'],
+    [154.5, 40, 45, '1.', 'i'],
+    [154.5, 48, 170, 'The School of Computer Science has two dis-', 'i'],
+    [162.2, 160.7, 163, '1', 'i', 5.2], // a footnote's number stands above its line
+    [164, 48, 160.7, 'tinct streams, both with CS 241', 'i'],
+    [164, 163, 170, ', 246', 'i'],
+    [173.5, 48, 110, 'and nothing else. ', 'i'],
+    [183, 56, 168, '“Any” student may apply, as long as they', 'i'],
+    [192.5, 48, 100, 'say so.', 'i'],
+    [202, 40, 45, '2.', 'i'],
+    [202, 48, 120, 'The codes are:', 'i'],
+    [211.5, 48, 52, '•', ''],
+    [211.5, 56, 130, 'even for the A term', 'i'],
+    [221, 56, 60, '1.', 'i'],
+    [221, 68, 130, 'laboratories', 'i'],
+    [240, 40, 60, 'CS 100', 'b'],
+    [240, 66, 84, 'LAB,LEC', 'b'],
+    [240, 91, 102, '0.50', 'b'],
+    [249.5, 40, 168, 'Introduction to Computer Usage and Com-', 'b'],
+    [259, 40, 100, 'puter Science', 'b'],
+    [268.5, 40, 170, 'Word processing, first- and second-order think-', ''],
+    [278, 40, 168, 'ing, long-term storage, a well-', ''],
+    [287.5, 40, 170, 'known self- and peer-review of property/', ''],
+    [297, 40, 150, 'casualty insurance. A student’s', ''],
+    [306.5, 40, 60, 'own.', ''],
+    [316, 48, 90, '[Offered: F]', 'i'],
+    [325.5, 48, 168, 'Prereq: Not open to Honours Mathematics', 'i'],
+    [335, 40, 80, 'students', 'i'],
+    // The second column goes on from the first.
+    [90.9, 186.3, 230, 'Antireq: CS 121', ''], // (set in roman by mistake)
+    [110, 186.3, 206, 'CS 102W', 'b'],
+    [110, 212, 222, 'LEC', 'b'],
+    [110, 230, 241, '0.50', 'b'],
+    [119.5, 186.3, 240, 'Microcomputers', ''], // (so is this title)
+    [129, 186.3, 250, 'WLU cross registration', ''],
+    [160, 332.7, 380, 'Planning', '', 16],
+    [175, 332.7, 352, 'PLAN 200', 'b'],
+    [175, 360, 370, 'LEC', 'b'],
+    [175, 380, 391, '0.50', 'b'],
+    [184.5, 332.7, 380, 'Cities', 'b'],
+  ], 7.5);
+  const words = wordsIn(['A distinct computer', 'thinking of well-known things', 'computer science']);
+  const r = readBookPdf([...intro, list, page], BOOKS['0708'], { words });
+  const [cs, plan] = r.subjects;
+  assert.deepEqual([cs.name, cs.code, plan.name, plan.code], ['Computer Science', 'CS', 'Planning', 'PLAN']);
+  assert.deepEqual(cs.courses.map((c) => [c.code, c.title, c.comp, c.units, c.id]), [['CS100', 'Introduction to Computer Usage and Computer Science', 'LAB,LEC', 0.5, null], ['CS102W', 'Microcomputers', 'LEC', 0.5, null]]);
+  assert.deepEqual(cs.courses[0].d, ["Word processing, first- and second-order thinking, long-term storage, a well-known self- and peer-review of property/casualty insurance. A student's own."]);
+  assert.deepEqual(cs.courses[0].x, ['[Offered: F]', 'Prereq: Not open to Honours Mathematics students', 'Antireq: CS 121']);
+  assert.deepEqual(cs.courses[1].d, ['WLU cross registration']);
+  assert.deepEqual(pdfSubjects(r.subjects)[0].notes, [
+    { m: '1', t: 'The School of Computer Science has two distinct streams, both with CS 241¹, 246 and nothing else.\n"Any" student may apply, as long as they say so.' },
+    { m: '2', t: 'The codes are:' },
+    { m: '•', d: 1, t: 'even for the A term' },
+    { m: '1', d: 2, t: 'laboratories' },
+  ]);
+  // Nothing on the page was lost, and the chapter's own list of subjects is all there.
+  assert.equal(r.report.ink.pages, r.report.ink.read);
+  assert.deepEqual([...r.report.list], [['CS', 'Computer Science'], ['PLAN', 'Planning']]);
+  assert.deepEqual(checkBook(r).problems, []);
+  // Which hyphens are the typesetter's.
+  const known = wordsIn(['long-term', 'concepts', 'concepts', 'snow', 'pack', 'readily']);
+  const m = (a, b) => mend(a, b, known);
+  assert.deepEqual([m('some con-', 'cepts of'), m('and long-', 'term storage'), m('first-', 'and second-year'), m('MATH 137-', '138')], [{ join: '', sure: true }, { join: '-', sure: true }, { join: '- ', sure: true }, { join: '-', sure: true }]);
+  assert.deepEqual([m('Franco-', 'Prussian war'), m('read-', 'ily-available'), m('snow-', 'pack'), m('psycholin-', 'guistic')], [{ join: '-', sure: true }, { join: '', sure: true }, { join: '-', sure: false }, { join: '', sure: false }], 'and which someone should look at');
+  // What it checks before a year is saved: its own list, the order, headers it couldn't read, last year's titles.
+  const bad = { subjects: [{ code: 'CS', courses: [{ ...cs.courses[1] }, { ...cs.courses[0], d: ['CS 115 LAB,LEC 0.50 is inside'] }] }], report: { ...r.report, ink: { pages: 9, read: 8 }, unread: [{ page: 4, text: 'CS 13X?' }] } };
+  assert.deepEqual(checkBook(bad).problems, ["page 4: a header it couldn't read: CS 13X?", '9 characters in the columns, but 8 read', "in the chapter's list of subjects, but not read: PLAN", 'out of order: CS100', "another course's header inside: CS100"]);
+  const last = new Map(Array.from({ length: 60 }, (_, i) => [`CS${100 + i}`, `Title ${i}`]));
+  const many = { subjects: [{ code: 'CS', courses: [...last].map(([code, title], i) => ({ code, number: code.slice(2), title: i < 8 ? 'Another' : title, d: [], x: [] })) }], report: { ...r.report, list: new Map([['CS', '']]) } };
+  assert.match(checkBook(many, [{ term: '0809', titles: last }]).problems.join(), /^8 of 60 titles differ from 0809's/);
+  assert.deepEqual(['2007-02-05', '2008-04-07', '2006-11-20'].map(bookYear), [2007, 2008, 2007], 'made for the year that starts next');
+});
+
+test('ug book: 2008–09, made in Word, with two headers run into the course before', async () => {
+  const { BOOKS, checkBook, readBookPdf } = await import('./lib/ugbook.mjs');
+  const list = bookPage([[122, 126, 140, 'PLAN '], [122, 199, 240, 'Planning ']], 9);
+  // Word's columns are further in on a page with an odd number.
+  const page = (x) => bookPage([
+    [68, x, x + 15, '13:4 ', 'b', 9],
+    [89, x, x + 60, 'Planning ', 'b', 12],
+    [115, x, x + 18, 'Notes ', '', 9],
+    [130, x + 4, x + 112, 'Please view the Schedule of Classes to see ', 'i', 8],
+    [139, x - 0.5, x + 80, 'when courses are offered. ', 'i', 8],
+    [160, x, x + 83, 'PLAN 480      LEC,TST      0.5 ', 'b', 8],
+    [169, x, x + 60, 'Theory of Planning ', 'b'],
+    [177, x, x + 119, 'A full-time course of decision-making and long- ', ''],
+    [185, x, x + 90, 'term thinking. ', ''],
+    [193, x, x + 40, '[Offered: F,W] ', ''],
+    [201, x + 8.5, x + 110, 'Prereq: Level at least 3A Planning ', 'i'],
+    [210, x - 0.5, x + 70, 'studentsPLAN 490      ESS      1.0 ', 'i'],
+    [218, x, x + 60, 'Senior Honours Essay ', 'b'],
+    [226, x, x + 100, 'Practical experience in research. ', ''],
+  ], 7);
+  for (const [pages, x] of [[[...intro, list, page(89.8)], 89.8], [[...intro, list, { w: 612, h: 792, runs: [] }, page(126.3)], 126.3]]) {
+    const r = readBookPdf(pages, BOOKS['0809']);
+    const [s] = r.subjects;
+    assert.deepEqual(s.notes.map((n) => n.text), ['Please view the Schedule of Classes to see when courses are offered.']);
+    assert.deepEqual(s.courses.map((c) => [c.code, c.title, c.units, c.d, c.x]), [
+      ['PLAN480', 'Theory of Planning', 0.5, ['A full-time course of decision-making and long-term thinking. [Offered: F,W]'], ['Prereq: Level at least 3A Planning students']],
+      ['PLAN490', 'Senior Honours Essay', 1, ['Practical experience in research.'], []],
+    ], `columns at ${x}`);
+    assert.deepEqual(checkBook(r).problems, []);
+  }
 });
 
 test('ug archive: a year read from its PDF, beside Open Data’s list of the same year', async () => {
@@ -2142,6 +2312,15 @@ test('uwflow: ratings and comments from the GraphQL API, paged, cached a week, r
   }
 });
 
+
+test('schedules: a finished course is asked about only in terms it could have run', async () => {
+  const { plan } = await import('./schedules.mjs');
+  const gone = await plan({ current: new Set(['CS135']) });
+  const span = (code) => [gone.get(code)?.[0], gone.get(code)?.at(-1)];
+  assert.deepEqual(span('AFM228'), ['1045', '1115'], 'last in the 2009–10 calendar: to a year after it');
+  assert.deepEqual(span('GEOG416'), ['1045', '1201'], 'in a calendar uwloo had already asked about: as before');
+  assert.equal(gone.has('CS135'), false);
+});
 
 test('schedules: WClasses pages for current courses, its API for gone ones, checks first, failures asked again', async () => {
   const { mkdtemp } = await import('node:fs/promises');
@@ -5329,6 +5508,60 @@ test('changes: a code that changed is the same course, by its title, a "Formerly
   assert.equal(od.stats.new + od.stats.gone, 0);
 });
 
+test('changes: a code another course took over, and calendars that print no course IDs', async () => {
+  const { diffCatalogs, exportChanges, phrases } = await import('./lib/changes.mjs');
+  const bare = (code, title, more) => oCourse(code, title, null, more);
+  // Religious Studies in 2008–09: nearly every number went to another of its courses.
+  const a = oldCat('2007–08', 2007, 'calendar', [
+    bare('RS203', 'Jewish Responses to the Holocaust', { notes: ['(Cross-listed with JS 203)'] }),
+    bare('JS203', 'Jewish Responses to the Holocaust', { notes: ['(Cross-listed with RS 203)'] }),
+    bare('RS211', 'Sikhism'),
+    bare('RS213', 'Hinduism'),
+    bare('RS222', 'Fundamentalism 1: Christian'),
+    bare('RS272', 'Sacred Places'),
+    bare('RS100', 'Religions of the East', { notes: ['Prereq: RS 203, MATH 237/247'] }),
+    bare('RS398', 'Directed Readings'),
+    bare('RS399', 'Directed Readings'),
+    bare('RS400', 'Senior Seminar'),
+  ]);
+  const b = oldCat('2008–09', 2008, 'calendar', [
+    bare('RS203', 'Hinduism'),
+    bare('JS203', 'Jewish Responses to the Holocaust', { notes: ['(Cross-listed with RS 211)'] }),
+    bare('RS211', 'Jewish Responses to the Holocaust', { notes: ['(Cross-listed with JS 203)'] }),
+    bare('RS202', 'Sikhism'),
+    bare('RS222', 'Sacred Places'),
+    bare('RS100', 'Religions of the East', { notes: ['Prereq: RS 211, MATH 237 or 247'] }),
+    bare('RS398', 'Directed Studies'), // (which of two with one title it was, nothing says: renamed)
+    bare('RS399', 'Directed Readings'),
+    bare('RS400', 'Senior Honours Seminar'),
+  ]);
+  const d = diffCatalogs(a, b);
+  const said = (code) => phrases(d.items.get(code)).join('; ');
+  assert.equal(said('RS203'), 'was RS213; the RS203 before it, “Jewish Responses to the Holocaust”, is RS211 now');
+  assert.equal(said('RS211'), 'was RS203; the RS211 before it, “Sikhism”, is RS202 now');
+  assert.equal(said('RS222'), 'was RS272; the RS222 before it, “Fundamentalism 1: Christian”, left the calendar');
+  assert.equal(said('RS202'), 'was RS211');
+  assert.equal(d.items.get('RS100'), undefined, 'a prerequisite under its new code, and "237/247" said as "237 or 247", are no change');
+  assert.equal(d.items.get('JS203'), undefined, 'nor is a partner under its new code');
+  assert.deepEqual([d.items.get('RS398').named, d.items.get('RS400').named], [['Directed Readings', 'Directed Studies'], ['Senior Seminar', 'Senior Honours Seminar']]);
+  assert.deepEqual([d.stats.renumbered, d.stats.gone, d.stats.new, d.stats.named], [4, 1, 0, 2]);
+  assert.deepEqual(exportChanges(d).courses.find((c) => c.code === 'RS222'), { code: 'RS222', subject: 'RS', title: 'Sacred Places', change: 'new', was: ['RS272'], code_was: { title: 'Fundamentalism 1: Christian', now: [] }, page: 'https://uwloo.ca/rs222/' });
+  // With course IDs, they decide: PDARCH 1 and 2 changed places, and a new ID under nearly the same title is a rename.
+  const e = diffCatalogs(
+    oldCat('2013–14', 2013, 'calendar', [oCourse('PDARCH1', 'Co-op Fundamentals', '1'), oCourse('PDARCH2', 'Portfolio Development', '2'), oCourse('AE392', 'Economics and Life Cycle Costing', '3'), oCourse('SYDE212', 'Probability', '5'), oCourse('GBDA304', 'Whole Systems', '6')]),
+    oldCat('2014–15', 2014, 'calendar', [oCourse('PDARCH1', 'Portfolio Development', '2'), oCourse('PDARCH2', 'Co-op Fundamentals', '1'), oCourse('AE392', 'Economics and Life Cycle Analysis', '4'), oCourse('SYDE212', 'Mathematics', '5'), oCourse('GBDA304', 'Marketing', '7')]),
+  );
+  assert.equal(phrases(e.items.get('PDARCH1')).join('; '), 'was PDARCH2; the PDARCH1 before it, “Co-op Fundamentals”, is PDARCH2 now');
+  assert.deepEqual([e.items.get('AE392').before, e.items.get('SYDE212').before], [undefined, undefined], 'the same course, by its ID or its title');
+  assert.equal(phrases(e.items.get('GBDA304')).join('; '), 'new; the GBDA304 before it, “Whole Systems”, left the calendar');
+  // A calendar without IDs against one with them: a listing only a shared ID says isn't one that was added.
+  const f = diffCatalogs(
+    oldCat('2008–09', 2008, 'calendar', [bare('FINE250', 'Film 1'), bare('DRAMA356', 'Film 1')]),
+    oldCat('2009–10', 2009, 'calendar', [oCourse('FINE250', 'Film 1', '9'), oCourse('DRAMA356', 'Film 1', '9')]),
+  );
+  assert.equal(f.items.size, 0);
+});
+
 test('changes: cross-listings in an older calendar, and what compares across kinds of calendar', async () => {
   const { diffCatalogs, crossLists, kindOf, diffAll } = await import('./lib/changes.mjs');
   // A note on one side and a shared course ID both make a listing, read both ways.
@@ -8261,6 +8494,12 @@ test('layout: every kind of page fits the width it’s given', async () => {
   }
   assert.match(pages.course, /class="toc toc-side"/);
   assert.doesNotMatch(pages.version, /class="toc/, 'an old version’s page is short');
+  // Its terms in the older Graduate Calendars are one line to the main page, which lists them.
+  const olds = { ...base, history: { ug: [], grad: [], old: ['Fall 2006', 'Winter 2007'].map((label, i) => ({ cat: { label }, href: `/${1069 + i}/cs/#CS135`, notes: '' })) } };
+  assert.match(R.coursePage(olds), /<summary>In 2 terms, Fall 2006 to Winter 2007<\/summary><ul class="versions"><li><a href="\/1069\/cs\/#CS135">Fall 2006<\/a>/);
+  const oldVersion = R.coursePage({ ...olds, versionTerm: '1249' });
+  assert.match(oldVersion, /Older Graduate Calendars<\/h3><p><a href="\/cs135\/#ver-h">In 2 terms, Fall 2006 to Winter 2007<\/a><\/p>/);
+  assert.doesNotMatch(oldVersion, /\/1069\//);
   assert.match(pages.course, /<div class="reqs">\s*<div>\s*<p class="desc">About programs\.<\/p>/, 'the description leads the sheet');
   // A calendar's courses are one list, so they can go two abreast.
   assert.equal(entries(['<section>a</section>', '<section>b</section>']), '<div class="entries">\n<section>a</section>\n<section>b</section>\n</div>');

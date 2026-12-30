@@ -4,7 +4,7 @@
  "source": "calendar",
  "from": "https://ucalendar.uwaterloo.ca/1920/COURSE/pdfs/UG_Course_Chapter.pdf",
  "asOf": "2020-02-02",
- "fetched": "2026-12-26",
+ "fetched": "2026-12-29",
  "stats": {
   "pages": 758,
   "courses": 4099,
@@ -6443,19 +6443,7 @@
     },
     {
      "m": "8",
-     "t": "The website www.uwaterloo.ca/math-business-accounting-programs/current-students/business-courses-wilfrid-laurier-university provides the information below for a large selection of BUS courses (including BUS 111W and 121W), many of which are part of various Waterloo undergraduate degree programs."
-    },
-    {
-     "t": "(a) Terms in which the courses are normally offered (both on campus and online learning)."
-    },
-    {
-     "t": "(b) Course requisites (i.e., prerequisites, corequisites, antirequisites) for Waterloo students."
-    },
-    {
-     "t": "(c) Enrolment procedures for enrolling in on-campus sections of BUS courses when attempts at Quest self-enrolment have been unsuccessful."
-    },
-    {
-     "t": "(d) Enrolment procedures for online learning sections of BUS courses."
+     "t": "The website www.uwaterloo.ca/math-business-accounting-programs/current-students/business-courses-wilfrid-laurier-university provides the information below for a large selection of BUS courses (including BUS 111W and 121W), many of which are part of various Waterloo undergraduate degree programs.\n(a) Terms in which the courses are normally offered (both on campus and online learning).\n(b) Course requisites (i.e., prerequisites, corequisites, antirequisites) for Waterloo students.\n(c) Enrolment procedures for enrolling in on-campus sections of BUS courses when attempts at Quest self-enrolment have been unsuccessful.\n(d) Enrolment procedures for online learning sections of BUS courses."
     },
     {
      "m": "9",
@@ -6943,10 +6931,7 @@
    "notes": [
     {
      "m": "1",
-     "t": "The phrase \"Computer Science students\" refers to students enrolled in any Honours plan offered through the David R. Cheriton School of Computer Science. Software Engineering, Computing and Financial Management, and Bachelor of Computer Science (Data Science) students are considered Computer Science students. Students enroled in the BMath (Data Science) plan are not considered Computer Science students."
-    },
-    {
-     "t": "Due to course restrictions on upper-year courses, students pursuing a Computer Science minor many need to enrol as Computer Science students for part of their undergraduate studies and should contact a CS advisor for more information."
+     "t": "The phrase \"Computer Science students\" refers to students enrolled in any Honours plan offered through the David R. Cheriton School of Computer Science. Software Engineering, Computing and Financial Management, and Bachelor of Computer Science (Data Science) students are considered Computer Science students. Students enroled in the BMath (Data Science) plan are not considered Computer Science students.\nDue to course restrictions on upper-year courses, students pursuing a Computer Science minor many need to enrol as Computer Science students for part of their undergraduate studies and should contact a CS advisor for more information."
     },
     {
      "m": "2",
@@ -6954,13 +6939,7 @@
     },
     {
      "m": "3",
-     "t": "Upper-year CS courses are divided into two streams."
-    },
-    {
-     "t": "Courses with middle digits 4 to 9, e.g., 350 are designed specifically for Computer Science students. Some courses are open to all Math faculty students, but most are restricted to Computer Science students only."
-    },
-    {
-     "t": "Courses with middle digits 0 to 3, e.g., 230 are designed for a broader audience, including students pursuing the Computing option. These courses are not available to Computer Science students."
+     "t": "Upper-year CS courses are divided into two streams.\nCourses with middle digits 4 to 9, e.g., 350 are designed specifically for Computer Science students. Some courses are open to all Math faculty students, but most are restricted to Computer Science students only.\nCourses with middle digits 0 to 3, e.g., 230 are designed for a broader audience, including students pursuing the Computing option. These courses are not available to Computer Science students."
     },
     {
      "m": "4",

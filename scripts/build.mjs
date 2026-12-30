@@ -250,7 +250,7 @@ async function main() {
       prevKind = kind;
       // What changed against the calendar before, in words; a new course says only where it came from.
       const e = diffInto.get(k)?.items.get(code);
-      const notes = e && (e.state === 'same' || e.was || e.of) ? entryText(e) : '';
+      const notes = e && (e.state === 'same' || e.was || e.of || e.before) ? entryText(e) : '';
       out.push({ cat: k, changed: prevSig !== null && prevSig !== v.signature, notes, href: href(k, v) });
       prevSig = v.signature;
     }

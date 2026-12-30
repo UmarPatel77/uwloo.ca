@@ -7,9 +7,9 @@
 //   node scripts/schedules.mjs --probe            just the checks
 //
 // Which courses: today's (uwloo.ca/courses.csv) by their WClasses page; ones that are gone by its API, over
-// the terms they could have run: Spring 2004 to Winter 2020 for undergrad courses in the 1994–95 scanned
-// calendar or the 2018–19 to 2023–24 calendars, and the terms a grad course was listed in the older Graduate
-// Calendars.
+// the terms they could have run: from Spring 2004 to a year after the last calendar with an undergrad course in
+// it (2007–08 to 2023–24; the 1994–95 scan has more), Winter 2020 at the latest, and the terms a grad course was
+// listed in the older Graduate Calendars.
 //
 // Checks first, against what WClasses showed by hand: ECON 355 in Fall 2015 (API) is LEC 001, 60 of 60,
 // Hongxiu Li; CS 135's page has Fall 2015 lectures. If either fails, it saves nothing.
@@ -63,8 +63,17 @@ export async function plan({ fetchImpl, current }) {
   const ug = new Set();
   const scan = await readJson('data/archive-text/9495.json', { subjects: [] });
   for (const s of scan.subjects) for (const c of s.courses) if (c.id) ug.add(c.id);
-  for (const f of await readdir('data/ug-archive/terms').catch(() => []))
-    for (const s of (await readJson(`data/ug-archive/terms/${f}`, { subjects: [] })).subjects) for (const c of s.courses) ug.add(String(c).split('~')[0]);
+  const lastIn = new Map(); // code → the newest older calendar it's in
+  for (const f of await readdir('data/ug-archive/terms').catch(() => [])) {
+    const start = 2000 + Number(f.slice(0, 2));
+    for (const s of (await readJson(`data/ug-archive/terms/${f}`, { subjects: [] })).subjects) {
+      for (const c of s.courses) {
+        const code = String(c).split('~')[0];
+        ug.add(code);
+        lastIn.set(code, Math.max(start, lastIn.get(code) ?? 0));
+      }
+    }
+  }
   const grad = new Map();
   for (const f of await readdir('data/grad-archive/terms').catch(() => [])) {
     const doc = await readJson(`data/grad-archive/terms/${f}`, { subjects: [] });
@@ -75,8 +84,12 @@ export async function plan({ fetchImpl, current }) {
     }
   }
   const gone = new Map();
-  const before = termsBetween(FIRST, '1201');
-  for (const code of ug) if (!current.has(code)) gone.set(code, before);
+  // A course that's only in the 1994–95 scan was gone by 2007–08, the first year uwloo has since.
+  const ran = (code) => {
+    const end = `1${String((lastIn.get(code) ?? 2006) - 1998).padStart(2, '0')}5`; // the Spring a year after its last calendar's
+    return termsBetween(FIRST, end < '1201' ? end : '1201');
+  };
+  for (const code of ug) if (!current.has(code)) gone.set(code, ran(code));
   for (const [code, ts] of grad) if (!current.has(code)) gone.set(code, [...new Set([...(gone.get(code) ?? []), ...[...ts].filter((t) => t >= FIRST && t <= LAST)])].sort());
   return gone;
 }

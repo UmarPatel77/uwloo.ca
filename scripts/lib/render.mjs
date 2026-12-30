@@ -292,7 +292,7 @@ function elsewhereLinks(c, cat, term, curTerm) {
 
 /**
  * The undergraduate calendars a course was likely in that uwloo doesn't host (on ucalendar), each as its
- * own uwloo address (/1718/afm322, which goes to that year's ucalendar entry). A short run is listed; a long
+ * own uwloo address (/0607/afm322, which goes to that year's ucalendar entry). A short run is listed; a long
  * one folds.
  */
 function olderYears(years, code) {
@@ -314,9 +314,9 @@ function olderYears(years, code) {
  */
 export const BMC = 'https://buymeacoffee.com/umarhq';
 export const SPONSORS = 'https://github.com/sponsors/UmarPatel77';
-// A heart and a cup, drawn plainly (nobody's logo), so the two read at a glance where there's no room for words.
-const HEART = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 14.2 2.3 8.6a3.5 3.5 0 0 1 5-5L8 4.4l.7-.8a3.5 3.5 0 0 1 5 5z"/></svg>';
-const CUP = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M2.5 6h9v3.6A3.4 3.4 0 0 1 8.1 13H5.9a3.4 3.4 0 0 1-3.4-3.4z"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="M11.5 7.1h.8a1.5 1.5 0 0 1 0 3h-.8M5.4 1.9v2M8.6 1.9v2"/></svg>';
+// A heart and a cup, drawn plainly (nobody's logo), so the two read at a glance where there's no room for words. The
+// drawings themselves are in style.css: written out on each of the site's pages, they were 50 MB of it.
+const icon = (name) => `<i class="give-i i-${name}"></i>`;
 /**
  * The two ways to chip in, as a pair of small buttons: GitHub Sponsors and Buy Me a Coffee. In the header of every
  * page (where a phone shows the drawings alone, so each link carries its name for a screen reader and as a tooltip),
@@ -325,15 +325,14 @@ const CUP = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria
 // Light or dark. The choice is kept in this browser (uwloo.theme) and put on <html> before the page is drawn, so a
 // page never flashes the other colours; with no choice the device's setting decides, as it always has.
 export const THEME_BOOT = `<script>try{var t=localStorage.getItem('uwloo.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>`;
-const CONTRAST = '<svg class="give-i" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="currentColor" d="M8 1.8a6.2 6.2 0 0 1 0 12.4z"/></svg>';
 /** The header's button: switches to the other of light and dark (app.js). */
-export const themeButton = () => `<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours" title="Light or dark">${CONTRAST}</button>`;
+export const themeButton = () => `<button type="button" class="theme" data-theme-flip aria-label="Switch between light and dark colours" title="Light or dark">${icon('contrast')}</button>`;
 /** The three choices at the end of More: Auto is the device's own setting. The one in force is marked by app.js. */
 export const themeChoices = () =>
   `<p class="theme-row">Colours <button type="button" data-theme-set="" aria-pressed="true" title="Same as my device">Auto</button> <button type="button" data-theme-set="light" aria-pressed="false">Light</button> <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button></p>`;
 
 export function giveLinks({ long = false } = {}) {
-  return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${HEART}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${CUP}<span>Buy me a coffee</span></a>`;
+  return `<a class="give give-gh" href="${SPONSORS}" title="Sponsor uwloo on GitHub" aria-label="Sponsor on GitHub">${icon('heart')}<span>${long ? 'Sponsor on GitHub' : 'Sponsor'}</span></a><a class="give give-bmc" href="${BMC}" title="Buy me a coffee" aria-label="Buy me a coffee">${icon('cup')}<span>Buy me a coffee</span></a>`;
 }
 
 /**
@@ -496,7 +495,12 @@ export function coursePage(ctx) {
       `<h3 class="ver-h">Undergraduate Calendar</h3><ul class="versions">${verItems(history.ug)}</ul>${olderYears(ctx.ugOlder ?? [], c.code)}`,
     history.grad.length &&
       `<h3 class="ver-h">Graduate Calendar</h3><ul class="versions">${verItems(history.grad)}${old.length ? '' : `<li><a href="${ARCHIVES}">Winter 2024 and earlier</a> <span class="t">in the calendar archives</span></li>`}</ul>`,
+    // (The main page has the whole list. A version page is one of 18,000, so it says how many and links it.)
     old.length &&
+      version &&
+      `<h3 class="ver-h">Older Graduate Calendars</h3><p><a href="/${slug(c.code)}/#ver-h">In ${plural(old.length, 'term')}, ${esc(old[0].cat.label)} to ${esc(old.at(-1).cat.label)}</a></p>`,
+    old.length &&
+      !version &&
       `<h3 class="ver-h">Older Graduate Calendars</h3><details class="ver-old"${old.length <= 6 ? ' open' : ''}><summary>In ${plural(old.length, 'term')}, ${esc(old[0].cat.label)} to ${esc(old.at(-1).cat.label)}</summary><ul class="versions">${verItems(old)}<li><a href="${ARCHIVES}">All archived calendars</a></li></ul></details>`,
   ]
     .filter(Boolean)
@@ -968,7 +972,12 @@ if (r.type === 'redirect') {
 } else {
   document.title = 'Not found | uwloo';
   document.getElementById('nf-path').textContent = decodeURIComponent(location.pathname);
-  document.getElementById('nf-msg').textContent = r.message ?? 'No page here. Check the course code, or search from the top of the page.';
+  const msg = document.getElementById('nf-msg');
+  msg.textContent = r.message ?? 'No page here. Check the course code, or search from the top of the page.';
+  for (const [href, words] of r.links ?? []) {
+    const a = Object.assign(document.createElement('a'), { href, textContent: words });
+    msg.append(' ', a, '.');
+  }
   // app.js runs after this (module scripts execute in document order) and fills in suggestions.
   if (r.query) document.getElementById('suggest').dataset.query = r.query;
 }

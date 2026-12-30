@@ -278,11 +278,13 @@ export function treeSignature(tree) {
  */
 export const hrefFor = (known, code) => (typeof known.href === 'function' ? known.href(code) : known.has(code) ? `/${slug(code)}/` : null);
 
-/** Escape text and link any course code that exists on the site. */
+// An old calendar numbers some courses with one or two digits (CHE 35, GENE 21A, COOP 1).
+const ANY_CODE_RE = /\b([A-Z]{2,8}) ?(\d{1,3}[A-Z]{0,2})\b/g;
+/** Escape text and link any course code that exists on the site. known.short: codes of one or two digits too. */
 export function linkCodes(text, known) {
   let out = '';
   let last = 0;
-  for (const m of String(text).matchAll(CODE_RE)) {
+  for (const m of String(text).matchAll(known.short ? ANY_CODE_RE : CODE_RE)) {
     const code = m[1] + m[2];
     out += esc(text.slice(last, m.index));
     const href = hrefFor(known, code);

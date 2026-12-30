@@ -4,10 +4,10 @@
 //   /cs                               → /{current year}/cs/
 //   /2627/cs   (Kuali years)          → /2627/cs/
 //   /2627/cs135, /2627/cs/135         → /2627/cs/#CS135
-//   /2223/cs   (9596 to 2324)         → ucalendar.uwaterloo.ca/2223/COURSE/course-CS.html
-//   /2223/cs135                       → …/course-CS.html#CS135
-//   /2223      (0708 to 2324)         → that year's front page in Waterloo's archive (academic-calendar-archive)
-//   /0506      (9596 to 0607)         → www.ucalendar.uwaterloo.ca/0506/
+//   /0708/cs, /0708/che35             → /0708/cs/, /0708/che/#CHE35  (2007–08 on are all on uwloo)
+//   /0506/cs   (9596 to 0607)         → ucalendar.uwaterloo.ca/0506/COURSE/course-CS.html
+//   /0506/cs135                       → …/course-CS.html#CS135
+//   /0506                             → www.ucalendar.uwaterloo.ca/0506/
 //   /8889/cs   (6364 to 9495)         → /8889/cs/, the OCR text of the scanned calendar, when that year has it;
 //   /8889/cs134                         else ucalendar.uwaterloo.ca/6394/1988-89.pdf at the CS (or CS 134) page
 //   /1249, /1249/cs   (grad terms)    → /1249/cs/  Graduate Calendar for that term (Spring 2024 on)
@@ -83,6 +83,12 @@ export function splitCode(s) {
   return m ? { subject: m[1].toUpperCase(), number: m[2].toUpperCase() } : null;
 }
 
+/** The same after a calendar year, where older ones number some courses with one or two digits: CHE 35, GENE 21A, COOP 1. */
+const splitOld = (s) => {
+  const m = /^([a-z]{2,8})[\s\-_.]*(\d{1,2}[a-z]{0,2})$/i.exec(String(s).trim());
+  return splitCode(s) ?? (m ? { subject: m[1].toUpperCase(), number: m[2].toUpperCase() } : null);
+};
+
 export function normalizeCode(s) {
   const c = splitCode(s);
   return c ? (c.subject + c.number).toLowerCase() : null;
@@ -152,7 +158,11 @@ function yearTarget(y, meta, subject, number) {
   return { type: 'notfound', message: why };
 }
 
-/** meta: { years: ['2425','2526','2627'], current: '2627', gradTerms: ['1245', …], gradOld: ['1069', …], subjects: ['cs', 'math', …], pdfPages?: { '8889': { CS: 412 } } } */
+/**
+ * A path that isn't a page → {type: 'redirect', to} or {type: 'notfound', message?, links? ([[address, words]]), query? (what to
+ * suggest courses for)}.
+ * meta: { years: ['2425','2526','2627'], current: '2627', gradTerms: ['1245', …], gradOld: ['1069', …], subjects: ['cs', 'math', …], pdfPages?: { '8889': { CS: 412 } } }
+ */
 export function resolve(pathname, meta) {
   let path;
   try {
@@ -213,8 +223,15 @@ export function resolve(pathname, meta) {
   }
 
   if (year) {
-    if (segs.length === 2 && isSubject(b)) return done(yearTarget(year, meta, b));
-    const parts = splitCode(segs.length === 2 ? b : `${b}${c}`);
+    if (segs.length === 2 && isSubject(b)) {
+      const r = done(yearTarget(year, meta, b));
+      // Already at /0708/mse/ and it isn't a page: that year's calendar has no such subject.
+      if (r.type !== 'notfound' || !meta.years.includes(year.code)) return r;
+      const label = `${year.start}–${String((year.start + 1) % 100).padStart(2, '0')}`;
+      const links = [[`/${year.code}/`, `Every subject in ${label}`], ...(meta.subjects?.includes(b) && year.code !== meta.current ? [[`/${meta.current}/${b}/`, `${b.toUpperCase()} today`]] : [])];
+      return { ...r, query: b, message: `The ${label} calendar has no ${b.toUpperCase()} courses.`, links };
+    }
+    const parts = splitOld(segs.length === 2 ? b : `${b}${c}`);
     if (parts && segs.length <= 3) return done(yearTarget(year, meta, parts.subject, parts.number));
   }
 

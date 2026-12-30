@@ -3,7 +3,7 @@
 //                      "Course Descriptions Index" of each year in academic-calendar-archive.uwaterloo.ca.
 //                      ucalendar's robots.txt asks programs to stay out of every earlier year (9596 to 2122).
 //   2007–08 to 2019–20 each year's course descriptions as one PDF, downloaded by a person and read here by
-//                      scripts/read-ug-pdf.mjs. A year whose PDF isn't in yet links to ucalendar.
+//                      scripts/read-ug-pdf.mjs (the first two are the printed book's chapter).
 //   2020–21, 2021–22   UW Open Data's course catalog for the year's terms, standing in for the calendar (there is no
 //                      PDF of their courses). 2019–20 has it too, beside the calendar (`catalog`): it lists the
 //                      courses the calendar didn't print, most of them Laurier's, and it's what 2020–21 compares with.
@@ -44,6 +44,7 @@ export function oldYears({ ucal = UCAL, aca = ACA_UG } = {}) {
  * data/ug-archive → one catalog per year, oldest first, shaped like the Kuali years where the pages need it.
  *   names     a subject as that year's calendar named it ("Women's Studies"), else as a later one does (names())
  *   notes     subject → the notes the calendar printed above its courses, which they point at ("See Note 2 above")
+ *   printed   read from the printed book's own chapter (2007–08, 2008–09), which has no course IDs
  *   catalog   for a year read from the calendar that Open Data has too: Open Data's list, as a catalog of its own.
  *             The courses only it has are in `courses` as well, marked `unprinted`.
  */
@@ -71,6 +72,7 @@ export async function loadUgArchive({ dir = UG_DIR, names = () => null } = {}) {
     if (!y || !doc.subjects?.length) continue;
     const cat = read(y, doc.source, doc.subjects);
     if (doc.asOf) cat.asOf = doc.asOf;
+    if (doc.printed) cat.printed = true;
     if (doc.catalog) {
       cat.catalog = read(y, 'opendata', doc.catalog.subjects);
       for (const [code, c] of cat.catalog.courses) if (!cat.courses.has(code)) cat.courses.set(code, { ...c, unprinted: true });
@@ -141,6 +143,7 @@ const bare = (u) => u.replace(/^https?:\/\//, '');
 export function yearLinker(cat, linkable) {
   const inYear = (c) => cat.courses.get(c);
   return {
+    short: true,
     has: (c) => Boolean(inYear(c)) || linkable.has(c),
     href: (c) => (inYear(c) ? `/${cat.yearCode}/${slug(inYear(c).subject)}/#${c}` : linkable.href(c)),
     retired: { has: (c) => !inYear(c) && Boolean(linkable.retired?.has(c)) },
@@ -177,7 +180,7 @@ function countLine(cat, courses, count, subject) {
   }
   const printed = courses.filter((c) => !c.unprinted);
   const extra = courses.length - printed.length;
-  const calendar = `the ${year} Undergraduate Calendar${cat.asOf ? `, as of ${esc(longDay(new Date(`${cat.asOf}T12:00:00Z`)))}` : ''}`;
+  const calendar = `the ${cat.printed ? 'printed ' : ''}${year} Undergraduate Calendar${cat.asOf ? `, as of ${esc(longDay(new Date(`${cat.asOf}T12:00:00Z`)))}` : ''}`;
   if (!printed.length) return `${count(courses)} in Waterloo’s course catalog for ${esc(terms.join(' and '))}, from ${OPEN_DATA}. The ${year} calendar didn’t print them.`;
   return `${count(printed)} in ${calendar}.${extra ? ` ${plural(extra, 'more course').replace('more courses', 'more')} ${extra === 1 ? 'is' : 'are'} only in Waterloo’s course catalog${subject ? ', at the end' : ''}.` : ''}${orig}`;
 }

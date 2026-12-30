@@ -193,6 +193,7 @@ export function changesIndexPage({ diffs, builtAt, version }) {
 <li><code>code</code>, <code>subject</code>, <code>title</code>, and <code>page</code>, the course’s page here</li>
 <li><code>change</code>: <code>new</code>, <code>gone</code> or <code>changed</code></li>
 <li>A new code: <code>was</code>, the codes the course had before; <code>listing_of</code>, the course it’s another listing of</li>
+<li>A code that went to another course: <code>code_was</code>, the <code>title</code> of the one that had it the year before, and the codes that one carries on under (<code>now</code>, <code>how</code>)</li>
 <li>A code that’s gone: <code>now</code>, the codes it carries on under; <code>how</code>, <code>renumbered</code> or <code>listing</code> (its other listing stays)</li>
 <li><code>basis</code>, how uwloo knows a renumbered course is the same one: <code>course id</code>, <code>formerly</code> (the new course says so) or <code>title</code> (the same title, and the same number or subject: an inference, so check it)</li>
 <li><code>units</code>: before and after; <code>consent</code>: whose consent it took to enrol, before and after (<code>department</code>, <code>instructor</code> or <code>null</code>); <code>title_was</code>; <code>listings_gained</code> and <code>listings_lost</code>; <code>requisites_changed</code>: which of <code>pre</code>, <code>co</code>, <code>anti</code></li>
@@ -265,7 +266,7 @@ export function courseChangeNote({ code, into, intoDiff, out, outDiff, next, nex
     const words = next.state === 'gone' ? (next.how ? entryWords(next, known) : 'it leaves the calendar') : entryWords(next, known);
     bits.push(`<p class="chg-note"><b>Changing in ${esc(nextDiff.to.label)}</b> (in effect September 1, ${nextDiff.to.start}): ${words}.${more(nextDiff)}</p>`);
   }
-  if (into && (into.state === 'same' || into.was || into.of) && !reqsOnly(into)) bits.push(`<p class="chg-note"><b>${intoDiff.pending ? 'Changing' : 'Changed'} in ${esc(intoDiff.to.label)}${when(intoDiff)}:</b> ${entryWords(into, known)}.${more(intoDiff)}</p>`);
+  if (into && (into.state === 'same' || into.was || into.of || into.before) && !reqsOnly(into)) bits.push(`<p class="chg-note"><b>${intoDiff.pending ? 'Changing' : 'Changed'} in ${esc(intoDiff.to.label)}${when(intoDiff)}:</b> ${entryWords(into, known)}.${more(intoDiff)}</p>`);
   else if (into?.state === 'new' && intoDiff.to.status !== 'future') bits.push(`<p class="chg-note"><b>New in ${esc(intoDiff.to.label)}${when(intoDiff)}.</b>${more(intoDiff)}</p>`);
   return bits.join('\n');
 }

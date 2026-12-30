@@ -4,7 +4,8 @@
 // Calendars come in three kinds, and only some things compare across them:
 //   kuali      2024–25 on: units, cross-listings, requisite trees, whose consent it takes, and an ID of its own for each listing (pid)
 //   calendar   2019–20 and before (each year's course PDF), 2022–23 and 2023–24 (ucalendar): units, cross-listings
-//              (notes, and the registrar's course ID), consent and requisites as the calendar's notes
+//              (notes, and the registrar's course ID), consent and requisites as the calendar's notes. (2007–08 and
+//              2008–09 are the printed book, which has no course IDs: there a title says where a course went.)
 //   opendata   2020–21 and 2021–22 (UW Open Data's course catalog standing in; 2019–20 has it beside the calendar):
 //              no units, cross-listings by course ID, requisites as Open Data's text; it lists courses the calendar
 //              didn't print
@@ -22,6 +23,9 @@ const sortCodes = (list) => uniq(list).sort(byCode);
 
 /** How a calendar's course records were made, for what compares with what. */
 export const kindOf = (cat) => (cat.kind === 'oldug' || cat.kind === 'old' ? (cat.source === 'opendata' ? 'opendata' : 'calendar') : 'kuali');
+
+/** The two calendars read from the printed book: they have no course IDs. */
+const printsNoIds = (cat) => kindOf(cat) === 'calendar' && cat.courses.size > 0 && ![...cat.courses.values()].some((c) => c.cid);
 
 /** Whose consent a course takes to enrol, in any kind of calendar that says: 'D', 'I', '' (none), or null (it can't say). */
 export const consentOf = (c, kind) => (kind === 'opendata' ? null : ((kind === 'kuali' ? c.consent : notesConsent(c.notes))?.add ?? null));
@@ -65,13 +69,14 @@ function treeSig(tree, map) {
   return walk(tree);
 }
 
-/** An old calendar's notes of one kind ("Prereq: …"), as they compare. */
+/** An old calendar's notes of one kind ("Prereq: …"), as they compare. ("MATH 237/247" is "MATH 237 or 247".) */
 const noteSig = (notes, part, map) =>
   (notes ?? [])
     .filter((n) => REQ_NOTE.exec(n)?.[1].toLowerCase() === part)
     .map((n) =>
       norm(n)
         .replace(CODE_RE, (_, a, b) => map(a + b))
+        .replace(/\//g, ' or ')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, ' ')
         .trim(),
@@ -88,8 +93,9 @@ export function reqSigs(c, kind, map = (x) => x) {
  * The other codes each course goes by in one calendar: Map code → [codes]. Kuali says (crossListedCourses); an
  * older calendar says in a note ("(Cross-listed with GEOG 416)") and by the registrar's course ID, which every
  * listing of a course shares. Read as groups, so a listing one side forgot to name still counts both ways.
+ * ids: false goes by the notes alone, to compare with a calendar that prints no course IDs.
  */
-export function crossLists(cat) {
+export function crossLists(cat, { ids = true } = {}) {
   const parent = new Map();
   const find = (x) => {
     while (parent.get(x) !== x) {
@@ -105,7 +111,7 @@ export function crossLists(cat) {
     const named = [...(Array.isArray(c.crossListed) ? c.crossListed : [])];
     for (const n of c.notes ?? []) if (/cross-?listed/i.test(n)) named.push(...codesAfter(n.replace(/^.*?cross-?listed\s*(?:with)?/i, '')));
     for (const x of named) if (x !== c.code && cat.courses.has(x)) join(c.code, x);
-    if (c.cid) {
+    if (ids && c.cid) {
       if (byId.has(c.cid)) join(c.code, byId.get(c.cid));
       else byId.set(c.cid, c.code);
     }
@@ -132,6 +138,43 @@ function idGroups(cat) {
   return out;
 }
 
+/** Whether two titles share half the words of the shorter one: "Introduction to Middle East Politics", "… to the Modern Middle East". */
+const alike = (a, b) => {
+  const [x, y] = [a, b].map((t) => new Set(titleKey(t).split(' ').filter((w) => w.length > 2)));
+  return [...x].filter((w) => y.has(w)).length >= Math.min(x.size, y.size) / 2;
+};
+
+/**
+ * The codes a calendar gave to another course: RS 203 was "Jewish Responses to the Holocaust" (RS 211 now) and is
+ * "Hinduism" (it was RS 213), in the year Religious Studies renumbered nearly all its courses. The registrar's course
+ * ID says so; where a calendar prints none, the title does, when it went to one other code of the subject, or came
+ * from one.
+ */
+function takenOver(prev, next) {
+  const [A, B] = [prev.courses, next.courses];
+  const ids = [prev, next].map((cat) => new Set([...cat.courses.values()].map((c) => c.cid).filter(Boolean)));
+  const printed = [prev, next].some(printsNoIds);
+  const only = (courses) => {
+    const out = new Map();
+    for (const c of courses.values()) {
+      const k = `${c.subject} ${titleKey(c.title)}`;
+      out.set(k, out.has(k) ? null : c.code);
+    }
+    return out;
+  };
+  const [titlesA, titlesB] = printed ? [only(A), only(B)] : [];
+  const same = (x, y) => Boolean(x && y) && titleKey(x.title) === titleKey(y.title);
+  return [...A.keys()].filter((code) => {
+    const [a, b] = [A.get(code), B.get(code)];
+    if (!b || same(a, b) || !titleKey(a.title) || !titleKey(b.title)) return false;
+    if (a.cid && b.cid) return a.cid !== b.cid && (ids[1].has(a.cid) || ids[0].has(b.cid) || !alike(a.title, b.title));
+    if (!printed) return false;
+    const went = titlesB.get(`${a.subject} ${titleKey(a.title)}`);
+    const came = titlesA.get(`${b.subject} ${titleKey(b.title)}`);
+    return Boolean((went && !same(A.get(went), a)) || (came && !same(B.get(came), b)));
+  });
+}
+
 /**
  * One calendar against the one before it. prev, next: {label, start, kind, source, courses: Map code → course}.
  * → {from, to, listing, reqs, items: Map code → entry, renamed: Map old code → new code, stats, skipped}
@@ -139,6 +182,7 @@ function idGroups(cat) {
  *   skipped: [{kind, n}] kinds of change left out because there were implausibly many (the data didn't line up).
  *   entry: {code, subject, title, state: 'new' | 'gone' | 'same',
  *     was: [codes]     new: the codes it had before (renumbered, or moved to another subject)
+ *     before: {title, to: [codes], how}   the course that had this code last year, when it's another one (takenOver)
  *     of: [codes]      new: the course it's another listing of (a cross-listing added)
  *     to: [codes]      gone: the codes it carries on under; how: 'renumbered' | 'listing' (its other listing stays)
  *     units: [a, b], gained: [codes], lost: [codes] (cross-listings), named: [old title, new title],
@@ -155,10 +199,13 @@ export function diffCatalogs(prev, next, { had = () => false, has = () => false 
   const A = prev.courses;
   const B = next.courses;
   const idsB = idGroups(next);
-  const xA = crossLists(prev);
-  const xB = crossLists(next);
-  const gone = [...A.keys()].filter((c) => !B.has(c) && !has(c));
-  const fresh = [...B.keys()].filter((c) => !A.has(c) && !had(c));
+  const ids = ![prev, next].some(printsNoIds);
+  const xA = crossLists(prev, { ids });
+  const xB = crossLists(next, { ids });
+  // A code another course took over is a course gone and a new one at once.
+  const taken = new Set(takenOver(prev, next));
+  const gone = [...A.keys()].filter((c) => taken.has(c) || (!B.has(c) && !has(c)));
+  const fresh = [...B.keys()].filter((c) => taken.has(c) || (!A.has(c) && !had(c)));
   const freshSet = new Set(fresh);
 
   // Where a code that's gone carries on. A course ID that turns up under a new code is certain (the registrar's
@@ -168,7 +215,7 @@ export function diffCatalogs(prev, next, { had = () => false, has = () => false 
   // BIOL 220), when that points one way only.
   const pidsB = new Map(kp === 'kuali' && kn === 'kuali' ? [...B.values()].filter((c) => c.pid).map((c) => [c.pid, c.code]) : []);
   const former = new Map(); // old code → new codes that say they were it
-  for (const code of B.keys()) for (const old of formerCodes(B.get(code))) if (!B.has(old) && A.has(old)) former.set(old, [...(former.get(old) ?? []), code]);
+  for (const code of B.keys()) for (const old of formerCodes(B.get(code))) if ((!B.has(old) || taken.has(old)) && A.has(old)) former.set(old, [...(former.get(old) ?? []), code]);
   const byTitle = (list, of) => {
     const out = new Map();
     for (const code of list) {
@@ -226,7 +273,7 @@ export function diffCatalogs(prev, next, { had = () => false, has = () => false 
   // Between an Open Data year and a calendar, only a renumbering is sure (the course ID says so).
   for (const code of gone) {
     const t = to.get(code);
-    if (listing || t?.how === 'renumbered') put(code, A.get(code), 'gone', t ? { to: t.codes, how: t.how } : {});
+    if (!taken.has(code) && (listing || t?.how === 'renumbered')) put(code, A.get(code), 'gone', t ? { to: t.codes, how: t.how } : {});
   }
   // (A course whose units vary, "0.5 to 2.5", has no one number to compare; nor one a calendar prints as 0.00,
   // which Kuali leaves blank.)
@@ -252,14 +299,15 @@ export function diffCatalogs(prev, next, { had = () => false, has = () => false 
     } else if (!listing) continue;
     else {
       // A new listing of a course that was already there (STAT 374 added to AFM 323).
-      const of = xB.get(code).filter((x) => A.has(x));
+      const of = xB.get(code).filter((x) => A.has(x) && !taken.has(x));
       if (of.length) more.of = of;
     }
+    if (taken.has(code)) more.before = { title: A.get(code).title, to: to.get(code)?.codes ?? [], ...(to.has(code) && { how: to.get(code).how }) };
     put(code, B.get(code), 'new', more);
   }
   for (const [code, b] of B) {
     const a = A.get(code);
-    if (!a) continue;
+    if (!a || taken.has(code)) continue;
     const more = {};
     if (titlesOf(a, b)) more.named = titlesOf(a, b);
     // A record whose details didn't load on this build has a title and nothing else to compare.
@@ -318,8 +366,8 @@ export function diffCatalogs(prev, next, { had = () => false, has = () => false 
   // changed; gone: courses that left, every listing of them; listings: a cross-listing added or dropped.
   const stats = {
     new: all.filter((x) => x.state === 'new' && !x.was && !x.of).length,
-    renumbered: all.filter((x) => x.state === 'gone' && x.how === 'renumbered').length,
-    gone: all.filter((x) => x.state === 'gone' && !x.how).length,
+    renumbered: all.filter((x) => (x.state === 'gone' ? x.how : x.before?.how) === 'renumbered').length,
+    gone: all.filter((x) => (x.state === 'gone' && !x.how) || (x.before && !x.before.how)).length,
     units: all.filter((x) => x.units).length,
     listings: all.filter((x) => x.gained || x.lost || x.of || x.how === 'listing').length,
     named: all.filter((x) => x.named).length,
@@ -363,6 +411,7 @@ export function phrases(e, fmt = (c) => c) {
     return out;
   }
   if (e.state === 'new') out.push(e.was ? `was ${and(e.was.map(fmt))}` : e.of ? `a new listing of ${and(e.of.map(fmt))}` : 'new');
+  if (e.before) out.push(`the ${fmt(e.code)} before it, “${e.before.title}”, ${!e.before.how ? 'left the calendar' : `${e.before.how === 'renumbered' ? 'is' : 'carries on as'} ${and(e.before.to.map(fmt))}${e.before.how === 'renumbered' ? ' now' : ''}`}`);
   if (e.units) out.push(`${units(e.units[1])} units (was ${units(e.units[0])})`);
   if (e.consent) out.push(e.consent[1] ? `now takes ${CONSENT_WORD[e.consent[1]]} consent${e.consent[0] ? ` (was ${CONSENT_WORD[e.consent[0]]})` : ''}` : `no longer takes ${CONSENT_WORD[e.consent[0]]} consent`);
   if (e.lost) out.push(`no longer also ${and(e.lost.map(fmt))}`);
@@ -377,6 +426,7 @@ export function phrases(e, fmt = (c) => c) {
  * program can read without knowing this file:
  *   change: 'new' | 'gone' | 'changed'
  *   was, listing_of                 new: the codes it had before; the course it's another listing of
+ *   code_was                        new: the course that had this code the year before, when it was another one: {title, now, how}
  *   now, how, basis                 gone: the codes it carries on under; 'renumbered' or 'listing' (its other listing
  *                                   stays); and how uwloo knows it's the same course: 'course id' (the registrar's
  *                                   or the calendar's own ID), 'formerly' (the new course says "Formerly …") or
@@ -400,6 +450,7 @@ export function exportChanges(d, { site = 'https://uwloo.ca', built = '' } = {})
       const out = { code: e.code, subject: e.subject, title: e.title, change: e.state === 'same' ? 'changed' : e.state };
       if (e.was) out.was = e.was;
       if (e.of) out.listing_of = e.of;
+      if (e.before) out.code_was = { title: e.before.title, now: e.before.to, ...(e.before.how && { how: e.before.how }) };
       if (e.state === 'gone') {
         out.now = e.to ?? [];
         if (e.how) out.how = e.how;
