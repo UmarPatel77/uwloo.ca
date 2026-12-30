@@ -289,12 +289,16 @@ export function meetings(sections) {
 }
 export function meetingsOfRows(rows, onlineOf = () => '') {
   const by = new Map();
-  for (const [sec, cap, tot, time] of rows) {
-    const x = by.get(sec) ?? { slots: [], on: onlineOf(sec), room: Number.isFinite(cap) ? Math.max(0, cap - (tot ?? 0)) : null };
-    by.set(sec, x);
-    const m = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s+(\S+)$/.exec(time ?? '');
-    const mask = m ? maskOf(m[3]) : 0;
-    if (mask && !x.slots.some((y) => y[0] === mask && y[1] === mins(m[1]))) x.slots.push([mask, mins(m[1]), mins(m[2])]);
+  for (const row of rows) {
+    const [sec, cap, tot, time] = row;
+    const key = `${sec}${row[6] ?? ''}`; // (one on campus and one by distance can share a number)
+    const x = by.get(key) ?? { slots: [], on: onlineOf(sec, row), room: Number.isFinite(cap) ? Math.max(0, cap - (tot ?? 0)) : null };
+    by.set(key, x);
+    for (const one of (time ?? '').split(', ')) {
+      const m = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s+(\S+)$/.exec(one);
+      const mask = m ? maskOf(m[3]) : 0;
+      if (mask && !x.slots.some((y) => y[0] === mask && y[1] === mins(m[1]))) x.slots.push([mask, mins(m[1]), mins(m[2])]);
+    }
   }
   return [...by.values()];
 }

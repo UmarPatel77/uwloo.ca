@@ -18,7 +18,14 @@ export const ONLINE_DIR = 'data/online';
 
 const words = (loc) => {
   const [camp = '', at = ''] = String(loc ?? '').trim().split(/\s+/);
-  return { blended: /^BLND/.test(camp), online: /^ONLN/.test(camp), distance: /^DE[A-Z]?$/.test(camp), there: at === 'ONLINE' };
+  return {
+    // (MULTIMODAL: Renison's social work, "online study and mandatory" days on campus.)
+    blended: /^BLND/.test(camp) || at === 'MULTIMODAL',
+    online: /^ONLN/.test(camp),
+    distance: /^DE[A-Z]?$/.test(camp) || at === 'WLUDE',
+    // (UWWEB and WLUOC, Laurier's, are from before there was an ONLN.)
+    there: /^(?:ONLINE|UWWEB|WLUOC)$/.test(at),
+  };
 };
 
 /** A class as a way to take its course, from its Camp Loc: 'online', 'part' (some of it's in person), 'distance' or ''. */
@@ -47,6 +54,8 @@ const FIRST = 1095; // Spring 2009, the first "DE ONLINE"
 export const onlineBy = (sec, term) => (/(?:^|\s)08\d$/.test(String(sec)) ? (Number(term) >= FIRST ? 'online' : 'distance') : '');
 
 const KINDS = { o: 'online', p: 'part', d: 'distance', n: '' };
+/** A kind as the files write it: 'online' → 'o'. */
+export const KEYS = { online: 'o', part: 'p', distance: 'd', '': '' };
 /** data/online → Map term → Map("CS135 LEC 041" → 'online', 'part', 'distance', or '' for one that isn't what its number says). */
 export async function loadOnline(dir = ONLINE_DIR) {
   const out = new Map();
@@ -59,11 +68,12 @@ export async function loadOnline(dir = ONLINE_DIR) {
   return out;
 }
 /**
- * What a past class was, as (code, term, 'LEC 041') → kind: the listing's word where uwloo has read that term (read:
- * loadOnline's; listings: data/classes, the terms around now), or its number's.
+ * What a past class was, as (code, term, 'LEC 041', row?) → kind: the listing's word where uwloo has read that term (a
+ * row of a term read whole has it; read: loadOnline's; listings: data/classes, the terms around now), or its number's.
  */
 export function pastOnline({ read = new Map(), listings = new Map() } = {}) {
-  return (code, term, sec) => {
+  return (code, term, sec, row = null) => {
+    if (row?.length > 6) return KINDS[row[6]] ?? '';
     const here = listings.get(term)?.courses[code]?.s.find((x) => x[0] === sec);
     return here ? deliveryOf(here[2]) : (read.get(term)?.get(`${code} ${sec}`) ?? onlineBy(sec, term));
   };

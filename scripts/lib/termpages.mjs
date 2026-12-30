@@ -2,9 +2,9 @@
 //   /2627f/ Fall 2026, /2627w/ Winter 2027, /2627s/ Spring 2027 (the academic year, then the term's letter).
 // /f26/, /w27/ and /s27/ (how a term is usually written) lead to the same pages, and the header's box takes them.
 //
-// Where a term's classes come from, newest first: UW Open Data at build time for the term in progress and the
-// next (seats as of that day), the weekly saved copy of Open Data from Fall 2025 on (data/terms-od), and
-// WClasses' copy of Quest from Fall 2001 to Spring 2026 (data/schedules). A course only by individual
+// Where a term's classes come from: UW Open Data at build time for the term in progress and the next (seats as of that
+// day); for one that's over, the Schedule of Classes read whole (data/terms-soc), or until it has been, the weekly
+// saved copy of Open Data from Fall 2025 on (data/terms-od) or WClasses' copy of Quest before that (data/schedules). A course only by individual
 // arrangement (sections of one seat) is counted apart, not listed.
 import { esc, slug } from './requisites.mjs';
 import { parseTerm, shiftTerm, termFrom, termName, termRange, termShort, yearLabel } from './terms.mjs';
@@ -93,7 +93,7 @@ export function termCounts(schedules) {
 
 /**
  * Why a term's list is short, if it is: under half the courses the same season usually has (the median of every
- * fall, say). WClasses has little before 2004, and mostly missed Fall 2024.
+ * fall, say). None is now: WClasses has little before 2004 and mostly missed Fall 2024, and those were read whole.
  */
 export function shortNote(term, counts) {
   const n = counts.get(term) ?? 0;
@@ -236,7 +236,7 @@ export function quickPicks({ term, courses, source, facts, permission = () => ''
 
 /**
  * The page for one term. `have` is Map(term → {soon}) of every term with a page; `courses` termCourses' list;
- * `source` says where the classes came from and when ({kind: 'live'|'prelim'|'od'|'wclasses', asOf?, final?}).
+ * `source` says where the classes came from and when ({kind: 'live'|'prelim'|'od'|'soc'|'wclasses', asOf?, final?}).
  * `permission(code)`: 'D', 'I' or 'A' for a course that takes consent, or an application or audition, that term.
  * `facts(code, rows)`: what coursefacts.mjs works out ({meets, when, needs, flow, units, lists, often, topics}).
  * `rules`: whether Pathways' data is there to read a program's own requirements from ("Your program");
@@ -250,7 +250,8 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
   const prelim = source?.kind === 'prelim';
   const prev = [...have.keys()].filter((t) => Number(t) < Number(term)).sort().at(-1);
   const next = [...have.keys()].filter((t) => Number(t) > Number(term)).sort()[0];
-  const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' }) : '');
+  // (A date alone is that day here, not the evening before.)
+  const day = (iso) => (iso ? new Date(/^\d{4}-\d\d-\d\d$/.test(iso) ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' }) : '');
   const from =
     source?.kind === 'live'
       ? `Seats as of ${day(source.asOf ?? builtAt)}, from UW Open Data.`
@@ -260,7 +261,9 @@ export function termPage({ term, courses, solo = 0, have, source, note = '', tit
           ? source.final
             ? 'Final enrolment, from UW Open Data, read after the term ended.'
             : `From UW Open Data, last read ${day(source.asOf)}.`
-          : 'Final enrolment, from WClasses’ copy of Quest. A few short-lived courses may be missing.';
+          : source?.kind === 'soc'
+            ? `Final enrolment, from Waterloo’s Schedule of Classes, read ${day(source.asOf)}.`
+            : 'Final enrolment, from WClasses’ copy of Quest. A few short-lived courses may be missing.';
   const subjects = [...new Set(courses.map((c) => /^[A-Z]+/.exec(c.code)[0]))];
   const nav = `<nav class="tm-nav" aria-label="Terms">
   <p>${prev ? `<a href="/${termSlug(prev)}/" rel="prev">← ${esc(termName(prev))}</a>` : ''}${next ? `<a href="/${termSlug(next)}/" rel="next">${esc(termName(next))} →</a>` : ''}</p>

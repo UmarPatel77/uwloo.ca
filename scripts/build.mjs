@@ -27,7 +27,7 @@ import { loadHistory } from './lib/history.mjs';
 import { archiveAppearances, mentionsOf, retiredCourses, retiredPage, retiredTitle } from './lib/retired.mjs';
 import { offeringsSection, termsWithData, yearOfTerm } from './lib/offerings.mjs';
 import { loadOnline, pastOnline } from './lib/online.mjs';
-import { loadSchedules } from './lib/schedules.mjs';
+import { layOver, loadSchedules, loadSocTerms } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
 import { gradAppearances, loadGradArchive, oldTermIndexPage, oldTermSubjectPage, oldTerms } from './lib/gradarchive.mjs';
 import { loadUgArchive, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearLinker, yearSpans } from './lib/ugarchive.mjs';
@@ -283,14 +283,18 @@ async function main() {
   const retired = retiredCourses({ history: courseHistory, archive, current: known, grad: gradOld, ug: ugAppearances(ugOld) });
   // Past sections, Fall 2001 to Spring 2026 (data/schedules, from WClasses).
   const schedules = await loadSchedules();
-  // From Fall 2025 on, terms kept from UW Open Data (data/terms-od) take over: WClasses stopped in early 2026,
-  // and its Spring 2026 is from before enrolment settled.
+  // The terms read whole from the Schedule of Classes (data/terms-soc) go over it: WClasses is short of some, and wrong
+  // about more.
+  const socTerms = await loadSocTerms();
+  for (const [term, doc] of socTerms) layOver(schedules, term, doc.courses);
+  // From Fall 2025 on, terms kept from UW Open Data (data/terms-od) take over until they're read whole: WClasses
+  // stopped in early 2026, and its Spring 2026 is from before enrolment settled.
   const odTerms = await loadOdTerms();
   for (const [term, doc] of odTerms) {
+    if (socTerms.has(term)) continue;
     for (const [code, rows] of Object.entries(doc.courses)) {
       const e = schedules.get(code) ?? { terms: {} };
       e.terms = { ...e.terms, [term]: rows };
-      (e.od ??= []).push(term);
       schedules.set(code, e);
     }
   }
@@ -298,7 +302,8 @@ async function main() {
   // Which of those classes were online (data/online), or are (the listings).
   const readOnline = await loadOnline();
   const onlineThen = pastOnline({ read: readOnline, listings });
-  console.log(`Online classes: ${readOnline.size} past terms read`);
+  const whole = new Set([...socTerms.keys(), ...odTerms.keys()]);
+  console.log(`Online classes: ${readOnline.size} past terms read; ${socTerms.size} terms' classes whole`);
   console.log(`Past class schedules: ${schedules.size} courses, ${[...schedules.values()].filter((e) => Object.keys(e.terms ?? {}).length).length} with sections`);
   // Undergraduate calendars a course was likely in that uwloo doesn't host: from 1995–96 if the 1994–95 scan
   // has it, else from the year it first ran, to 2023–24.
@@ -773,7 +778,7 @@ async function main() {
         beside: besideOf(code, course.subject),
         ugFirst,
         ugOlder: cat.level === 'grad' ? [] : ugOlderFor(code),
-        offerings: offeringsSection(code, schedules.get(code), { through, onlineOf: (t, sec) => onlineThen(code, t, sec) }),
+        offerings: offeringsSection(code, schedules.get(code), { through, whole, onlineOf: (t, sec, row) => onlineThen(code, t, sec, row) }),
         offeredTerms: termsWithData(schedules.get(code)),
         rating: flowLine(code, flow?.courses[code]),
         uwflow: flowSection(code, flow?.courses[code]),
@@ -809,7 +814,7 @@ async function main() {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
     const extra = topicsFor(r.code, true) + flowSection(r.code, flow?.courses[r.code], { stats: true }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || flow?.courses[r.code]?.top.length ? takedown(`/${slug(r.code)}/`, repo) : '');
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, onlineOf: (t, sec) => onlineThen(r.code, t, sec), through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, whole, onlineOf: (t, sec, row) => onlineThen(r.code, t, sec, row), through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;
@@ -1056,7 +1061,7 @@ async function main() {
         needs = needsKept.get(course);
       }
       const now = (live_?.[code] ?? []).filter((x) => !arranged(x, live_));
-      const meets = now.length ? meetings(now) : meetingsOfRows(rows, (sec) => onlineThen(code, term, sec));
+      const meets = now.length ? meetings(now) : meetingsOfRows(rows, (sec, row) => onlineThen(code, term, sec, row));
       const known_ = course ?? primary.get(code)?.course ?? null;
       const names = [...new Set((topics.get(code)?.get(term) ?? []).map((x) => x.t).filter(Boolean))];
       return {
@@ -1076,6 +1081,7 @@ async function main() {
     const od = odTerms.get(term);
     if (sections[term] && Object.keys(sections[term]).length) return { kind: 'live', asOf: opendata.sectionsAsOf[term] ?? null };
     if (prelim[term]) return { kind: 'prelim', asOf: listings.get(term).read };
+    if (socTerms.has(term)) return { kind: 'soc', asOf: socTerms.get(term).read };
     return od ? { kind: 'od', final: Boolean(od.final), asOf: od.read } : { kind: 'wclasses' };
   };
   const permissionOf = (term) => (c) => (sections[term] || prelim[term] ? permissionIn(term, c) : '');
@@ -1084,7 +1090,7 @@ async function main() {
     const source = sourceOf(term);
     pages.push([
       `${termSlug(term)}/index.html`,
-      termPage({ ...ctxBase, term, courses: list.courses, solo: list.solo, have: termHave, source, note: soon || prelim[term] ? '' : shortNote(term, termSize), titleOf: (c) => titleOf(c) ?? listings.get(term)?.courses[c]?.t ?? null, hrefOf: termHrefOf, permission: permissionOf(term), subjectName: nameOfSubject, subjectHref: termSubjectHref, facts: factsFor(term), absent: missingIn(term), groups: countsAs, rules: countsAs.length > 0 && yearStartOf(term) >= 2021, facultyOf: subjectFaculty, dates: termKeyDates.get(term) ?? [] }),
+      termPage({ ...ctxBase, term, courses: list.courses, solo: list.solo, have: termHave, source, note: soon || prelim[term] ? '' : shortNote(term, termSize), titleOf: (c) => titleOf(c) ?? listings.get(term)?.courses[c]?.t ?? socTerms.get(term)?.courses[c]?.t ?? null, hrefOf: termHrefOf, permission: permissionOf(term), subjectName: nameOfSubject, subjectHref: termSubjectHref, facts: factsFor(term), absent: missingIn(term), groups: countsAs, rules: countsAs.length > 0 && yearStartOf(term) >= 2021, facultyOf: subjectFaculty, dates: termKeyDates.get(term) ?? [] }),
     ]);
     sitemap.push(`/${termSlug(term)}/`);
     const alias = `${shortSlug(term)}/index.html`;

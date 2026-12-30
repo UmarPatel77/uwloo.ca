@@ -2,8 +2,8 @@ name: Class notes
 
 # Reads Waterloo's public Schedule of Classes (scripts/classes.mjs) into data/classes/: each term's class notes
 # ("Department consent required. Email …"), "Held With", reserved seats, section topics, and which tutorial goes with
-# which lecture. Daily, before the site's own build, and by hand any time. Then which classes of past terms were online
-# (scripts/online.mjs) into data/online/: a few terms a day until they're all in, then each one once, when it ends.
+# which lecture. Daily, before the site's own build, and by hand any time. Then the classes of terms that are over
+# (scripts/past-terms.mjs) into data/terms-soc/: a few terms a day until they're all in, then each one once, when it ends.
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +18,7 @@ on:
     - cron: "7 8 * * *" # daily, ~3 a.m. in Waterloo; the build is at 9:17
 
 permissions:
-  contents: write # commit data/classes and data/online
+  contents: write # commit data/classes and data/terms-soc
   actions: write # start the site rebuild, when run by hand
 
 concurrency:
@@ -65,18 +65,17 @@ jobs:
           UW_API_KEY: ${{ secrets.UW_API_KEY }} # only to ask whether Open Data has a term's classes yet
 
       # (Its own trouble, if it has any, doesn't keep the class notes from being saved.)
-      - name: Past terms' online classes
+      - name: Past terms' classes
         continue-on-error: true
-        run: node scripts/online.mjs --minutes 15
+        run: node scripts/past-terms.mjs --minutes 25
 
       - name: Commit
         run: |
-          mkdir -p data/online
-          if [ -n "$(git status --porcelain -- data/classes data/online)" ]; then
+          if [ -n "$(git status --porcelain -- data)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/classes data/online
-            git commit -m "Class notes: $(git diff --cached --name-only -- data/classes | sed 's#data/classes/##; s#\.json##' | tr '\n' ' ')$(git diff --cached --name-only -- data/online | sed 's#data/online/#online #; s#\.json##' | tr '\n' ' ')"
+            git add -A -- data # (data/online/{term}.json goes once that term is read whole)
+            git commit -m "Class notes: $(git diff --cached --name-only -- data/classes | sed 's#data/classes/##; s#\.json##' | tr '\n' ' ')$(git diff --cached --name-only -- data/terms-soc | sed 's#data/terms-soc/#past #; s#\.json##' | tr '\n' ' ')"
             for i in 1 2 3; do git pull --rebase --quiet && git push && break; sleep 5; done
             # The daily build picks a scheduled run's changes up an hour later; a run by hand rebuilds now.
             if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then gh workflow run deploy.yml --ref main; fi

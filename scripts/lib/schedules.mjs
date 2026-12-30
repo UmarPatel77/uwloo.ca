@@ -1,7 +1,7 @@
 // Past class schedules, from WClasses (wclasses.vercel.app, by Marcus Chan, who said uwloo could): every
 // section it has of a course, Spring 2004 to early 2026, with enrolment, times and instructor. WClasses read
-// them from the Registrar's Schedule of Classes. (That still answers for old terms: scripts/online.mjs asks it which
-// classes were online.)
+// them from the Registrar's Schedule of Classes. That still answers for old terms, so the terms WClasses is short of or
+// wrong about are read again from there, whole (scripts/past-terms.mjs, data/terms-soc), and go over its copy.
 //
 // Two ways in. A course in today's catalog: its WClasses page, one request for every term at once (the
 // page's data is in its __NEXT_DATA__). A course that's gone (that page says "not found"): WClasses' API,
@@ -13,6 +13,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 
 export const DIR = 'data/schedules';
+export const SOC_DIR = 'data/terms-soc';
 export const BASE = process.env.WCLASSES ?? 'https://wclasses.vercel.app';
 export const FIRST = '1045'; // Spring 2004, WClasses' first term
 export const LAST = '1265'; // Spring 2026, its last
@@ -93,4 +94,54 @@ export async function loadSchedules(dir = DIR) {
     for (const [code, c] of Object.entries(JSON.parse(await readFile(`${dir}/${f}`, 'utf8')))) out.set(code, c);
   }
   return out;
+}
+
+/** data/terms-soc → Map(term → {term, read, courses: {CS135: {t: title, s: [[sec, cap, tot, time, kind?]]}}}). */
+export async function loadSocTerms(dir = SOC_DIR) {
+  const out = new Map();
+  for (const f of (await readdir(dir).catch(() => [])).filter((x) => /^\d{4}\.json$/.test(x)).sort()) {
+    const doc = JSON.parse(await readFile(`${dir}/${f}`, 'utf8'));
+    out.set(doc.term, doc);
+  }
+  return out;
+}
+
+/**
+ * The building of a class whose days WClasses misread: up to Winter 2006 a building sat right after the days in the
+ * listing ("MWFMC"), and its letters that are days too were taken for them, so "MWF" in MC became "MWFM" in "C". With
+ * the listing's own days for that time, the extra ones go back in front of what was left: M + C is MC, T + SJ is STJ.
+ */
+export function buildingOf(room, was, time) {
+  const [bldg = '', ...rest] = String(room ?? '').split(' ');
+  const [at, had = ''] = String(was ?? '').split(' ');
+  const days = String(time ?? '').split(', ').map((x) => x.split(' ')).find((x) => x[0] === at)?.[1];
+  if (!bldg || !days || !had.startsWith(days)) return room ?? '';
+  const sorted = (x) => x.replace(/\d/g, '').split('').sort().join('');
+  const whole = had.length > days.length && BUILDINGS.find((b) => sorted(b) === sorted(had.slice(days.length) + bldg));
+  return whole ? [whole, ...rest].join(' ') : room;
+}
+const BUILDINGS = ['MC', 'ML', 'BMH', 'DWE', 'STJ', 'EIT', 'OPT', 'STP', 'TC'];
+
+/**
+ * A term read whole from the Schedule of Classes, over WClasses' copy of it: the listing's classes, numbers and times,
+ * with the instructor and room WClasses has for the same class. A course the listing doesn't have didn't run. Rows get
+ * a seventh part, how the class was given ('o', 'p', 'd' or '': online.mjs).
+ */
+export function layOver(schedules, term, courses) {
+  for (const [code, e] of schedules) if (e.terms?.[term] && !courses[code]) delete e.terms[term];
+  for (const [code, { s: rows }] of Object.entries(courses)) {
+    const e = schedules.get(code) ?? { terms: {} };
+    const left = [...(e.terms?.[term] ?? [])];
+    // (Two classes could share a number: in Fall 2001 ECON 101 had LEC 001 on campus and by distance.)
+    const take = (sec, cap) => {
+      const i = Math.max(left.findIndex((x) => x[0] === sec && x[1] === cap), -1);
+      const j = i >= 0 ? i : left.findIndex((x) => x[0] === sec);
+      return j >= 0 ? left.splice(j, 1)[0] : null;
+    };
+    const next = rows.map(([sec, cap, tot, time, kind = '']) => {
+      const was = take(sec, cap);
+      return [sec, cap, tot, time, was?.[4] ?? '', was ? buildingOf(was[5], was[3], time) : '', kind];
+    });
+    schedules.set(code, { ...e, terms: { ...e.terms, [term]: next } });
+  }
 }

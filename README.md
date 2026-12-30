@@ -200,9 +200,21 @@ Under each course's Resources, "Around the web" lists course websites, notes, sl
 
 ## Past class schedules
 
-`data/schedules/{SUBJ}.json` holds each course's past main sections (lectures, or seminars or labs when it has none) from Spring 2004 to early 2026, with enrolment cap and total, times and instructor. They come from WClasses (wclasses.vercel.app), whose author agreed to uwloo reading it; WClasses read them from the Registrar's Schedule of Classes.
+`data/schedules/{SUBJ}.json` holds each course's past main sections (lectures, or seminars or labs when it has none) from Spring 2004 to early 2026, with enrolment cap and total, times and instructor. They come from WClasses (wclasses.vercel.app), whose author agreed to uwloo reading it; WClasses read them from the Registrar's Schedule of Classes. That listing goes over them, a term at a time (next).
 
-The "Past class schedules" workflow (`scripts/schedules.mjs`) reads them in two ways:
+### Terms read whole
+
+The Schedule of Classes (classes.uwaterloo.ca, which has no robots.txt) still answers for every term back to Fall 2001. `scripts/past-terms.mjs` reads a term that's over once, whole, into `data/terms-soc/{term}.json`: every class that wasn't cancelled, its seats, its usual week, and whether it was online. The daily class notes run does about five a day, newest first, until they're all in, then each term when it ends.
+
+- **Why:** WClasses has almost nothing of Fall 2001 to Winter 2004 and had 652 of Fall 2024's 2,372 courses. In Fall 2015, an ordinary term, it's short 93 courses (ARBUS 100 had 399 students), has 53 that didn't run, and gives 1 class in 11 the wrong time or half of it. Up to Winter 2006 it also read a building's letters as days: "MWF" in MC became "MWFM" in "C".
+- **A class's usual week:** the listing gives every meeting, make-up days and midterms too, often first. The weekly times are kept ("14:30-16:20 M, 15:30-16:20 W") and one-off dates aren't.
+- **Left out:** cancelled classes, and credits for courses someone took elsewhere ("OFF EXCHANGE", "MATH 1XX"), which the listing has as classes of one seat.
+- **Over WClasses' copy** (`layOver` in `scripts/lib/schedules.mjs`): the listing's classes, numbers and times, with the instructor and room WClasses has for the same class, since the listing no longer shows them. A course that isn't in it didn't run that term, and its page says so.
+- **By hand:** `node scripts/past-terms.mjs --terms 1249`. It asks one page a second, about four minutes a term, and needs the certificate step from `classes.yml`.
+
+### WClasses' copy
+
+The "Past class schedules" workflow (`scripts/schedules.mjs`) reads it in two ways:
 - **Today's courses** (from uwloo.ca/courses.csv): one request each, for the course's WClasses page, which has every term.
 - **Courses that are gone:** WClasses' API, one request per term, but only over terms they could have run. For undergrad courses that's Spring 2004 to a year after the last calendar with the course in it (Winter 2020 at the latest). For grad courses, it's the terms they were listed in the older Graduate Calendars.
 
@@ -213,7 +225,7 @@ It runs three requests at a time and carries on run after run until everything i
 Every course with saved sections gets an "Every term since 2001" section: how many terms it ran and in which seasons, who taught it, and, folded, one row per year, newest first, with a box for Winter, Spring and Fall.
 - **A filled box** ran, and its number is how many lectures (or seminars or labs) it had. Clicking it opens that term's sections under its row (section, enrolled/cap, days and time, building and room, instructor). The address becomes `/econ355#t1159`, and it works without JavaScript (CSS `:target`).
 - **A dashed "1:1" box** had only one-student sections (cap 1). Those are individual arrangements, and they don't count as "ran"; they're listed with their professor when WClasses has one.
-- **A "·" box** means WClasses has nothing for that term, which isn't proof the course didn't run.
+- **A "·" box** in a term that was read whole means the course didn't run. In any other it means WClasses has nothing, which isn't proof of that.
 
 The recent strip at the top of the page links its boxes down to the grid, which opens for them. Courses that are no longer offered get the same section, ending at their last year.
 
@@ -223,7 +235,7 @@ The recent strip at the top of the page links its boxes down to the grid, which 
 
 WClasses stopped in early 2026, and Open Data deletes a term's sections about a year after it ends. So the "Term archive" workflow (`scripts/term-archive.mjs`) runs weekly. It saves every term Open Data still has, from Fall 2025 to the term in progress, into `data/terms-od/{term}.json`, shaped like `data/schedules`. A finished term is read once more after it ends and then left alone. The term in progress is read each week, since its enrolment still moves. If more than 5% of a term's requests fail, that term is left as it was, and the next week tries again.
 
-The build lays these terms over WClasses' copy, so Open Data's Spring 2026, with final enrolment, replaces WClasses' early read. Open Data withholds instructors and rooms, so from Fall 2025 on those cells are blank.
+The build lays these terms over WClasses' copy, so Open Data's Spring 2026, with final enrolment, replaces WClasses' early read, until the term is read whole. Open Data withholds instructors and rooms, so from Fall 2025 on those cells are blank.
 
 ## The timetable planner (`/timetable/`)
 
@@ -277,7 +289,7 @@ Consent added or dropped between calendars is in [Calendar changes](#calendar-ch
 A class that's online says so beside its section, in a small box, wherever one is shown: a course's sections and its past terms, a term's list, the Timetable (the courses in the sidebar, the week, the class numbers, the calendar file), Topics, a course's card in Pathways, and Exchange. "Part online" has some of it in person. "Distance ed" is an older class that was by mail or on the web. The rules and the mark are in `scripts/lib/online.mjs`.
 
 - **This term and the next ones:** the Schedule of Classes' "Camp Loc", read daily with the class notes. `ONLN` is online. `BLND` is part online, and where such a course lists its online classes apart from the ones in person, each is what it is: AFM 112's lecture is online and its tutorial isn't. "No set time" isn't "online": 416 of Winter 2027's classes have no time and aren't online (reading courses, projects).
-- **Past terms:** the listing still answers for them, back to 2004. `scripts/online.mjs` asks about each term once, when it's over, and keeps which classes were online in `data/online/{term}.json`; the daily run does a few a day until they're all in. Until a term is read, a class's number says it: 081 is the Centre for Extended Learning's, online from Spring 2009 ("DE ONLINE", then "ONLN ONLINE") and Distance Education before that ("DE HOME", "DE WEB").
+- **Past terms:** the listing still answers for them, and a term read whole ([below](#past-class-schedules)) says it for each class. Twelve that aren't yet have it in `data/online/{term}.json`. For the rest, a class's number says it: 081 is the Centre for Extended Learning's, online from Spring 2009 ("DE ONLINE", then "ONLN ONLINE") and Distance Education before that ("DE HOME", "DE WEB").
 - **In the Timetable** a day with only online classes isn't a day on campus, in the count above the week or for "Fewer days on campus". Two online choices of the same course, or one online and one by arrangement, are never taken for the same.
 - **In Pathways** a course on a work term is checked against the listing: online that term, or not.
 
@@ -300,7 +312,7 @@ The first screen has a search, a box for your program and the six filters asked 
 - **What this season usually has and this term doesn't** is listed at the end: courses that ran in three or four of the last four, are still in the calendar, and have no class at all this time (one student's own arrangement is a class for this). A single seat held with a bigger class of another course's (GERON 352's, in HLTH 352) is listed like any other; a single seat by itself is counted under "by individual arrangement".
 - **What isn't here:** which courses have no final exam. Waterloo's exam schedule needs a UW login now, and Open Data has none to give.
 - **Where the classes come from:** the term in progress and the next, from UW Open Data at build time (seats as of that day); Fall 2025 on, the weekly saved copy (`data/terms-od`); before that, WClasses (`data/schedules`). Only a course's main sections count (its lectures, or its seminars where it has no lectures), as on its page. A course offered only by individual arrangement (one seat) isn't listed; the page says how many.
-- **A short term says so:** a term with under half the courses its season usually has (the median of every fall, say) is marked incomplete. That's Fall 2001 to Winter 2004, which WClasses has little of, and Fall 2024, which it mostly missed.
+- **A short term says so:** a term with under half the courses its season usually has (the median of every fall, say) is marked incomplete. None is since the ones WClasses missed were [read whole](#terms-read-whole).
 - **Preliminary:** a term Open Data doesn't have yet but the Schedule of Classes already lists (Spring 2027 in December) shows from there, marked preliminary, with seats but no enrolment.
 - **Permission:** a course that takes the department's or instructor's consent that term, or an application, says so, and "No permission needed" leaves those out. What a course needs first comes from the calendar of that term's year, so terms before Fall 2024 don't say.
 - **Not out yet:** a term neither has gets a page that says its classes aren't out yet, and links what ran a year before.
@@ -630,7 +642,7 @@ scripts/lib/changelog.mjs      its pages (/changes/, /changes/2627/) and the not
 scripts/schedules.mjs          reads past class schedules from WClasses into data/schedules/
 scripts/classes.mjs            reads the Schedule of Classes into data/classes/ (.github/workflows/classes.yml, daily)
 scripts/lib/classes.mjs        how a listing is read, what its notes mean, and what's kept
-scripts/online.mjs             which classes of past terms were online, from the same listing, into data/online/ (each term once)
+scripts/past-terms.mjs         a past term's classes, whole, from the same listing, into data/terms-soc/ (each term once)
 scripts/lib/online.mjs         which classes are online, and the mark that says so
 scripts/lib/consent.mjs        whose consent a course takes, who to ask, and "Permission to enrol"
 scripts/term-archive.mjs       keeps each term's sections from Open Data in data/terms-od/ (weekly)

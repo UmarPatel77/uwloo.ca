@@ -1,8 +1,10 @@
-// Every term a course ran since Fall 2001, from data/schedules/ (WClasses, see scripts/lib/schedules.mjs):
+// Every term a course ran since Fall 2001, from data/schedules/ (WClasses, and the Schedule of Classes itself for the
+// terms WClasses is short of or wrong about: scripts/lib/schedules.mjs) and data/terms-od (Open Data):
 // a grid of terms on its page, each term that ran clickable for its sections, a "Taught by" line, and the
 // one-student sections (individual arrangements) listed with their professor.
 //
-// A term WClasses has nothing for is unknown, not "didn't run": its scraper skipped failed reads silently.
+// A term WClasses has nothing for is unknown, not "didn't run": its scraper skipped failed reads silently. In a term
+// that was read whole it does mean that.
 import { onlineBy, onlineTag } from './online.mjs';
 import { esc } from './requisites.mjs';
 import { termName, termShort } from './terms.mjs';
@@ -49,34 +51,57 @@ export function summarize(entry) {
   return { terms, ran, taughtBy, usual };
 }
 
-const when = (r) => {
+/**
+ * A "time" with no days that was the class's dates: WClasses read 09/04-12/03 in a Fall term as 9:04-12:03, and
+ * 01/04-04/04 in a Winter one as 13:04-16:04.
+ */
+function areDates(a, b, term) {
+  const month = (t) => {
+    const [h, d] = t.split(':').map(Number);
+    return d >= 1 && d <= 31 ? h % 12 || 12 : 0;
+  };
+  const first = Number(term.at(-1)); // (MTHEL 99 starts at the end of July, for Fall)
+  return month(a) >= Math.max(1, first - 2) && month(a) <= month(b) && month(b) <= first + 3;
+}
+const when = (r, term) => {
+  // (A class with two times a week has both, "14:30-16:20 M, 15:30-16:20 W", and a line breaks between them.)
+  if (r[3]?.includes(', ')) return r[3].split(', ').map((x) => when([, , , x], term).replace(' ', '\u00a0')).filter(Boolean).join(', ');
   const m = /^(\d{1,2}:\d\d)-(\d{1,2}:\d\d)\s*(\S*)$/.exec(r[3] ?? '');
-  if (m && m[1] === m[2]) return ''; // "12:00-12:00", which the archive has for a class with no time
+  // ("12:00-12:00" is what WClasses has for a class with no time.)
+  if (m && (m[1] === m[2] || (!m[3] && areDates(m[1], m[2], term)))) return '';
   return m ? `${m[3]} ${m[1]}–${m[2]}`.trim() : r[3] || '';
 };
 
-function termTable(t, od, onlineOf) {
-  const on = (r) => onlineTag(onlineOf(t.term, r[0]));
-  const row = (r, note) =>
-    `<tr><th scope="row">${esc(r[0])}${on(r) ? ` ${on(r)}` : ''}</th><td>${r[2] ?? '?'} / ${r[1] ?? '?'}</td><td>${esc(when(r)) || '<span class="t">—</span>'}</td><td>${esc(r[5] ?? '') || '<span class="t">—</span>'}</td><td>${esc(personName(r[4])) || '<span class="t">not listed</span>'}${note ? ` <span class="t">${note}</span>` : ''}</td></tr>`;
-  const rows = [...t.classes.map((r) => row(r)), ...t.solo.map((r) => row(r, 'individual arrangement, 1 student'))].join('');
-  const late = t.term === LAST_TERM && !od.has(t.term) ? '<p class="t">WClasses’ last read, from before enrolment settled: the numbers may not be final.</p>' : '';
+function termTable(t, whole, onlineOf) {
+  const on = (r) => onlineTag(onlineOf(t.term, r[0], r));
+  const all = [...t.classes, ...t.solo];
+  // (Waterloo doesn't list rooms or instructors any more, so a recent term has neither column.)
+  const where = all.some((r) => r[5]);
+  const who = all.some((r) => r[4]);
+  const none = (words = '—') => `<span class="t">${words}</span>`;
+  const row = (r) => {
+    const note = t.solo.includes(r) ? ` ${none('individual arrangement, 1 student')}` : '';
+    const cells = [`${r[2] ?? '?'} / ${r[1] ?? '?'}`, esc(when(r, t.term)) || none(), ...(where ? [esc(r[5] ?? '') || none()] : []), ...(who ? [esc(personName(r[4])) || none('not listed')] : [])];
+    return `<tr><th scope="row">${esc(r[0])}${on(r) ? ` ${on(r)}` : ''}</th>${cells.map((c, k) => `<td>${c}${k === cells.length - 1 ? note : ''}</td>`).join('')}</tr>`;
+  };
+  const heads = ['Section', 'Enrolled / cap', 'When', ...(where ? ['Where'] : []), ...(who ? ['Instructor'] : [])];
+  const late = t.term === LAST_TERM && !whole.has(t.term) ? '<p class="t">WClasses’ last read, from before enrolment settled: the numbers may not be final.</p>' : '';
   return `<section class="og-term" id="t${t.term}" aria-label="${esc(termName(t.term))}">
   <h3>${esc(termName(t.term))} <a class="t og-x" href="#offer-h" aria-label="Close">×</a></h3>
-  <table class="sec"><thead><tr><th scope="col">Section</th><th scope="col">Enrolled / cap</th><th scope="col">When</th><th scope="col">Where</th><th scope="col">Instructor</th></tr></thead><tbody>${rows}</tbody></table>${late}
+  <table class="sec"><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${all.map(row).join('')}</tbody></table>${late}
 </section>`;
 }
 
 /**
  * "Every term since 2001": the summary, then one row per year (newest first) of Winter, Spring, Fall boxes.
  * A box that ran links to #t1159, whose sections open under its row (CSS :target, no script needed).
- * onlineOf(term, 'LEC 041'): whether that class was online, part online or by distance (online.mjs, pastOnline).
+ * onlineOf(term, 'LEC 041', row): whether that class was online, part online or by distance (online.mjs, pastOnline);
+ * whole: the terms read whole, where a course that isn't there didn't run.
  */
-export function offeringsSection(code, entry, { current = true, now = new Date(), through = null, onlineOf = (term, sec) => onlineBy(sec, term) } = {}) {
+export function offeringsSection(code, entry, { current = true, now = new Date(), through = null, whole = new Set(), onlineOf = (term, sec) => onlineBy(sec, term) } = {}) {
   const s = summarize(entry);
   if (!s) return '';
   const byTerm = new Map(s.terms.map((t) => [t.term, t]));
-  const od = new Set(entry.od ?? []);
   const lastKnown = through && Number(through) > Number(LAST_TERM) ? through : LAST_TERM;
   const firstYear = Math.max(FIRST, 2000 + Number(s.terms[0].term.slice(1, 3)));
   const lastYear = current ? Math.max(2026, now.getUTCFullYear()) : 2000 + Number(s.terms.at(-1).term.slice(1, 3));
@@ -92,11 +117,12 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
         return `<a class="og on" href="#t${term}" title="${esc(termName(term))}: ${plural(n, t.classes[0][0].split(' ')[0] === 'LEC' ? 'lecture' : 'section')}">${n}</a>`;
       }
       if (t?.solo.length) return `<a class="og solo" href="#t${term}" title="${esc(termName(term))}: individual arrangement only">1:1</a>`;
-      return `<span class="og ${outside ? 'na' : 'none'}" title="${esc(termName(term))}: ${outside ? 'no data' : 'nothing on WClasses'}" aria-label="${esc(season)} ${y}: ${outside ? 'no data' : 'nothing on WClasses'}">·</span>`;
+      const why = outside ? 'no data' : whole.has(term) ? 'didn’t run' : 'nothing on WClasses';
+      return `<span class="og ${outside ? 'na' : 'none'}" title="${esc(termName(term))}: ${why}" aria-label="${esc(season)} ${y}: ${why}">·</span>`;
     }).join('');
     const details = SEASONS.map(([m]) => byTerm.get(`1${yy}${m}`))
       .filter(Boolean)
-      .map((t) => termTable(t, od, onlineOf))
+      .map((t) => termTable(t, whole, onlineOf))
       .join('');
     rows.push(`<div class="og-row"><span class="og-y">${y}</span>${cells}</div>${details}`);
   }
@@ -121,7 +147,7 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
     <div class="og-row og-head" aria-hidden="true"><span></span><span>Winter</span><span>Spring</span><span>Fall</span></div>
     ${rows.join('\n    ')}
   </div>
-  <p class="t og-src">A number is how many classes it had: tap it for them. “·” means there’s no record, which isn’t proof it didn’t run. From <a href="https://wclasses.vercel.app/">WClasses</a>, and UW Open Data from Fall 2025 on.</p>
+  <p class="t og-src">A number is how many classes it had: tap it for them. “·” means there’s no record, which isn’t proof it didn’t run. From <a href="https://wclasses.vercel.app/">WClasses</a>, Waterloo’s <a href="https://classes.uwaterloo.ca/under.html">Schedule of Classes</a> and, from Fall 2025 on, UW Open Data.</p>
 </details></section>`;
 }
 
