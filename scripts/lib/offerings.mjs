@@ -126,7 +126,7 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
       .join('');
     rows.push(`<div class="og-row"><span class="og-y">${y}</span>${cells}</div>${details}`);
   }
-  const span = s.ran.length ? `Ran in ${plural(s.ran.length, 'term')}, ${termName(s.ran[0].term)} to ${termName(s.ran.at(-1).term)}${s.usual ? `: ${s.usual}` : ''}.` : 'No regular sections on WClasses, only individual arrangements.';
+  const span = s.ran.length ? `Ran in ${plural(s.ran.length, 'term')}, ${termName(s.ran[0].term)}${s.ran.length > 1 ? ` to ${termName(s.ran.at(-1).term)}` : ''}${s.usual ? `: ${s.usual}` : ''}.` : 'No regular sections on WClasses, only individual arrangements.';
   const taught = s.taughtBy.length ? `<p class="og-by">Taught by ${s.taughtBy.slice(0, 8).map(([n, k]) => `${esc(n)} <span class="t">(${k})</span>`).join(' · ')}${s.taughtBy.length > 8 ? ` <span class="t">and ${s.taughtBy.length - 8} more</span>` : ''}</p>` : '';
   const solos = s.terms.filter((t) => t.solo.length);
   const soloLine = solos.length

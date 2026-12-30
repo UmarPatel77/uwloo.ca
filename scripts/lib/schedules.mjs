@@ -106,21 +106,24 @@ export async function loadSocTerms(dir = SOC_DIR) {
   return out;
 }
 
+// Buildings with a letter that's a day too: that letter, and what's left without it.
+const BUILDINGS = { MC: ['M', 'C'], ML: ['M', 'L'], BMH: ['M', 'BH'], DWE: ['W', 'DE'], STJ: ['T', 'SJ'], EIT: ['T', 'EI'], OPT: ['T', 'OP'], STP: ['T', 'SP'], TC: ['T', 'C'] };
+const ORDER = ['M', 'T', 'W', 'Th', 'F', 'Sa', 'Su'];
 /**
  * The building of a class whose days WClasses misread: up to Winter 2006 a building sat right after the days in the
- * listing ("MWFMC"), and its letters that are days too were taken for them, so "MWF" in MC became "MWFM" in "C". With
- * the listing's own days for that time, the extra ones go back in front of what was left: M + C is MC, T + SJ is STJ.
+ * listing ("MWFMC"), and its letters that are days too were taken for them, so "MWF" in MC became "MWFM" in "C". Days
+ * out of their order, or more of them than the listing has for that time, give it away; the last goes back to the
+ * building.
  */
 export function buildingOf(room, was, time) {
   const [bldg = '', ...rest] = String(room ?? '').split(' ');
   const [at, had = ''] = String(was ?? '').split(' ');
   const days = String(time ?? '').split(', ').map((x) => x.split(' ')).find((x) => x[0] === at)?.[1];
-  if (!bldg || !days || !had.startsWith(days)) return room ?? '';
-  const sorted = (x) => x.replace(/\d/g, '').split('').sort().join('');
-  const whole = had.length > days.length && BUILDINGS.find((b) => sorted(b) === sorted(had.slice(days.length) + bldg));
-  return whole ? [whole, ...rest].join(' ') : room;
+  const list = (had.match(/Th|Sa|Su|[MTWF]/g) ?? []).map((d) => ORDER.indexOf(d));
+  const misread = list.some((d, i) => i && d <= list[i - 1]) || (days && had !== days && had.startsWith(days));
+  const whole = misread && Object.keys(BUILDINGS).find((b) => BUILDINGS[b][1] === bldg && had.endsWith(BUILDINGS[b][0]));
+  return whole ? [whole, ...rest].join(' ') : (room ?? '');
 }
-const BUILDINGS = ['MC', 'ML', 'BMH', 'DWE', 'STJ', 'EIT', 'OPT', 'STP', 'TC'];
 
 /**
  * A term read whole from the Schedule of Classes, over WClasses' copy of it: the listing's classes, numbers and times,

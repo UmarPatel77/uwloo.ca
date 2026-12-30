@@ -9085,7 +9085,9 @@ test('a term read whole goes over WClasses’ copy: its own classes and times, t
   assert.equal(buildingOf('DE', '9:30-10:20 WW', '9:30-10:20 W'), 'DWE');
   assert.equal(buildingOf('RCH 101', '9:30-10:20 MWF', '9:30-10:20 MWF'), 'RCH 101');
   assert.equal(buildingOf('RCH 103', '14:30-15:50 MF', '14:30-15:50 MF, 12:30-13:20 M'), 'RCH 103', 'the second time isn’t the room’s');
-  assert.equal(buildingOf('C', '9:30-10:20 MWFM', '10:30-11:20 MWF'), 'C', 'a time the listing doesn’t have says nothing');
+  assert.equal(buildingOf('C', '9:30-10:20 MWFM', '10:30-11:20 MWF'), 'MC', 'days out of order say it by themselves');
+  assert.equal(buildingOf('SJ', '9:30-10:20 MT', '9:30-10:20 M'), 'STJ', 'and more days than the listing has');
+  assert.equal(buildingOf('SJ', '9:30-10:20 MT', '10:30-11:20 M'), 'SJ', 'or else there’s no telling');
   const old = new Map([
     ['CS100', { v: 2, terms: { 1031: [['LEC 001', 147, 136, '12:30-13:20 MWM', 'Doe,Jane Q', 'C'], ['LEC 009', 40, 0, '', '', '']], 1035: [['LEC 001', 1, 1, '', '', '']] } }],
     ['BE604', { terms: { 1031: [['LEC 001', 30, 0, '', 'Roe,Rex', '']] } }],
@@ -9104,6 +9106,7 @@ test('a term read whole goes over WClasses’ copy: its own classes and times, t
   const page = offeringsSection('CS100', old.get('CS100'), { current: false, whole: new Set(['1031']), onlineOf: (t, sec, row) => then('CS100', t, sec, row) });
   assert.match(page, /<th scope="row">LEC 001<\/th><td>136 \/ 147<\/td><td>MW 12:30–13:20<\/td><td>MC<\/td><td>Jane Doe<\/td>/);
   assert.match(page, /<th scope="row">LEC 001 <i class="onl part">Distance ed<\/i><\/th><td>109 \/ 500<\/td>/);
+  assert.match(offeringsSection('HIST269', old.get('HIST269'), { current: false }), /Ran in 1 term, Winter 2003\./);
   assert.match(offeringsSection('HIST269', old.get('HIST269'), { current: false }), /<th scope="col">When<\/th><\/tr><\/thead><tbody><tr><th scope="row">LEC 001<\/th><td>55 \/ 60<\/td><td>M\u00a014:30–16:20, W\u00a015:30–16:20<\/td><\/tr>/, 'no columns for a room and an instructor nobody has');
   assert.equal(F.whenText(F.meetingsOfRows(old.get('HIST269').terms[1031])), 'M 2:30–4:20 pm + W 3:30–4:20 pm');
   assert.equal(F.whenText(F.meetingsOfRows(old.get('CS100').terms[1031], (sec, row) => then('CS100', '1031', sec, row))), 'MW 12:30–1:20 pm or by distance', 'two ways, though they share a number');
