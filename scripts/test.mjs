@@ -1601,6 +1601,8 @@ test('retired: pages for courses no calendar has, linked from today’s calendar
   assert.deepEqual([...mentions.get('MSCI452')], [['MSCI446', 'antirequisite']]);
   const known = { has: (c) => current.has(c) || retired.has(c), href: (c) => `/${c.toLowerCase()}/`, retired };
   const page = retiredPage({ r: retired.get('MSCI452'), known, mentions, floor: '1135', builtAt: new Date(), version: 'v' });
+  assert.match(page, /uwflow\.com\/course\/msci452/);
+  assert.doesNotMatch(retiredPage({ r: retired.get('MSCI452'), known, mentions, unrated: true, builtAt: new Date(), version: 'v' }), /uwflow\.com/, 'UW Flow has nothing for it: no link to a page that isn’t there');
   assert.match(page, /No longer offered\. It was in Waterloo’s course catalog since at least Spring 2013 \(as far back as Open Data goes\) to Winter 2016 and last ran in Fall 2015\./);
   assert.match(page, /ucalendar\.uwaterloo\.ca\/1516\/COURSE\/course-MSCI\.html#MSCI452/);
   assert.match(page, /<a class="cc" href="\/msci446\/">MSCI 446<\/a> <span class="t">lists it as an antirequisite<\/span>/);
@@ -2303,25 +2305,31 @@ test('not found: a code that doesn’t exist suggests its nearest neighbours, sa
 
 // ---------------- UW Flow ----------------
 
-test('uwflow: ratings and comments from the GraphQL API, paged, cached a week, removals honoured', async () => {
+test('uwflow: ratings and reviews from the GraphQL API, paged, cached a week, removals honoured', async () => {
   const http = await import('node:http');
-  const { mkdtemp, writeFile: wf, rm: rmr } = await import('node:fs/promises');
+  const { mkdtemp, writeFile: wf, readFile: rf, rm: rmr } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
-  const courses = Array.from({ length: 1001 }, (_, i) => ({ code: i === 0 ? 'cs135' : `zz${100 + (i % 800)}`, rating: i === 0 ? { liked: 0.781, easy: 0.452, useful: 0.8, filled_count: 1234, comment_count: 456 } : { liked: null, easy: null, useful: null, filled_count: 0, comment_count: 0 } }));
+  const none = { liked: null, easy: null, useful: null, filled_count: 0, comment_count: 0 };
+  const rated = { cs135: { liked: 0.781, easy: 0.452, useful: 0.8, filled_count: 1234, comment_count: 456 }, mse211: { liked: 0.5, easy: 0.25, useful: 1, filled_count: 2, comment_count: 0 } };
+  const courses = Array.from({ length: 1001 }, (_, i) => ['cs135', 'mse211'][i] ?? `zz${100 + (i % 800)}`).map((code) => ({ code, rating: rated[code] ?? none }));
+  const base = { liked: 1, course_easy: 4, course_useful: 0, course_review_rating: null, prof: null, course: { code: 'cs135' } };
   const reviews = [
-    { id: 1, created_at: '2019-01-05T10:00:00Z', liked: 1, course_easy: 0.5, course_useful: 1, course_comment: 'Old but helpful.', course: { code: 'cs135' }, course_review_rating: { upvote_count: 30 } },
-    { id: 2, created_at: '2025-03-02T10:00:00Z', liked: 0, course_easy: 0.25, course_useful: 0.5, course_comment: 'Racket   is\r\n\r\n\r\nfine', course: { code: 'cs135' }, course_review_rating: { upvote_count: 2 } },
-    { id: 3, created_at: '2025-04-02T10:00:00Z', liked: 1, course_easy: 1, course_useful: 1, course_comment: 'Take it.', course: { code: 'cs135' }, course_review_rating: null },
-    { id: 4, created_at: '2025-04-02T10:00:00Z', liked: 1, course_easy: 1, course_useful: 1, course_comment: 'Not rated course.', course: { code: 'zz999' }, course_review_rating: null },
+    { ...base, id: 1, created_at: '2019-01-05T10:00:00Z', course_comment: 'Old but helpful.', course_review_rating: { upvote_count: 30 } },
+    { ...base, id: 2, created_at: '2025-03-02T10:00:00Z', liked: 0, course_easy: 1, course_useful: 2, course_comment: 'Racket   is\r\n\r\n\r\nfine', prof: { code: 'ann_lee', name: 'Ann Lee' } },
+    { ...base, id: 3, created_at: '2025-04-02T10:00:00Z', course_comment: 'Take it.' },
+    { ...base, id: 4, created_at: '2025-04-02T10:00:00Z', course_comment: 'Of a course UW Flow has no page for.', course: { code: 'yy999' } },
+    { ...base, id: 5, created_at: '2026-01-02T10:00:00Z', course_comment: 'https://pastebin.com/abc' },
+    { ...base, id: 6, created_at: '2025-05-02T10:00:00Z', course_comment: 'meh' },
   ];
+  const ofProfs = [{ id: 2, created_at: '2025-03-02T10:00:00Z', course: { code: 'cs135' } }, { id: 7, created_at: '2026-02-02T10:00:00Z', course: { code: 'cs135' } }, { id: 8, created_at: '2012-02-02T10:00:00Z', course: { code: 'mse211' } }];
+  const renamed = [{ code: 'msci211', course: { code: 'mse211' } }];
   const calls = [];
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const ch of req) body += ch;
     const { query, variables } = JSON.parse(body);
-    calls.push([query.includes('review(') ? 'review' : 'course', variables.offset]);
-    const all = query.includes('review(') ? reviews : courses;
-    const key = query.includes('review(') ? 'review' : 'course';
+    const [key, name, all] = query.includes('course_alias(') ? ['course_alias', 'renamed', renamed] : query.includes('prof_comment') ? ['review', 'of profs', ofProfs] : query.includes('review(') ? ['review', 'review', reviews] : ['course', 'course', courses];
+    calls.push([name, variables.offset]);
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ data: { [key]: all.slice(variables.offset, variables.offset + variables.limit) } }));
   });
@@ -2330,47 +2338,130 @@ test('uwflow: ratings and comments from the GraphQL API, paged, cached a week, r
   const dir = await mkdtemp(`${tmpdir()}/flow-`);
   const quiet = { log() {}, warn() {} };
   try {
-    const { loadFlow, flowLine, flowSection, shape } = await import(`./lib/uwflow.mjs?${Date.now()}`);
+    const { loadFlow, flowLine, flowOf, flowSection } = await import(`./lib/uwflow.mjs?${Date.now()}`);
     const path = `${dir}/flow.json`;
     await wf(`${dir}/removed.txt`, '# taken down\n3\n');
     const now = Date.parse('2026-11-09T12:00:00Z');
-    const f = await loadFlow({ path, now, pause: 0, log: quiet, removedPath: `${dir}/removed.txt`, enabled: true });
-    assert.deepEqual(calls, [['course', 0], ['course', 1000], ['review', 0]], 'two pages of courses, one of comments');
-    assert.deepEqual(Object.keys(f.courses), ['CS135'], 'only courses someone rated');
-    const c = f.courses.CS135;
+    const flow = await loadFlow({ path, now, pause: 0, log: quiet, removedPath: `${dir}/removed.txt`, enabled: true });
+    assert.deepEqual(calls, [['course', 0], ['course', 1000], ['review', 0], ['of profs', 0], ['renamed', 0]], 'two pages of courses, then what was written');
+    assert.deepEqual(Object.keys(flow.courses), ['CS135', 'MSE211'], 'only courses someone rated or reviewed');
+    const c = flow.courses.CS135;
     assert.equal(c.ratings, 1234);
-    assert.deepEqual(c.top.map((t) => t.id), [1, 2], 'most helpful first; a removed comment is dropped');
-    assert.equal(c.top[1].text, 'Racket is\n\nfine');
-    // A week later than the copy: fetched again. Within the week: not.
+    assert.equal(c.reviews, 4, 'every one with words in it, those of a prof alone too, each once; not a bare link, nor one taken down');
+    assert.equal(c.newest, '2026-02-02', 'the newest of them all');
+    assert.deepEqual(c.top.map((t) => t.id), [2, 1], 'newest first; one taken down and a word or two aren’t shown');
+    assert.equal(c.top[0].text, 'Racket is\n\nfine');
+    assert.doesNotMatch(await rf(path, 'utf8'), /author|full_name|prof_comment/, 'no names of who wrote them, nor what they said of a prof');
+    // A week later than the copy: fetched again. Within the week: not. One of another shape: fetched again too.
     calls.length = 0;
     await loadFlow({ path, now: now + 3 * 86_400_000, pause: 0, log: quiet, enabled: true });
     assert.equal(calls.length, 0, 'cached for a week');
+    const before = { fetchedAt: new Date(now).toISOString(), courses: { CS135: { liked: 0.5, easy: 0.5, useful: 0.5, ratings: 10, comments: 3, top: [{ id: 1, text: 'x' }] } } };
+    await wf(`${dir}/before.json`, JSON.stringify(before));
+    await loadFlow({ path: `${dir}/before.json`, now, pause: 0, log: quiet, enabled: true });
+    assert.equal(calls.length, 5);
     server.close();
     const stale = await loadFlow({ path, now: now + 9 * 86_400_000, pause: 0, log: quiet, enabled: true });
     assert.equal(stale.courses.CS135.ratings, 1234, 'UW Flow down: the last copy is used');
     assert.equal(await loadFlow({ path: `${dir}/none.json`, now, pause: 0, log: quiet, enabled: true }), null, 'no copy and no UW Flow: nothing');
+    await wf(`${dir}/before.json`, JSON.stringify(before));
+    const older = await loadFlow({ path: `${dir}/before.json`, now, pause: 0, log: quiet, enabled: true });
+    assert.deepEqual([older.courses.CS135.ratings, older.courses.CS135.reviews, flowSection(flowOf(older, 'CS135'))], [10, 0, ''], 'UW Flow down and only a copy of the old shape: its ratings, and no reviews');
 
     // The numbers go under the course's name, and lead to what people wrote.
-    assert.equal(flowLine('CS135', c), '<p class="rate"><a href="#flow-h"><span><b>78%</b> liked</span> <span><b>45%</b> easy</span> <span><b>80%</b> useful</span></a> <span class="t">1,234 ratings on UW Flow</span></p>');
-    assert.equal(flowLine('CS135', { ...c, top: [] }).match(/href="([^"]+)"/)[1], 'https://uwflow.com/course/cs135', 'nothing written: to UW Flow itself');
-    assert.equal(flowLine('CS999', undefined) + flowLine('CS999', { ratings: 0, top: [] }), '');
-    const html = flowSection('CS135', c);
-    assert.match(html, /^<section class="uwflow" aria-labelledby="flow-h"><details class="rd-fold" data-fold="uwflow" open>\s*<summary><h2 id="flow-h">Reviews on UW Flow<\/h2><\/summary>/);
+    const f = flowOf(flow, 'CS135');
+    assert.equal(flowLine(f), '<p class="rate" data-own><a href="#flow-h"><span><b>78%</b> liked</span> <span><b>45%</b> easy</span> <span><b>80%</b> useful</span></a> <a class="rate-go" href="#flow-h">Read 4 reviews</a> <span class="t">1,234 ratings on UW Flow</span></p>');
+    assert.match(flowLine({ ...f, reviews: 0 }), /^<p class="rate" data-own><a href="https:\/\/uwflow\.com\/course\/cs135">(?!.*Read)/, 'nothing written: to UW Flow itself');
+    assert.equal(flowOf(flow, 'CS999'), null);
+    assert.equal(flowLine(null) + flowSection(null), '');
+    assert.equal(flowOf(null, 'CS135'), null, 'without UW Flow, nothing');
+
+    const html = flowSection(f, { now, ran: () => 4, version: 'v1' });
+    assert.match(html, /^<section class="uwflow" aria-labelledby="flow-h" data-codes="CS135" data-newest="2026-02-02" data-out="3"><details class="rd-fold" data-fold="uwflow" open>\s*<summary><h2 id="flow-h">Reviews on UW Flow<\/h2><\/summary>/);
     assert.doesNotMatch(html, /78%/, 'not said twice');
-    assert.match(flowSection('CS135', c, { stats: true }), /<b>78%<\/b> liked[\s\S]*From 1,234 ratings and 456 comments\./, 'a page without them under its name says them here');
-    assert.match(html, /The most helpful of 456 comments, as written\. <a href="https:\/\/uwflow\.com\/course\/cs135">Read them all<\/a>/);
-    assert.doesNotMatch(flowSection('CS135', { ...c, top: [{ ...c.top[0], text: 'https://pastebin.com/abc' }] }), /pastebin/, 'a comment that’s only a link says nothing');
-    assert.match(html, /<p class="rd-q flow-q">Old but helpful\.<\/p>\s*<p class="entry-links"><span class="t">Jan 2019 · liked it · 30 found this helpful<\/span>/);
-    assert.match(html, /Racket is<br>fine/);
-    assert.match(html, /didn’t like it/);
-    assert.equal(flowSection('CS999', undefined), '');
-    const long = shape([{ code: 'x100', rating: { liked: 1, filled_count: 1, comment_count: 1 } }], [{ id: 9, created_at: '2024-01-01', course_comment: 'word '.repeat(300), course: { code: 'x100' } }]);
-    assert.match(flowSection('X100', long.X100), /word…<\/p>/, 'a long comment is clipped at a word');
+    assert.match(flowSection(f, { stats: true }), /<b>78%<\/b> liked[\s\S]*From 1,234 ratings\./, 'a page without them under its name says them here');
+    assert.match(html, /The newest of 4, as written\./);
+    assert.match(html, /<time datetime="2025-03-02">Mar 2, 2025<\/time> · Ann Lee<\/p>\s*<p class="fr-q">Racket is<br>fine<\/p>\s*<p class="fr-f">didn’t like it · easy 2\/5 · useful 3\/5<\/p>/, 'its date and prof, its words, then the five steps as UW Flow draws them');
+    assert.match(html, /liked it · easy 5\/5 · useful 1\/5 · 30 found this helpful/);
+    assert.match(html, /<a class="more" href="https:\/\/uwflow\.com\/course\/cs135">Read all 4<\/a>/, 'without a script it goes to UW Flow');
+    assert.match(html, /<script type="module" src="\/reviews\.js\?v=v1">/);
+    // Writing one: straight to its button there.
+    assert.match(html, /Taken it\?<\/span> <a class="more" href="https:\/\/uwflow\.com\/course\/cs135\?review#:~:text=Add%20your%20review" target="_blank" rel="noopener">Review CS 135 on UW Flow<\/a>/);
+    assert.doesNotMatch(html, /Nobody’s written/, 'a fresh one: nothing about how old it is');
+    assert.match(flowSection(f, { now: Date.parse('2028-01-01'), ran: () => 1 }), /Nobody’s written one since February 2026, and it has run once since\. <\/span>Taken it\?/);
+    assert.doesNotMatch(flowSection(f, { now: Date.parse('2028-01-01'), ran: () => 0 }), /Nobody’s written/, 'nobody could have');
+
+    // One course under two codes, and one renamed since.
+    const pair = flowOf(flow, 'MSCI211', ['CS135', 'MSE211', 'NOPE1']);
+    assert.deepEqual([pair.code, pair.own.ratings, pair.also.map(([x]) => x), pair.reviews], ['MSE211', 2, ['CS135'], 5], 'under its new name, once; a code UW Flow has nothing for is left out');
+    assert.match(flowLine(pair), /Read 5 reviews, 4 as CS 135<\/a> <span class="t">2 ratings on UW Flow/, 'whose they are, when there are more of them than ratings');
+    const two = flowSection(pair, { now });
+    assert.match(two, /data-codes="MSE211 CS135"/);
+    assert.match(two, /CS 135 is the same course: 78% liked, 45% easy, 80% useful there, from 1,234 ratings\./, 'their numbers stay apart');
+    assert.match(two, /Mar 2, 2025<\/time> · for CS 135 · Ann Lee/, 'and each review says which it was for');
+    const twin = flowOf({ courses: { CS135: c }, renamed: {} }, 'SE135', ['CS135']);
+    assert.equal(flowLine(twin), '<p class="rate"><a class="rate-go" href="#flow-h">Read 4 reviews</a> <span class="t">of CS 135, the same course, on UW Flow</span></p>', 'rated only under its other code');
+    assert.match(flowSection(flowOf(flow, 'MSE211'), { now }), /One, about the prof\.[\s\S]*>Read it<\/a>/, 'only a prof’s: said, and a tap away');
   } finally {
     server.close();
     delete process.env.UWFLOW_GRAPHQL;
     await rmr(dir, { recursive: true, force: true });
   }
+});
+
+test('reviews: what UW Flow answers, narrowed by prof, topic and words, and drawn', async () => {
+  const { TOPICS, finder, itemHtml, narrow, profsOf, rateHtml, readAnswer, topicsOf, writeUrl } = await import('../site/reviews.js');
+  const row = (id, o = {}) => ({ id, created_at: '2026-01-01T00:00:00Z', liked: null, course_easy: null, course_useful: null, course_comment: null, course_review_rating: { upvote_count: 0 }, prof: null, prof_clear: null, prof_engaging: null, prof_comment: null, prof_review_rating: { upvote_count: 0 }, ...o });
+  const ann = { code: 'ann_lee', name: 'Ann Lee' };
+  const bo = { code: 'bo_wu', name: 'Bo Wu' };
+  const got = readAnswer(
+    [
+      { code: 'sci252', rating: { liked: 1, easy: 0.25, useful: 0.75, filled_count: 2 }, reviews: [row(1, { created_at: '2024-04-23T09:00:00Z', liked: 1, course_easy: 1, course_useful: 3, course_comment: 'No midterm. Don’t skip the finals week; the final project is fun', course_review_rating: { upvote_count: 2 }, prof: ann, prof_clear: 4, prof_engaging: 3, prof_comment: 'Clear!' }), row(2, { created_at: '2026-04-23T09:00:00Z', liked: 0, course_comment: 'Start early: the art of the final exam', prof: bo }), row(3, { liked: 1, prof: ann, prof_clear: 2 }), row(4, { course_comment: ' \n ' }), row(5, { course_comment: 'taken down' })] },
+      { code: 'phil252', rating: { liked: 0.5, easy: 0.75, useful: 0, filled_count: 2 }, reviews: [row(6, { created_at: '2020-02-19T00:00:00Z', liked: 0, course_comment: 'Quite boring', prof: ann, prof_review_rating: { upvote_count: 5 } })] },
+    ],
+    new Set([5]),
+  );
+  assert.deepEqual(got.list.map((r) => [r.id, r.course]), [[2, 'SCI252'], [1, 'SCI252'], [6, 'PHIL252']], 'newest first; an empty one, a rating alone and one taken down aren’t in it');
+  assert.equal(got.rows.length, 5, 'though a rating still counts towards its prof');
+  assert.deepEqual(got.ratings.PHIL252, { liked: 0.5, easy: 0.75, useful: 0, ratings: 2 });
+
+  const ids = (at) => narrow(got.list, at).map((r) => r.id);
+  assert.deepEqual(ids(), [2, 1, 6]);
+  assert.deepEqual(ids({ view: 'helpful' }), [6, 1, 2], 'votes on either half');
+  assert.deepEqual(ids({ view: 'liked' }), [1]);
+  assert.deepEqual(ids({ view: 'not', prof: 'Ann Lee' }), [6]);
+  assert.deepEqual(ids({ topic: 'final' }), [2, 1], '“finals week”, not “final project”');
+  assert.deepEqual(ids({ q: 'art' }), [2], 'a word’s start: not “start”');
+  assert.deepEqual(ids({ q: 'FINAL don\'t' }), [1], 'every word, any case, either apostrophe');
+  assert.deepEqual(ids({ q: 'lee' }), [1, 6], 'a prof’s name');
+  assert.deepEqual(ids({ q: 'phil 252' }), [6], 'the other code');
+  assert.deepEqual(ids({ q: 'nothing like it' }), []);
+  assert.ok(topicsOf(got.list[1]).has('midterm') && topicsOf(got.list[1]).has('projects') && !topicsOf(got.list[1]).has('attendance'));
+  assert.ok(!topicsOf({ text: 'Finally over. The curve-ball question. My final grade was fine', onProf: '' }).size, 'not “finally”, a curve ball or a final grade');
+  assert.ok(TOPICS.every(([, re]) => re.flags.includes('g') && re.flags.includes('i')));
+
+  const [a, b] = profsOf(got.rows, '2023-12-31');
+  assert.deepEqual([a.name, a.n, a.lately, a.ratings, a.liked, a.clear, a.engaging], ['Ann Lee', 2, 1, 3, 2 / 3, 0.75, 0.75]);
+  assert.deepEqual([b.name, b.clear], ['Bo Wu', null], 'nobody rated how clear: nothing said');
+  assert.deepEqual(profsOf([...got.rows, { ...got.list[0], prof: 'Ann Lee', profCode: 'ann_lee_2' }], '2023-12-31').map((p) => [p.name, p.code, p.n]), [['Ann Lee', 'ann_lee', 3], ['Bo Wu', 'bo_wu', 1]], 'one UW Flow has twice is one here');
+
+  // Drawn as it was written, and only as text.
+  const one = itemHtml(got.list[1], { page: 'SCI252', find: finder({ topic: 'final', q: 'cl' }) });
+  assert.match(one, /<p class="fr-h"><time datetime="2024-04-23">Apr 23, 2024<\/time> · Ann Lee<\/p>/);
+  assert.match(one, /the <mark>finals<\/mark> week; the final project/);
+  assert.match(one, /<b>The prof:<\/b> <mark>Cl<\/mark>ear!/);
+  assert.match(one, /liked it · easy 2\/5 · useful 4\/5 · clear 5\/5 · engaging 4\/5 · 2 found this helpful/);
+  assert.match(itemHtml(got.list[2], { page: 'SCI252' }), /· for PHIL 252 · Ann Lee/);
+  const nasty = itemHtml({ ...got.list[0], text: '<img src=x onerror=alert(1)>', prof: '<b>x</b>', date: '"><script>' }, { find: finder({ q: 'img' }) });
+  assert.doesNotMatch(nasty, /<img|<script|<b>x/);
+  assert.match(nasty, /&lt;<mark>img<\/mark> src=x/);
+  const long = { ...got.list[0], text: `${'word '.repeat(300)}the end` };
+  assert.match(itemHtml(long), /word<span class="fr-cut">… <button type="button">the rest<\/button><\/span><span hidden> word[\s\S]*the end<\/span><\/p>/, 'a long one is cut at a word, with the rest a tap away');
+  assert.doesNotMatch(itemHtml(long, { find: finder({ q: 'end' }) }), /fr-cut/, 'but not when what was looked for is past the cut');
+  assert.doesNotMatch(itemHtml({ ...long, text: 'word '.repeat(150) }), /fr-cut/, 'nor for a few words');
+  assert.deepEqual(finder({ topic: 'midterm', q: 'mid' })('No midterm, mid-term.'), [[3, 10], [12, 20]], 'marks that overlap run together');
+  assert.equal(rateHtml(got.ratings.SCI252, 1, '#flow-h'), '<a href="#flow-h"><span><b>100%</b> liked</span> <span><b>25%</b> easy</span> <span><b>75%</b> useful</span></a> <a class="rate-go" href="#flow-h">Read the review</a> <span class="t">2 ratings on UW Flow</span>');
+  assert.equal(writeUrl('SCI252'), 'https://uwflow.com/course/sci252?review#:~:text=Add%20your%20review');
 });
 
 

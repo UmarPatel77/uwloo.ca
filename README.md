@@ -96,7 +96,7 @@ uwloo./[2627≥YYyy≥5758]/[subj] uses new course index uwaterloo.ca/academic-c
 | Kuali catalog API (`uwaterloocm.kuali.co/api/v1/catalog`), the JSON behind `uwaterloo.ca/academic-calendar/undergraduate-studies/catalog` | Every undergraduate and graduate course, description, requisite, note, and cross-listing, for each calendar year (undergrad) and term (grad) | None |
 | UW Open Data API v3 (`openapi.data.uwaterloo.ca/v3`) | Which terms a course ran in, faculty, sections and seats for the current and next term | Free, optional |
 | Schedule of Classes (`classes.uwaterloo.ca`; no `robots.txt`, checked December 2026) | Class notes, "Held With", reserved seats, section topics, which tutorial goes with which lecture, and a term's classes before Open Data has them: see [Class notes and permission to enrol](#class-notes-and-permission-to-enrol). Waterloo says it will be retired one day; pages keep the last copy | None |
-| UW Flow's GraphQL API (`uwflow.com/graphql`) | Ratings and the most helpful comments on course pages | None |
+| UW Flow's GraphQL API (`uwflow.com/graphql`) | Ratings and the newest reviews on course pages, weekly; and all of a course's reviews, asked for by the reader's browser | None |
 
 "When it runs" (the term strip and "Ran in N of the last 7 terms") comes from `ClassSchedules/{term}`, the terms a course had sections scheduled. It doesn't use the terms field in the course catalog, which lists the terms a course could be offered, not the ones it ran: AMATH 343 is listed for Fall 2025 through Fall 2026 but ran only in Fall 2025. A term with no class schedule counts as unknown, never as "not offered": ahead, it says the schedule isn't out yet, and a past term whose schedule came back empty is asked for again on later builds.
 
@@ -180,11 +180,19 @@ Reddit's API, which could check daily for deletions, now needs Reddit's approval
 
 ## UW Flow reviews
 
-Right under a course's name: the share of students who liked it and found it easy and useful, and how many ratings that's from (`flowLine`). Further down, "Reviews on UW Flow" has up to five comments, most found helpful first, with a link to the rest on UW Flow; it folds, and stays as you left it. Comments are quoted as written, clipped at 700 characters, without names.
+Right under a course's name: the share of students who liked it and found it easy and useful, how many ratings that's from, and "Read 403 reviews" (`flowLine`). That goes to "Reviews on UW Flow" further down, which folds and stays as you left it.
 
-`scripts/lib/uwflow.mjs` reads UW Flow's public GraphQL API (the one its own site uses; its robots.txt allows everything), 1,000 rows a request with a pause between, at most once a week, into `.cache/uwflow/flow.json`. If UW Flow can't be reached, the build uses the last copy; with no copy, the section is left out. `UWFLOW=off` skips it.
+**On the page itself** are the newest five, as written: the date, the prof, the words, then UW Flow's own five steps for how easy and useful. A long one is cut at 420 characters with "the rest" a tap away. Newest, not most helpful, because four in five comments have no votes, so "most helpful" was mostly years old.
 
-**Removals.** One line at the end of a course's page, for its comments, quotes and links alike: "Something here yours, wrong or out of date? Ask for it to come down" opens a GitHub issue with the page's address (`takedown`). Add a review's id to `data/uwflow/removed.txt` and push.
+**All of them** come from UW Flow itself, once someone taps the rating or "Read all": `site/reviews.js` asks UW Flow's GraphQL API from the reader's browser (it answers any site) for every review of the course and puts them in a box with its own scroll bar. Nothing is asked before that tap. Above the box: a search that finds words from their start; newest, most helpful, liked it or didn't; what the reviews mention (final, midterm, attendance, bird and so on, `TOPICS`), each with how many it leaves; and the profs, whoever has the most reviews from the last three years first. Picking a prof says how their classes went: how many liked the course, how clear and how engaging. If UW Flow doesn't answer, the five stay, with "Try again" and a link to read them there.
+
+**One course, two codes.** SCI 252 and PHIL 252 are one course with two lists of reviews on UW Flow. Each page has both, a review says which it was for, and the two sets of numbers stay apart (`flowOf`; which courses are listed together is the calendar's own word). A course renamed since (MSCI 211, now MSE 211) has its reviews from under the new name.
+
+**Writing one.** "Review CS 135 on UW Flow" goes to that page's "Add your review" button, in browsers that can jump to words on a page. UW Flow asks people to sign in and only takes reviews of courses on the transcript or schedule they've given it, which the page says. The address has `?review` on it for when UW Flow opens its form from a link; until then UW Flow takes no notice of it. When the newest review is a year and a half old and the course has run since, the page says that too.
+
+`scripts/lib/uwflow.mjs` makes what's on the page. It reads the same API (the one UW Flow's own site uses; its robots.txt allows everything), 1,000 rows a request with a pause between, at most once a week, into `.cache/uwflow/flow.json`: the ratings, the comments on courses, which reviews say something about a prof (not what), and which courses were renamed. If UW Flow can't be reached, the build uses the last copy; with no copy, the section is left out. `UWFLOW=off` skips it. Nobody's name who wrote one is read, there or in the browser, and what's said of a prof is only ever shown live, never kept here.
+
+**Removals.** One line at the end of a course's page, for its comments, quotes and links alike: "Something here yours, wrong or out of date? Ask for it to come down" opens a GitHub issue with the page's address (`takedown`). Add a review's id to `data/uwflow/removed.txt` and push: neither the page nor the live list shows it then.
 
 ## Course resources
 
@@ -631,7 +639,8 @@ scripts/test.mjs               unit tests, run before every build
 tools/reddit/update.py         what's new on r/uwaterloo -> data/reddit/{SUBJ}.json, daily
 tools/reddit/index_dump.py     the same from archive files, all of it again
 data/reddit/removed.txt        quotes taken down on request
-scripts/lib/uwflow.mjs         UW Flow ratings and comments, and their section on course pages
+scripts/lib/uwflow.mjs         UW Flow ratings and reviews, and their section on course pages
+site/reviews.js                all of a course's reviews, live from UW Flow, once they're asked for
 data/uwflow/removed.txt        UW Flow comments taken down on request
 site/reddit.js                 discussion cards, shared by the build and the browser
 data/archive/{year}.json       page numbers inside the 1963–64 to 1994–95 PDFs

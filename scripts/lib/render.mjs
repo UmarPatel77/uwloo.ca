@@ -288,7 +288,7 @@ const socUrl = (term, S, N, grad) =>
  * External links for one course in one calendar and term. The Schedule of Classes and Quest only
  * cover recent and upcoming terms, so they're left off for older ones.
  */
-function elsewhereLinks(c, cat, term, curTerm) {
+function elsewhereLinks(c, cat, term, curTerm, unreviewed) {
   const grad = cat.level === 'grad' || Number.parseInt(c.number, 10) >= 600;
   const calendarName = cat.level === 'grad' ? 'Graduate Calendar' : 'Undergraduate Calendar';
   const recent = Number(term) >= Number(shiftTerm(curTerm, -1));
@@ -298,7 +298,7 @@ function elsewhereLinks(c, cat, term, curTerm) {
     recent && [socUrl(term, c.subject, c.number, grad), 'Schedule of Classes', 'Live seats and class notes'],
     recent && [QUEST, 'Quest', 'Instructors and rooms'],
     [outlineUrl(c.subject, c.number), 'Course outlines', 'Past syllabi (UW login)'],
-    [`https://uwflow.com/course/${slug(c.code)}`, 'UW Flow', 'All the reviews'],
+    [`https://uwflow.com/course/${slug(c.code)}`, 'UW Flow', unreviewed ? 'No reviews yet' : 'All the reviews'],
     [`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(c.subject.toLowerCase())}&catalogNumber=${encodeURIComponent(c.number)}`, 'WClasses', 'Who taught it before'],
   ].filter(Boolean);
 }
@@ -493,7 +493,7 @@ export function coursePage(ctx) {
     .map((t) => sectionsHtml(t, c, known, { fold: t !== first }))
     .join('\n');
   const linkTerm = ctx.versionTerm ?? first?.term ?? curTerm;
-  const out = elsewhereLinks(c, cat, linkTerm, curTerm);
+  const out = elsewhereLinks(c, cat, linkTerm, curTerm, ctx.unreviewed);
 
   const verItems = (items) =>
     items

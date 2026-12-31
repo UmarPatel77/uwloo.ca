@@ -1459,7 +1459,6 @@ function readCoursePage(html) {
   const web = [...doc.querySelectorAll('.resources ul.found > li')].slice(0, 3).map((li) => ({ ...link(li.querySelector('a.found-title')), kind: txt(li.querySelector('.t')).split(' · ')[0] })).filter((x) => x.href);
   const years = [...doc.querySelectorAll('ul.versions a, .ver-old summary')].map((a) => /\b(\d{4})–(\d{2})\b/.exec(txt(a))).filter(Boolean).map((m) => `${m[1]}–${m[2]}`).sort();
   const subject = [...doc.querySelectorAll('.course-head .facts > div')].find((d) => txt(d.querySelector('dt')) === 'Subject')?.querySelector('a');
-  const flow = link([...doc.querySelectorAll('ul.out a')].find((a) => /UW Flow/i.test(txt(a))));
   return {
     desc: txt(q('article.course p.desc')),
     ran: txt(q('.og-sum')),
@@ -1472,7 +1471,7 @@ function readCoursePage(html) {
     since: years[0] ?? '',
     subject: link(subject),
     timetable: link(q('.plan-add a.plan-btn')),
-    flow: flow?.href ?? '',
+    reviews: txt(q('.rate-go')),
   };
 }
 
@@ -1493,7 +1492,7 @@ function pagePart(code) {
     `<a href="${page}">Its page</a>`,
     info.subject && `<a href="${esc(info.subject.href)}">Every ${esc(info.subject.text)} course</a>`,
     info.timetable && `<a href="${esc(info.timetable.href)}">${esc(info.timetable.text)}</a>`,
-    info.flow && `<a href="${esc(info.flow)}">Ratings on UW Flow</a>`,
+    info.reviews && `<a href="${page}#flow-h">${esc(info.reviews)}</a>`,
   ].filter(Boolean);
   return `${info.desc && !/^About [A-Z]+ ?\d+\w*\.?$/.test(info.desc) ? `<p class="pw-ddesc">${esc(info.desc)}</p>` : ''}${life.length ? `<ul class="pw-dlife">${life.join('')}</ul>` : ''}<p class="pw-dlinks">${links.join(' <span aria-hidden="true">·</span> ')}</p>`;
 }

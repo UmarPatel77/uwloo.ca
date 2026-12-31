@@ -21,11 +21,11 @@ import { addClassTopics, officialTopics, topicsByCourse, topicsPage, topicsSecti
 import { atLaurier, clearSection, countOf as elsewhereCount, cpaPage, elsewherePage, elsewhereSection, laurierSection, model as elsewhereModel, packed as elsewherePacked, schoolPage } from './lib/elsewhere.mjs';
 import { loadReddit, overrideTalk, redditSection, SHOWN } from './lib/reddit.mjs';
 import { categories, categoryBits, meetings, meetingsOfRows, missing, needsOf, rarity, whenText } from './lib/coursefacts.mjs';
-import { flowLine, flowSection, loadFlow } from './lib/uwflow.mjs';
+import { flowLine, flowOf, flowSection, loadFlow } from './lib/uwflow.mjs';
 import { available, entryPages, linksAboutPage, loadResources, publishFiles, resourcePage, resourcesSection, syncFiles } from './lib/resources.mjs';
 import { loadHistory } from './lib/history.mjs';
 import { archiveAppearances, mentionsOf, retiredCourses, retiredPage, retiredTitle } from './lib/retired.mjs';
-import { offeringsSection, termsWithData, yearOfTerm } from './lib/offerings.mjs';
+import { offeringsSection, ranSince, termsWithData, yearOfTerm } from './lib/offerings.mjs';
 import { loadOnline, pastOnline } from './lib/online.mjs';
 import { layOver, loadSchedules, loadSocTerms } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
@@ -77,7 +77,7 @@ async function main() {
   const rjs = await readFile('site/reddit.js');
   const vjs = await readFile('site/viewer.js');
   const hash = createHash('sha1').update(css).update(js).update(rjs).update(vjs);
-  for (const f of ['site/pdf.js', 'site/quest.js']) hash.update(await readFile(f));
+  for (const f of ['site/pdf.js', 'site/quest.js', 'site/reviews.js']) hash.update(await readFile(f));
   for (const dir of ['site/timetable', 'site/pathways', 'site/terms']) for (const f of (await readdir(dir)).sort()) hash.update(await readFile(join(dir, f)));
   const version = hash.digest('hex').slice(0, 8);
 
@@ -269,7 +269,7 @@ async function main() {
 
   // r/uwaterloo mentions (data/reddit/, see tools/reddit/). Pages show the newest; /reddit/{code}.json has the rest.
   const reddit = await loadReddit();
-  const flow = await loadFlow(); // UW Flow ratings and comments (scripts/lib/uwflow.mjs), refreshed weekly
+  const flow = await loadFlow(); // UW Flow ratings and reviews (scripts/lib/uwflow.mjs), refreshed weekly
   const repo = process.env.GITHUB_REPOSITORY || 'UmarPatel77/uwloo.ca';
   let redditPages = 0;
 
@@ -759,6 +759,7 @@ async function main() {
       .sort((a, b) => Number(a[0]) - Number(b[0]))
       .map(([term, data, early]) => ({ term, list: data[code] ?? [], topics: topics.get(code)?.get(term) ?? [], notes: notesOf(term, code), read: listings.get(term)?.read ?? null, prelim: early, open: opendata.enrolling(term, builtAt) }));
     const leads = leadsList(leadsTo.get(code), (c) => primary.get(c).course.title);
+    const reviews = flowOf(flow, code, course.crossListed);
     pages.push([
       `${slug(code)}/index.html`,
       coursePage({
@@ -780,8 +781,9 @@ async function main() {
         ugOlder: cat.level === 'grad' ? [] : ugOlderFor(code),
         offerings: offeringsSection(code, schedules.get(code), { through, whole, onlineOf: (t, sec, row) => onlineThen(code, t, sec, row) }),
         offeredTerms: termsWithData(schedules.get(code)),
-        rating: flowLine(code, flow?.courses[code]),
-        uwflow: flowSection(code, flow?.courses[code]),
+        rating: flowLine(reviews),
+        uwflow: flowSection(reviews, { version, now: builtAt, ran: (date) => ranSince(schedules.get(code), date) }),
+        unreviewed: Boolean(flow) && !reviews?.reviews,
         reddit: redditSection(code, reddit.map.get(code), reddit.meta, { slug: slug(code), version }),
         resources: resourcesSection(code, resourcesFor.get(code), { known: linkable, repo, found: foundFor.get(code) }),
         counts: cat.level === 'grad' ? (gradCurrent ? programsLib.countsSection(code, gradCountsBy.get(code), gradCurrent, [], { grad: true }) : '') : programsLib.countsSection(code, counts.get(code), progCat, fitsByCode.get(code) ?? []),
@@ -813,8 +815,9 @@ async function main() {
   for (const r of retired.values()) {
     const subject = /^[A-Z]+/.exec(r.code)[0];
     const mentions = reddit.map.get(r.code);
-    const extra = topicsFor(r.code, true) + flowSection(r.code, flow?.courses[r.code], { stats: true }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || flow?.courses[r.code]?.top.length ? takedown(`/${slug(r.code)}/`, repo) : '');
-    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, whole, onlineOf: (t, sec, row) => onlineThen(r.code, t, sec, row), through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
+    const reviews = flowOf(flow, r.code);
+    const extra = topicsFor(r.code, true) + flowSection(reviews, { stats: true, version }) + redditSection(r.code, mentions, reddit.meta, { slug: slug(r.code), version }) + resourcesSection(r.code, [], { known: linkable, repo, found: foundFor.get(r.code) }) + (mentions?.length || foundFor.get(r.code)?.length || reviews?.reviews ? takedown(`/${slug(r.code)}/`, repo) : '');
+    pages.push([`${slug(r.code)}/index.html`, retiredPage({ ...ctxBase, r, unrated: Boolean(flow) && !reviews, known: linkable, mentions: stillMentioned, reddit: extra, offerings: offeringsSection(r.code, schedules.get(r.code), { current: false, whole, onlineOf: (t, sec, row) => onlineThen(r.code, t, sec, row), through }), floor: courseHistory.floor, oldHave, hosted: hostedUg, elsewhere: elsewhereYears, oldest: oldestRun, faculty: faculty(r.code, subject), listsTopics: official.has(r.code), after: carriedOnNote(r.code, goneIn(r.code), linkable) })]);
     sitemap.push(`/${slug(r.code)}/`);
     if (mentions && groupThreads(mentions).length > SHOWN) pages.push([`reddit/${slug(r.code)}.json`, JSON.stringify(mentions)]);
     if (mentions?.length) redditPages++;

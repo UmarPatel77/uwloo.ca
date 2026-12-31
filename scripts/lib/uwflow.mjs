@@ -1,24 +1,29 @@
-// UW Flow's ratings and comments on course pages (uwloo.ca/cs135): how many students liked a course and found
-// it easy and useful, and a few of their comments, quoted with a link back to UW Flow for the rest.
+// UW Flow's ratings and reviews on course pages (uwloo.ca/cs135): how many students liked a course and found it easy
+// and useful, and what the newest few of them wrote. The page asks UW Flow for the rest itself, when someone wants
+// them (site/reviews.js, whose markup this uses).
 //
 // From UW Flow's public GraphQL API, the one its own site uses (uwflow.com/graphql; its robots.txt allows
 // everything; schema from github.com/UWFlow/uwflow). The build fetches it at most once a week, in pages,
 // and keeps it in .cache/uwflow/. If UW Flow can't be reached, the last copy is used; with no copy, the
 // section is left out. UWFLOW=off skips it.
 //
-// Comments are quoted without their authors' names. data/uwflow/removed.txt lists comments (review ids)
-// people asked to take down; the build drops them.
+// Reviews are quoted without their authors' names, and only what's said of a course is kept: what's said of a prof is
+// read from UW Flow by the reader's own browser. data/uwflow/removed.txt lists reviews (their ids) people asked to take
+// down; neither the build nor the page shows them.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { esc, fmtCode, slug } from './requisites.mjs';
+import { esc, fmtCode } from './requisites.mjs';
 import { dateFmt, num } from './fmt.mjs';
+import { courseUrl, itemHtml, newest, rateHtml, readWords, reviewOf, statsHtml, statsWords, writeUrl } from '../../site/reviews.js';
 
 const ENDPOINT = process.env.UWFLOW_GRAPHQL ?? 'https://uwflow.com/graphql';
 export const CACHE = '.cache/uwflow/flow.json';
+const SHAPE = 2; // of the copy kept: one of another shape is fetched again
 const MAX_AGE_DAYS = Number(process.env.UWFLOW_MAX_AGE_DAYS ?? 7);
 const PAGE = 1000;
 const MAX_PAGES = 400; // a ceiling, far above UW Flow's size, so a misbehaving API can't loop forever
-const KEEP = 5; // comments kept per course
-const CLIP = 700; // characters shown of a long comment
+const SHOWN = 5; // reviews on a page before anyone asks for the rest
+const KEEP = 8; // and kept per course, in case one is taken down
+const CLIP = 420; // characters of a long one there before "the rest"
 const UA = 'uwloo (+https://uwloo.ca)';
 const DAY = 86_400_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +35,7 @@ const RATINGS = `query ($limit: Int, $offset: Int) {
     rating { liked easy useful filled_count comment_count }
   }
 }`;
-// Comments: every review with a course comment, with its upvotes ("helpful").
+// Every review with something written about the course, with its upvotes ("helpful").
 const REVIEWS = `query ($limit: Int, $offset: Int) {
   review(order_by: { id: asc }, limit: $limit, offset: $offset, where: { course_comment: { _is_null: false } }) {
     id
@@ -40,7 +45,23 @@ const REVIEWS = `query ($limit: Int, $offset: Int) {
     course_useful
     course_comment
     course { code }
+    prof { code name }
     course_review_rating { upvote_count }
+  }
+}`;
+// Those that say something about the prof: which course, and when. (Not what.)
+const OF_PROFS = `query ($limit: Int, $offset: Int) {
+  review(order_by: { id: asc }, limit: $limit, offset: $offset, where: { prof_comment: { _neq: "" } }) {
+    id
+    created_at
+    course { code }
+  }
+}`;
+// Courses renamed since: UW Flow keeps MSCI 211's reviews as MSE 211's.
+const RENAMED = `query ($limit: Int, $offset: Int) {
+  course_alias(order_by: { code: asc }, limit: $limit, offset: $offset) {
+    code
+    course { code }
   }
 }`;
 
@@ -69,27 +90,40 @@ async function pages(query, key, fetchImpl, pause) {
 }
 
 const code = (c) => String(c ?? '').replace(/\s+/g, '').toUpperCase();
-const clean = (s) => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 
-/** API rows → {CS135: {liked, easy, useful, ratings, comments, top: [up to KEEP comments, most helpful first]}} */
-export function shape(courses, reviews) {
+/**
+ * API rows → {CS135: {liked, easy, useful, ratings, comments, reviews, newest, top}}: reviews is how many have something
+ * written (of the course or its prof), newest the last one's date, top the newest KEEP that say something of the course.
+ */
+export function shape(courses, reviews, ofProfs = []) {
   const out = {};
   for (const c of courses ?? []) {
     const r = c.rating;
-    if (!c.code || !r || !(r.filled_count > 0 || r.comment_count > 0)) continue;
-    out[code(c.code)] = { liked: r.liked ?? null, easy: r.easy ?? null, useful: r.useful ?? null, ratings: r.filled_count ?? 0, comments: r.comment_count ?? 0, top: [] };
+    if (!c.code || !r) continue;
+    out[code(c.code)] = { liked: r.liked ?? null, easy: r.easy ?? null, useful: r.useful ?? null, ratings: r.filled_count ?? 0, comments: r.comment_count ?? 0, reviews: 0, newest: '', top: [] };
   }
-  const by = new Map();
+  const seen = new Set(); // most say something of both
+  const count = (f, id, date) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    f.reviews++;
+    if (date > f.newest) f.newest = date;
+  };
   for (const r of reviews ?? []) {
     const k = code(r.course?.code);
-    const text = clean(r.course_comment);
-    if (!out[k] || !text) continue;
-    if (!by.has(k)) by.set(k, []);
-    by.get(k).push({ id: r.id, date: String(r.created_at ?? '').slice(0, 10), liked: r.liked ?? null, easy: r.course_easy ?? null, useful: r.course_useful ?? null, up: r.course_review_rating?.upvote_count ?? 0, text });
+    const one = reviewOf(r, k);
+    if (!out[k] || !one.text) continue;
+    count(out[k], one.id, one.date);
+    // (A word or two isn't worth one of the few places.)
+    if (one.text.replace(/https?:\S+/g, '').trim().length > 3) out[k].top.push(one);
   }
-  for (const [k, list] of by) {
-    list.sort((a, b) => b.up - a.up || b.date.localeCompare(a.date) || b.id - a.id);
-    out[k].top = list.slice(0, KEEP);
+  for (const r of ofProfs ?? []) {
+    const f = out[code(r.course?.code)];
+    if (f) count(f, r.id, String(r.created_at ?? '').slice(0, 10));
+  }
+  for (const [k, f] of Object.entries(out)) {
+    if (!f.ratings && !f.reviews) delete out[k];
+    else f.top = f.top.sort(newest).slice(0, KEEP);
   }
   return out;
 }
@@ -109,22 +143,24 @@ export async function loadRemovals(path = 'data/uwflow/removed.txt') {
 }
 
 /**
- * {courses: {CS135: …}, fetchedAt} or null. Fresh enough (a week) → the cache; else fetch, falling back to the
- * cache if UW Flow fails.
+ * {courses: {CS135: …}, renamed: {MSCI211: 'MSE211'}, removed: [ids], fetchedAt} or null. Fresh enough (a week) → the
+ * cache; else fetch, falling back to the cache if UW Flow fails.
  */
 export async function loadFlow({ fetchImpl = fetch, path = CACHE, now = Date.now(), pause = 400, log = console, enabled = process.env.UWFLOW !== 'off', removedPath } = {}) {
   if (!enabled) return null;
   const hit = await readJson(path);
   let data = hit;
-  if (!hit || now - Date.parse(hit.fetchedAt) > MAX_AGE_DAYS * DAY) {
+  if (!hit || hit.shape !== SHAPE || now - Date.parse(hit.fetchedAt) > MAX_AGE_DAYS * DAY) {
     try {
       const courses = await pages(RATINGS, 'course', fetchImpl, pause);
       const reviews = await pages(REVIEWS, 'review', fetchImpl, pause);
-      data = { fetchedAt: new Date(now).toISOString(), courses: shape(courses, reviews) };
+      const ofProfs = await pages(OF_PROFS, 'review', fetchImpl, pause);
+      const renamed = await pages(RENAMED, 'course_alias', fetchImpl, pause);
+      data = { shape: SHAPE, fetchedAt: new Date(now).toISOString(), renamed: Object.fromEntries(renamed.filter((r) => r.course?.code).map((r) => [code(r.code), code(r.course.code)])), courses: shape(courses, reviews, ofProfs) };
       await mkdir(path.replace(/\/[^/]+$/, ''), { recursive: true });
       await writeFile(`${path}.part`, JSON.stringify(data));
       await rename(`${path}.part`, path);
-      log.log(`UW Flow: ${Object.keys(data.courses).length} courses rated, ${reviews.length} comments read`);
+      log.log(`UW Flow: ${Object.keys(data.courses).length} courses rated, ${Object.values(data.courses).reduce((n, f) => n + f.reviews, 0)} reviews`);
     } catch (err) {
       log.warn(`! UW Flow: ${err.message}${hit ? `; using the copy from ${hit.fetchedAt.slice(0, 10)}` : '; leaving it out'}`);
     }
@@ -132,62 +168,83 @@ export async function loadFlow({ fetchImpl = fetch, path = CACHE, now = Date.now
     log.log(`UW Flow: ${Object.keys(hit.courses).length} courses rated (cached ${hit.fetchedAt.slice(0, 10)})`);
   }
   if (!data) return null;
+  // (A copy from before reviews were counted: its ratings still stand.)
+  if (data.shape !== SHAPE) for (const f of Object.values(data.courses)) Object.assign(f, { reviews: 0, newest: '', top: [] });
   const removed = await loadRemovals(removedPath);
-  if (removed.size) for (const f of Object.values(data.courses)) f.top = f.top.filter((t) => !removed.has(t.id));
-  return data;
+  if (removed.size) {
+    for (const f of Object.values(data.courses)) {
+      const left = f.top.filter((t) => !removed.has(t.id));
+      f.reviews -= f.top.length - left.length;
+      f.top = left;
+    }
+  }
+  return { ...data, removed: [...removed] };
 }
 
-// ---------------- the section ----------------
+// ---------------- on a course's page ----------------
 
-const pct = (x) => (x == null ? null : `${Math.round(x * 100)}%`);
 const n = (k, w) => `${num(k)} ${w}${k === 1 ? '' : 's'}`;
-const shortMonth = dateFmt({ month: 'short', year: 'numeric', timeZone: 'UTC' });
-const month = (d) => (d ? shortMonth(new Date(`${d}T12:00:00Z`)) : '');
+const longMonth = dateFmt({ month: 'long', year: 'numeric', timeZone: 'UTC' });
+const month = (d) => longMonth(new Date(`${d}T12:00:00Z`));
+const times = (k) => (k === 1 ? 'once' : k === 2 ? 'twice' : `${num(k)} times`);
 
-function clip(text) {
-  if (text.length <= CLIP) return esc(text);
-  const cut = text.slice(0, CLIP).replace(/\s+\S*$/, '');
-  return `${esc(cut)}…`;
+/**
+ * What UW Flow has for one course's page, its other codes' reviews with it: SCI 252 and PHIL 252 are one course with two
+ * lists of reviews. {code (UW Flow's), own (its entry, or null), also: [[code, entry]], reviews, newest, top}, or null.
+ */
+export function flowOf(flow, c, others = []) {
+  if (!flow) return null;
+  const at = (x) => (flow.courses[x] ? x : flow.renamed?.[x] ?? x);
+  const its = at(c);
+  const own = flow.courses[its] ?? null;
+  const also = [...new Set(others.map(at))].filter((x) => x !== its && flow.courses[x]).map((x) => [x, flow.courses[x]]);
+  const all = [own, ...also.map(([, f]) => f)].filter(Boolean);
+  if (!all.length) return null;
+  return {
+    code: its,
+    own,
+    also,
+    reviews: all.reduce((k, f) => k + f.reviews, 0),
+    newest: all.map((f) => f.newest).sort().at(-1),
+    top: all.flatMap((f) => f.top).sort(newest).slice(0, SHOWN),
+    removed: flow.removed ?? [],
+  };
 }
 
-const flowUrl = (c) => `https://uwflow.com/course/${slug(c)}`;
-const statsOf = (f) =>
-  [
-    [pct(f.liked), 'liked'],
-    [pct(f.easy), 'easy'],
-    [pct(f.useful), 'useful'],
-  ].filter(([v]) => v);
-
-/** What people look for first, under a course's name: "86% liked  67% easy  84% useful, 1,179 ratings on UW Flow". */
-export function flowLine(c, f) {
-  const stats = f?.ratings > 0 ? statsOf(f) : [];
-  if (!stats.length) return '';
-  const to = f.top.length ? '#flow-h' : flowUrl(c);
-  return `<p class="rate"><a href="${to}">${stats.map(([v, w]) => `<span><b>${v}</b> ${w}</span>`).join(' ')}</a> <span class="t">${n(f.ratings, 'rating')} on UW Flow</span></p>`;
+/** What people look for first, under a course's name: "86% liked  67% easy  84% useful, Read 410 reviews". */
+export function flowLine(f) {
+  if (!f) return '';
+  if (f.own?.ratings) return `<p class="rate" data-own>${rateHtml(f.own, f.reviews, f.reviews ? '#flow-h' : courseUrl(f.code), f.also.map(([x, r]) => [x, r.reviews]))}</p>`;
+  if (!f.reviews) return '';
+  const as = f.also.filter(([, x]) => x.reviews).map(([x]) => esc(fmtCode(x))).join(' and ');
+  return `<p class="rate"><a class="rate-go" href="#flow-h">${readWords(f.reviews)}</a> <span class="t">${as ? `of ${as}, the same course, ` : ''}on UW Flow</span></p>`;
 }
 
 /**
- * "Reviews on UW Flow": the most helpful comments. Folds like the r/uwaterloo section. stats: with the numbers, for a
- * page that doesn't have them under its name.
+ * "Reviews on UW Flow": the newest few, the way to the rest, and the way to write one. Folds like the r/uwaterloo
+ * section. stats: with the numbers, for a page that doesn't have them under its name. ran: how many terms it has run
+ * since the newest (a date) was written.
  */
-export function flowSection(c, f, { stats: withStats = false } = {}) {
-  if (!f || !(f.top.length || (withStats && f.ratings > 0))) return '';
-  const url = flowUrl(c);
-  const stats = withStats ? statsOf(f) : [];
-  const counts = [f.ratings && n(f.ratings, 'rating'), f.comments && n(f.comments, 'comment')].filter(Boolean).join(' and ');
-  // (A comment that's a bare link says nothing here.)
-  const items = f.top
-    .filter((t) => t.text.replace(/https?:\S+/g, '').trim().length > 3)
-    .map((t) => {
-      const bits = [month(t.date), t.liked === 1 ? 'liked it' : t.liked === 0 ? 'didn’t like it' : null, t.up ? `${t.up} found this helpful` : null].filter(Boolean).join(' · ');
-      return `<li><p class="rd-q flow-q">${clip(t.text).replace(/\n+/g, '<br>')}</p>
-  <p class="entry-links"><span class="t">${esc(bits)}</span></p></li>`;
-    })
-    .join('\n');
-  return `<section class="uwflow" aria-labelledby="flow-h"><details class="rd-fold" data-fold="uwflow" open>
+export function flowSection(f, { stats = false, ran = () => 0, now = Date.now(), version = '' } = {}) {
+  if (!f || !(f.reviews || (stats && f.own?.ratings))) return '';
+  const url = courseUrl(f.code);
+  const its = esc(fmtCode(f.code));
+  const total = f.reviews;
+  const shown = f.top.length;
+  const say = !total ? 'Nothing written yet.' : !shown ? `${total === 1 ? 'One, about the prof' : `${num(total)}, about its profs`}.` : shown >= total ? (total === 1 ? 'One review, as written.' : `All ${num(total)}, as written.`) : `The newest of ${num(total)}, as written.`;
+  const as = ([x, r]) => `<p class="t flow-as">${esc(fmtCode(x))} is the same course: ${statsWords(r)} there, from ${n(r.ratings, 'rating')}.</p>`;
+  // Somebody could have written one since: said when the newest is a year and a half old.
+  const old = f.newest && now - Date.parse(f.newest) > 548 * DAY ? ran(f.newest) : 0;
+  return `<section class="uwflow" aria-labelledby="flow-h"${total ? ` data-codes="${[f.code, ...f.also.map(([x]) => x)].join(' ')}" data-newest="${f.newest}"${f.removed.length ? ` data-out="${f.removed.join(' ')}"` : ''}` : ''}><details class="rd-fold" data-fold="uwflow" open>
   <summary><h2 id="flow-h">Reviews on UW Flow</h2></summary>
-  ${stats.length ? `<p class="flow-stats">${stats.map(([v, w]) => `<span><b>${v}</b> ${w}</span>`).join('')}</p>` : ''}
-  <p class="t">${withStats && counts ? `From ${counts}. ` : ''}${f.top.length ? `The most helpful${f.comments ? ` of ${n(f.comments, 'comment')}` : ''}, as written. ` : ''}<a href="${url}">Read them all</a>.</p>
-  ${items ? `<ul class="flow-list">${items}</ul>` : ''}
-</details></section>`;
+  ${stats && f.own?.ratings ? `<p class="flow-stats">${statsHtml(f.own)}</p><p class="t">From ${n(f.own.ratings, 'rating')}.</p>` : ''}
+  <p class="t flow-say" role="status">${say}</p>
+  ${f.also.filter(([, r]) => r.ratings).map(as).join('')}
+  <div class="flow-tools" hidden></div>
+  <p class="flow-who" hidden></p>
+  <div class="flow-list">${f.top.map((r) => itemHtml(r, { page: f.code, clip: CLIP })).join('')}</div>
+  ${shown < total ? `<p class="flow-all"><a class="more" href="${url}">${total === 1 ? 'Read it' : `Read all ${num(total)}`}</a>${total >= 8 ? ' <span class="t">Search them, or pick a prof or a topic.</span>' : ''}</p>` : ''}
+  <p class="flow-add"><span>${old ? `<span class="flow-since">Nobody’s written one since ${month(f.newest)}, and it has run ${times(old)} since. </span>` : ''}Taken it?</span> <a class="more" href="${esc(writeUrl(f.code))}" target="_blank" rel="noopener">Review ${its} on UW Flow</a></p>
+  <p class="t flow-ask">You sign in there, and it takes reviews only of courses on the transcript or schedule you’ve given it.</p>
+</details>${total ? `<script type="module" src="/reviews.js?v=${version}"></script>` : ''}</section>`;
 }

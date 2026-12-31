@@ -154,5 +154,12 @@ export function offeringsSection(code, entry, { current = true, now = new Date()
 /** The terms a course has saved sections for (the strip links them to the grid). */
 export const termsWithData = (entry) => new Set(Object.entries(entry?.terms ?? {}).filter(([, rows]) => rows.length).map(([t]) => t));
 
+/** How many terms a course has run in since the one a date is in: '2024-11-28' → those after Fall 2024. */
+export function ranSince(entry, date) {
+  const month = Number(date.slice(5, 7));
+  const term = Number(`1${date.slice(2, 4)}${month < 5 ? 1 : month < 9 ? 5 : 9}`);
+  return (summarize(entry)?.ran ?? []).filter((t) => Number(t.term) > term).length;
+}
+
 /** The academic year (its Fall's year) a term belongs to: 1159 → 2015, 1161 → 2015. */
 export const yearOfTerm = (t) => 2000 + Number(t.slice(1, 3)) - (t.endsWith('9') ? 0 : 1);

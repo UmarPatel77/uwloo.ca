@@ -275,7 +275,7 @@ function ranHtml(ran, first, last) {
 /** `elsewhere`: the undergrad years since 1995–96 that uwloo doesn't have ("1995–96 to 2017–18"), or ''. */
 /** `oldest`: the first year of the unbroken run of undergrad calendars uwloo has, up to today's (2018). */
 /** `listsTopics`: the page's Topics section has its numbered topics, so its notes don't repeat them. */
-export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, elsewhere = '', oldest = null, listsTopics = false, after = '', builtAt, version }) {
+export function retiredPage({ r, known, mentions, reddit, offerings = '', floor, faculty: fac, oldHave = new Set(), hosted = () => null, elsewhere = '', oldest = null, listsTopics = false, after = '', unrated = false, builtAt, version }) {
   const { code, od, arch, ga, ug } = r;
   const S = /^[A-Z]+/.exec(code)[0];
   const N = code.slice(S.length);
@@ -355,7 +355,7 @@ export function retiredPage({ r, known, mentions, reddit, offerings = '', floor,
   const gone = scanOnly && arch.years.at(-1).year !== '9495';
   if (!gone) {
     out.push([`https://outline.uwaterloo.ca/viewer/?q=${S.toLowerCase()}%2520${N.toLowerCase()}`, 'Course outlines', 'Past syllabi (UW login)']);
-    out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'All the reviews']);
+    if (!unrated) out.push([`https://uwflow.com/course/${slug(code)}`, 'UW Flow', 'All the reviews']);
     out.push([`https://wclasses.vercel.app/course?subjectCode=${encodeURIComponent(S.toLowerCase())}&catalogNumber=${encodeURIComponent(N)}`, 'WClasses', 'Who taught it before']);
   }
 
