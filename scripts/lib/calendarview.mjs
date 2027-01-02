@@ -163,10 +163,12 @@ export function auditPlan(plan, parts, { courseLines = true } = {}) {
     const why = [];
     if (/[A-Z]{2,8} ?\d{3}[A-Z]?\s*[-–]\s*(?:[A-Z]{2,8} ?)?\d{3}/.test(n.t) && !has('rg')) why.push('a range of courses');
     const subj = new Set([...n.t.matchAll(/\b([A-Z]{2,8})\b(?=\s*(?:,|\/|or\b|and\b|courses?\b|$|\.|\)))/g)].map((m) => m[1]).filter((s) => !SUBJECT_STOP.has(s)));
-    if (subj.size >= 2 && has('u', 'nc') && !has('subj', 'rg')) why.push('subjects it names');
+    // ("…, using at least two different subject codes (from AMATH, CO, CS, PMATH, or STAT)": that's the rule's ds.)
+    if (subj.size >= 2 && has('u', 'nc') && !has('subj', 'rg', 'ds')) why.push('subjects it names');
     if (/\bsame subject\b|\bone subject\b|\bsame discipline\b/i.test(n.t) && !has('one', 'dp', 'ms')) why.push('“the same subject”');
     if (/\bnon-math/i.test(n.t) && !has('nm', 'subj', 'rg')) why.push('“non-math”');
-    if (/\bat least [^.]{0,30}(?:of which|must be)\b/i.test(n.t) && !has('al', 'dp')) why.push('“at least … of which”');
+    // (Kept as what it asks of some of its courses, or as a rule that only checks that.)
+    if (/\bat least [^.]{0,30}(?:of which|must be)\b/i.test(n.t) && !has('al', 'dp', 'fl', 'lo', 'ov')) why.push('“at least … of which”');
     if (why.length) out.push({ k: 'words', why: why.join(', '), t: n.t.length > 160 ? `${n.t.slice(0, 159)}…` : n.t });
   }
   return out;

@@ -8,6 +8,7 @@
 //     3.5 units at a 300- or 400-level
 //     0.5 unit at a 400-level
 
+import { capsOf } from './pathways.mjs';
 import { norm } from './requisites.mjs';
 
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -15,6 +16,12 @@ const NUMBER = `(${Object.keys(NUM).join('|')}|\\d+)`;
 const num = (x) => NUM[String(x).toLowerCase()] ?? Number(x);
 /** "Science electives include BIOL, CHEM, EARTH, MNS, PHYS, or SCI courses." (the Faculty of Science's notes) */
 export const SCIENCE = ['BIOL', 'CHEM', 'EARTH', 'MNS', 'PHYS', 'SCI'];
+/** "Math courses: Courses with one of these subject codes: ACTSC, AMATH, CO, CS, MATBUS, MATH, PMATH, and STAT." COMM and MTHEL
+ *  courses are non-math (Degree Requirements for all Math Students). */
+export const MATH = ['ACTSC', 'AMATH', 'CO', 'CS', 'MATBUS', 'MATH', 'PMATH', 'STAT'];
+// "Two courses in the same second language (e.g., FR 151 and FR 152 Basic French, …)" (Knowledge Integration, to 2021–22; the year after
+// lists each language's courses).
+export const SECOND_LANGUAGES = ['ARABIC', 'ASL', 'CHINA', 'CROAT', 'DUTCH', 'FR', 'GER', 'GRK', 'ITAL', 'JAPAN', 'KOREA', 'LAT', 'MOHAWK', 'PORT', 'RUSS', 'SPAN'];
 
 const LEVEL = '([1-9])00(?:-level|-)?(?:(?:, [1-9]00(?:-level|-)?)*,? or ([1-9])00)?-? ?level\\b(?: (?:or|and) (higher|above)\\b)?';
 /** The level a count is at: "at the 300- or 400-level" → {min: 3}, "100- or 200-level" → {min: 1, max: 2}, "200-level or
@@ -100,7 +107,9 @@ export function countWords(text) {
   if ((m = /^(\d+\.\d+) units? chosen from lecture courses offered in the faculties of Arts or Environment$/.exec(t))) return { t, u: Number(m[1]), fac: ['art', 'env'] };
   // "Three additional math courses which qualify for Bachelor of Mathematics (BMath) degree credit.", "one additional mathematics
   // course"
-  if ((m = new RegExp(`^${NUMBER} additional math(?:ematics)? courses?(?: which qualify for Bachelor of Mathematics \\(BMath\\) degree credit)?\\.?$`, 'i').exec(t))) return { t, nc: num(m[1]), fa: 1, fac: ['mat'] };
+  // ("Four additional math courses that qualify for Bachelor of Mathematics (BMath), Honours degree credit.": Joint Honours
+  // Mathematics. "Two mathematics courses (1.0 unit).": Knowledge Integration, 2020–21.)
+  if ((m = new RegExp(`^${NUMBER} (?:additional )?math(?:ematics)? courses?(?: \\(\\d+(?:\\.\\d+)? units?\\))?(?: (?:which|that) qualify for Bachelor of Mathematics \\(BMath\\)(?:, Honours)? degree credit)?\\.?$`, 'i').exec(t))) return { t, nc: num(m[1]), subj: [...MATH] };
   if ((m = new RegExp(`^${NUMBER} computer science courses?(?: \\(\\d+(?:\\.\\d+)? units?\\))?\\.?$`, 'i').exec(t))) return { t, nc: num(m[1]), subj: ['CS'] };
   // "2.0 units from 400-level lecture courses", "a minimum of 2.0 units chosen from 400-level lecture courses": of the list the
   // line over it names.
@@ -124,6 +133,20 @@ const AT_LEVEL = new RegExp(`^(?:a minimum of |at least )?(\\d+\\.\\d+) (?:of th
 /** "1.0 unit: at or above 200-level" as the rest of the lines put it. */
 const plainLevel = (x) => x.replace(/\bat or above (?:the )?([1-9]00-level)\b/, 'at $1 or above');
 
+/** What a count's conditions say of the courses it's chosen from, beside how many: "A minimum of 1.5 units from List A and B must be at
+ *  the 400-level", "1.0 unit must be CHEM", "A minimum of 1.5 BIOL units and 1.0 CHEM unit must be chosen from List A and B" → rules
+ *  over those courses (ov: whichever rule counts them), or null for a line that says something else. */
+export function amongThem(line, codes) {
+  const t = norm(line).replace(/[.;]$/, '');
+  const rule = (u, cs, at = t) => (cs.length ? [{ t: at, u: Number(u), subj: [], cs, ov: 1 }] : []);
+  const of = (s) => codes.filter((c) => /^[A-Z]+/.exec(c)[0] === s);
+  let m = /^(?:a minimum of |at least )?(\d+\.\d+) units?(?: from Lists? [A-Z](?: and [A-Z])*)? must be (?:at (?:the )?)?([1-4])00-level(?: courses)?(?: or (?:higher|above))?$/i.exec(t);
+  if (m) return rule(m[1], codes.filter((c) => Number(/\d/.exec(c)[0]) >= Number(m[2])));
+  if ((m = /^(?:a minimum of |at least )?(\d+\.\d+) units? must be ([A-Z]{2,8})$/.exec(t))) return rule(m[1], of(m[2]));
+  if ((m = /^A minimum of (\d+\.\d+) ([A-Z]{2,8}) units? and (\d+\.\d+) ([A-Z]{2,8}) units? must be chosen from Lists? [A-Z] and [A-Z]$/.exec(t))) return [...rule(m[1], of(m[2]), `A minimum of ${m[1]} ${m[2]} units from List A and B`), ...rule(m[3], of(m[4]), `A minimum of ${m[3]} ${m[4]} unit${m[3] === '1.0' ? '' : 's'} from List A and B`)];
+  return null;
+}
+
 /**
  * A count over lines that say how it's made up → its rules, or null when the lines ask for courses of their own.
  *   own: the count ("2.0 EARTH elective units with the following conditions:"); lines: the text of each line under it
@@ -131,7 +154,7 @@ const plainLevel = (x) => x.replace(/\bat or above (?:the )?([1-9]00-level)\b/, 
  * - Levels that add up to the count are a rule each: "0.5 unit must be 200-level or higher", "1.5 units must be 300-level or
  *   higher" (as the 2024–25 calendar has it).
  * - One level for part of it goes with the count (al).
- * - Anything else ("no more than 2.0 SCI units") is shown under it.
+ * - The most of something in it ("no more than 2.0 SCI units") goes with the count too (cp), and is shown under it, as anything else is.
  * at: the calendar's own line, where the rule's words put two of them together.
  */
 export function conditioned(own, lines, courses = []) {
@@ -143,26 +166,34 @@ export function conditioned(own, lines, courses = []) {
     const m = /^(\d+\.\d+) ((?:[A-Z]{2,8}|program electives?|elective|or) )*units?\b/.exec(own);
     if (m && list.length > Math.round(Number(m[1]) / 0.5)) base = { t: m[0], u: Number(m[1]), pl: 1 };
   } else {
-    base = countWords(own);
+    // ("2.0 Science elective units from: BIOL, CHEM, EARTH, PHYS, SCI, with the following conditions:", Biomedical Sciences)
+    const from = /^((\d+\.\d+) Science elective units?) from: ([A-Z]{2,8}(?:, (?:or )?[A-Z]{2,8})+), with the following conditions:?$/.exec(own);
+    base = from ? { t: from[1], u: Number(from[2]), subj: from[3].match(/[A-Z]{2,8}/g) } : countWords(own);
     if (base && !(base.u && (base.subj || base.pl))) base = null;
   }
   if (!base || !lines.length) return null;
   const { t: _t, ...what } = base;
   const said = list.length > 1 ? base.t : stem;
+  const caps = lines.flatMap((x, i) => (at[i] ? [] : capsOf(x, { part: true }) ?? []));
+  const most = caps.length ? { cp: caps } : {};
+  // ("… at the 300- or 400-level, exclusive of SCI units")
+  const but = (x) => (/\b(?:exclusive of|excluding) SCI units\b/.test(x) ? { nos: ['SCI'] } : {});
+  // ("1.0 unit must be CHEM", of the courses the count lists)
+  const said2 = (t) => (list.length > 1 ? amongThem(t, list) : null) ?? [{ t: t.replace(/:$/, ''), info: 1 }];
   const sum = at.reduce((t, x) => t + (x ? Number(x[1]) : 0), 0);
   const more = list.length > 1 ? [{ r: 'list', c: list }] : [];
   if (at.length > 1 && at.every(Boolean) && Math.abs(sum - base.u) < 1e-9) {
     return [...at.map((x, i) => {
       const { min: _a, max: _b, ...rest } = what;
-      return { ...rest, t: `${said}: ${x[0].replace(/^[A-Z]/, (c) => c.toLowerCase())}`, u: Number(x[1]), ...levelOf(x[0]), at: lines[i] };
+      return { ...rest, t: `${said}: ${x[0].replace(/^[A-Z]/, (c) => c.toLowerCase())}`, u: Number(x[1]), ...levelOf(x[0]), ...but(x[0]), at: lines[i] };
     }), ...more];
   }
   const parts = at.filter(Boolean);
   if (parts.length === 1 && !what.al && Number(parts[0][1]) <= base.u) {
     const others = lines.filter((x, i) => !at[i]);
-    return [{ ...what, t: `${said}: ${parts[0][0].replace(/^[A-Z]/, (c) => c.toLowerCase())}`, al: { u: Number(parts[0][1]), min: levelOf(parts[0][0]).min }, at: own }, ...more, ...others.map((t) => ({ t: t.replace(/:$/, ''), info: 1 }))];
+    return [{ ...what, t: `${said}: ${parts[0][0].replace(/^[A-Z]/, (c) => c.toLowerCase())}`, al: { u: Number(parts[0][1]), min: levelOf(parts[0][0]).min, ...but(parts[0][0]) }, ...most, at: own }, ...more, ...others.flatMap(said2)];
   }
-  return [{ ...what, t: said, at: own }, ...more, ...lines.map((t) => ({ t: t.replace(/:$/, ''), info: 1 }))];
+  return [{ ...what, ...most, t: said, at: own }, ...more, ...lines.flatMap(said2)];
 }
 
 /**
@@ -207,6 +238,26 @@ export function fromNotes(plan, lines) {
       if (did) plan.req.push({ h: /^Year [A-Z]/.test(L[at - 1]) ? L[at - 1] : 'Year Three and Year Four Requirements', r: parts });
     }
   }
+  // "Core Electives: 3.5 units of ERS- and/or ENVS-labelled courses. Of these 3.5 units, 2.5 units must be ERS-labelled.", in the notes of
+  // a major whose years have only "plus electives for a total of five units", or "Electives totaling 2.0 units" (ERS, to 2022–23; a rule of
+  // 2023–24's): some of its electives, the rest of them what its total leaves.
+  const core = L.map((t) => /^Core electives: (\d+(?:\.\d+)?) units of ([A-Z]{2,8})(?:-(?:labelled)?)? and\/or ([A-Z]{2,8})(?:-labelled)? courses\. Of these \1 units, (\d+(?:\.\d+)?) units must be ([A-Z]{2,8})(?:-labelled)?\.?$/i.exec(t)).find(Boolean);
+  if (core) {
+    over(/^Electives totaling \d+(?:\.\d+)? units?$/i, said);
+    plan.req.push({ h: 'Core Electives', r: [{ t: `${core[1]} units of ${core[2]} and/or ${core[3]} courses, of which ${core[4]} units must be ${core[5]}`, u: Number(core[1]), subj: [core[2], core[3]], fl: [{ u: Number(core[4]), subj: [core[5]] }], at: core[0] }] });
+    did = true;
+  }
+  // "Courses in the “three of” category above can also be counted as electives if they are not counted toward the “three of” requirement."
+  const again = L.map((t) => new RegExp(`^Courses in the [“"']${NUMBER} of[”"'] category above can also be counted as electives if they are not counted towards? the [“"']\\1 of[”"'] requirement`, 'i').exec(t)).find(Boolean);
+  if (again) {
+    for (const x of plan.req) {
+      const from2 = x.r.find((n) => n.r === 'n' && n.n === num(again[1]));
+      const list = x.r.find((n, i) => n.r === 'list' && x.r.slice(0, i).some((y) => !y.r && !y.info && y.pl && /\belectives\b/.test(y.t ?? '')));
+      if (!from2 || !list) continue;
+      list.c = [...new Set([...list.c, ...from2.c])];
+      did = true;
+    }
+  }
   const codes = L.map((t) => /participating subject(?: code)?s: ([A-Z][A-Z, and]+)\./.exec(t)?.[1]).find(Boolean);
   if (codes) over(/^Two language courses$/, (n) => ({ ...n, subj: codesOf(codes) }));
   const ent = L.map((t) => /^The Option requires students to complete \w+ courses\. \w+ of those courses are required, and (\w+) are electives\.$/.exec(t)).find(Boolean);
@@ -237,7 +288,7 @@ export function fromNotes(plan, lines) {
       const m = /^((?:Students must (?:take|successfully complete) (?:at least |a minimum of )?)?(one|two) (?:[^.(]|\([^)]*\))*\bcourses?\b(?:[^.(]|\([^)]*\))*)/i.exec(t);
       if (h || !m || !secs.length || (secs.at(-1).r.length && !/^Languages$/.test(secs.at(-1).h))) continue;
       const rule = { t: m[1].trim(), nc: num(m[2]) };
-      secs.at(-1).r.push(/\bENGL course\b/.test(rule.t) ? levelled({ ...rule, subj: ['ENGL'] }) : /^one computer science course\b/i.test(rule.t) ? { ...rule, subj: ['CS'] } : rule);
+      secs.at(-1).r.push(/\bENGL course\b/.test(rule.t) ? levelled({ ...rule, subj: ['ENGL'] }) : /^one computer science course\b/i.test(rule.t) ? { ...rule, subj: ['CS'] } : /\bsame second language\b/i.test(rule.t) ? { ...rule, subj: [...SECOND_LANGUAGES], one: 1 } : rule);
     }
     const full = secs.filter((x) => x.r.length);
     if (full.length > 3) {

@@ -117,6 +117,13 @@ function parseUnits(credits) {
   const n = typeof v === 'object' && v ? Number(v.max ?? v.min) : Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
+/** Whether the calendar gives a course no credit: "0.00" units (BME 102 and the other engineering seminars, AFM 100, PHYS 10).
+ *  `units` is null for it, as for a course with no number, so it's said apart: in a plan's units it's 0, not a usual 0.5. */
+function noCredit(credits) {
+  const v = credits?.value ?? credits;
+  const n = typeof v === 'object' && v ? v.max ?? v.min : v;
+  return n != null && n !== '' && Number(n) === 0;
+}
 /** Whether a course's units are a range ("0.50 to 2.50"): then `units` is its top, not a number to compare. */
 function unitsVary(credits) {
   const v = credits?.value ?? credits;
@@ -139,6 +146,7 @@ function normalizeCourse(entry, detail) {
     title: norm(d.title ?? entry.title ?? ''),
     subjectName: stripCodeSuffix(d.subjectCode?.description ?? entry.subjectCode?.description ?? '').replace(/\bBusinesss\b/, 'Business') || subject, // (the calendar's own typo, BUS)
     units: parseUnits(d.credits),
+    noCredit: noCredit(d.credits),
     unitsVary: unitsVary(d.credits),
     description: norm(String(d.description ?? '').replace(/<[^>]*>/g, ' ')),
     notesHtml: d.notes ?? '',

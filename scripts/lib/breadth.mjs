@@ -14,6 +14,7 @@
 //   400-level courses"). A course counts toward one of the rules only, as the calendar says.
 
 import { fromNotes } from './archivecounts.mjs';
+import { FIRST_COURSE } from './pathways.mjs';
 import { norm } from './requisites.mjs';
 
 const NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
@@ -33,6 +34,40 @@ export function levelRangesOf(t) {
     else if (m[4].toLowerCase() === 'x') out.push([m[1], h + Number(m[3]) * 10, h + Number(m[3]) * 10 + 9]);
   }
   return out;
+}
+
+// ---- Arts: a subject's area when it was active ----
+
+const RENAMED_AREAS = /\bRenamed subject codes will count towards the same requirement that they applied to when they were active\b/i;
+/**
+ * "Renamed subject codes will count towards the same requirement that they applied to when they were active. … See previous
+ * Calendars." (the BA's breadth): RS was among the Humanities to 2024–25 and is RCS, one of the Languages and Cultures, from
+ * 2025–26, so RS 110 is still a Humanities course. A subject the breadth lines no longer name goes back on the line of the same
+ * name that had it last, and the other lines leave it out (its new code may be on one of them).
+ *   sets: the calendars' plans, [{year, list}], with the plans that say so marked former (finishYear). Changes them in place.
+ */
+export function formerAreas(sets) {
+  const was = new Map();
+  const area = (n) => /^([^:]+): \d/.exec(n.t ?? '')?.[1] ?? null;
+  for (const { list } of [...sets].sort((a, b) => a.year - b.year)) {
+    for (const p of list) {
+      if (p.t !== 'Degree Requirements') continue;
+      const lines = p.req.flatMap((x) => x.r ?? []).filter((n) => n.subj && area(n));
+      const before = was.get(p.s) ?? new Map();
+      if (p.former) {
+        const now = new Set(lines.flatMap((n) => n.subj));
+        for (const [s, name] of before) {
+          const home = now.has(s) ? null : lines.find((n) => area(n) === name);
+          if (!home) continue;
+          home.subj = [...home.subj, s];
+          for (const n of lines) if (n !== home) n.nos = [...(n.nos ?? []), s];
+        }
+      }
+      delete p.former;
+      for (const n of lines) for (const s of n.subj) before.set(s, area(n));
+      was.set(p.s, before);
+    }
+  }
 }
 
 // ---- Computer Science: breadth and depth as one group, shared and waived ----
@@ -142,8 +177,17 @@ export function onTopOf(list, textOf) {
 
 // ---- Engineering: the Complementary Studies lists, and rules over them ----
 
-/** A list: {subj, cs, no, nrg}. Lists A and B name courses; C and D name subjects too, and what they leave out. */
+/** A list: {subj, cs, no, nrg}. Lists A and B name courses; C and D name subjects too, and what they leave out. (mn: the
+ *  least a course of its subjects can be worth, "Choose any course (minimum 0.50 unit) …".) */
 const emptyList = () => ({ subj: [], cs: [], no: [], nrg: [] });
+// "Eligible subject codes for List C: ANTH, APPLS, …" (2025–26 on); "Complete any course from the following subject codes (see
+// below for courses that are ineligible): ANTH, APPLS, …" (2024–25).
+const LIST_SUBJECTS = /^(?:Eligible subject codes for List [A-D]|(?:Complete|Choose) any course from the following subject codes(?: \([^)]*\))?):\s*(.*)$/i;
+/** "The following are also ineligible: CLAS 400-level courses; ECON420-429, ECON470-499; …" → [[CLAS, 400, 499], …]. */
+const alsoOut = (t) => {
+  const said = /\balso ineligible:\s*(.*)$/i.exec(t ?? '')?.[1];
+  return said ? [...levelRangesOf(said), ...[...said.matchAll(/\b([A-Z]{2,8})\s?(\d{3})\s*[-–]\s*(?:\1\s?)?(\d{3})\b/g)].map((m) => [m[1], Number(m[2]), Number(m[3])])] : [];
+};
 
 /**
  * Lists A–D from the BASc degree requirements as Pathways holds them (2024–25 on): its "Complementary Studies
@@ -167,8 +211,13 @@ export function cseListsFromSections(req, ucr = []) {
     const L = emptyList();
     for (const n of nodes) {
       if (n.c && (n.r === 'any' || n.r === 'list' || n.r === 'all' || n.r === 'n')) L.cs.push(...n.c);
-      const subj = /^Eligible subject codes for List [A-D]:\s*(.*)$/i.exec(n.t ?? '')?.[1];
+      // (In 2024–25 what a list leaves out is under the list itself.)
+      if (n.c && n.r === 'not') L.no.push(...n.c);
+      const subj = LIST_SUBJECTS.exec(n.t ?? '')?.[1];
       if (subj) L.subj.push(...subj.split(/[^A-Z]+/).filter((x) => x.length >= 2));
+      L.nrg.push(...alsoOut(n.t));
+      const least = /\bany course \(minimum (\d+(?:\.\d+)?) units?\)/i.exec(n.t ?? '')?.[1];
+      if (least) L.mn = Number(least);
     }
     lists[letter] = L;
   }
@@ -177,7 +226,7 @@ export function cseListsFromSections(req, ucr = []) {
   // Requirement course.
   if (lists.C) lists.C.no.push(...excluded, ...(lists.D?.cs ?? []), ...ucr);
   if (lists.D) lists.D.no.push(...ucr);
-  for (const L of Object.values(lists)) for (const k of Object.keys(L)) L[k] = Array.isArray(L[k][0]) ? L[k] : uniq(L[k]);
+  for (const L of Object.values(lists)) for (const k of ['subj', 'cs', 'no']) L[k] = uniq(L[k]);
   return lists;
 }
 
@@ -235,7 +284,7 @@ export function cseAsk(text) {
   if (!/\bLists? ?[A-D]\b/.test(full)) return null;
   const t = full.replace(/\s*\([^)]*\)/g, '');
   const m =
-    /^(?:complete\s+)?(one|two|three|four|five|\d+)\s+(?:(?:additional|more)\s+)?(?:CSE\s+)?(courses?\s+)?(?:must be chosen\s+)?from\s+(?:any\s+of\s+|either\s+)?Lists?\s*([A-D])\b((?:\s*,?\s*(?:or|and)?\s*(?:Lists?\s*)?[A-D]\b(?![a-z]))*)/i.exec(t) ??
+    /^(?:complete\s+)?(one|two|three|four|five|\d+)\s+(?:or more\s+)?(?:(?:additional|more)\s+)?(?:CSE\s+)?(courses?\s+)?(?:must be chosen\s+)?from\s+(?:any\s+of\s+|either\s+)?Lists?\s*([A-D])\b((?:\s*,?\s*(?:or|and)?\s*(?:Lists?\s*)?[A-D]\b(?![a-z]))*)/i.exec(t) ??
     /^The\s+(one|two|three|four|\d+)\s+CSE (courses?)\s+must be chosen from\s+List\s*([A-D])\b((?:\s*,?\s*(?:or|and)?\s*(?:List\s*)?[A-D]\b(?![a-z]))*)/i.exec(t);
   if (!m) return null;
   // "Two from List C" with no "courses" only when the lists are named as Engineering's.
@@ -263,7 +312,8 @@ export function cseRule(text, lists) {
     });
   const no = uniq(named.flatMap((L) => L.no)).filter((c) => !takes(c));
   const nrg = named.flatMap((L) => L.nrg).filter(([s]) => !named.some((L) => L.subj.includes(s) && !L.nrg.some((r) => r[0] === s)));
-  return { t: norm(text).replace(/\.$/, ''), nc: ask.n, subj, ...(cs.length ? { cs } : {}), ...(no.length ? { no } : {}), ...(nrg.length ? { nrg } : {}), cse: ask.letters.join('') };
+  const mn = Math.max(0, ...named.map((L) => L.mn ?? 0));
+  return { t: norm(text).replace(/\.$/, ''), nc: ask.n, subj, ...(cs.length ? { cs } : {}), ...(no.length ? { no } : {}), ...(nrg.length ? { nrg } : {}), ...(mn ? { mn } : {}), cse: ask.letters.join('') };
 }
 
 /**
@@ -376,9 +426,12 @@ export function cseSection(lines, lists) {
   if (at < 0 || !lists) return null;
   const rules = [];
   for (const [, t] of L.slice(at + 1, at + 8)) {
-    const r = cseRule(t, lists);
-    if (r) rules.push(r);
+    // "Two or more courses from List A, B, C, or D. One CSE must be a STV course.": the count, and a condition on it.
+    const [ask, , must] = /^(.*?[A-D]\.)(\s+)(One CSE must be an? [A-Z]{2,8} course\.?)$/.exec(norm(t))?.slice(1) ?? [t];
+    const r = cseRule(ask, lists);
+    if (r) rules.push(must ? { ...r, at: norm(t) } : r);
     else if (rules.length) break;
+    if (r && must) rules.push({ t: must.replace(/\.$/, ''), nc: 1, subj: [/ ([A-Z]{2,8}) course/.exec(must)[1]], ov: 1, at: norm(t) });
   }
   if (!rules.length) return null;
   return { h: 'Complementary Studies Electives', r: [{ t: norm(L[at][1]), info: 1 }, ...rules], l: [] };
@@ -421,6 +474,121 @@ export function withCse(plan, lists, lines) {
   return true;
 }
 
+// ---- Engineering and Architecture since 2024–25: the approved electives, counted in one place ----
+
+const N_WORD = '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|\\d+)';
+const MORE_NUM = { ...NUM, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15 };
+const many = (w) => MORE_NUM[String(w).toLowerCase()] ?? Number(w);
+/** A term's line: "Complete 1 approved elective", "Complete 3 or 4 approved electives" → [least, most]. */
+const slotOf = (t) => {
+  const m = new RegExp(`^Complete ${N_WORD}(?: or ${N_WORD})? approved electives?\\.?$`, 'i').exec(norm(t));
+  return m ? [many(m[1]), many(m[2] ?? m[1])] : null;
+};
+/**
+ * These majors say what their electives are once, in their Graduation Requirements ("Complete 12 approved electives: Complete two
+ * Complementary Studies Electives …; Complete nine courses from the Technical Electives (TEs) lists; Complete one elective
+ * chosen from any 0.5-unit course"), and the lists ask for most of them; the terms' "Complete 1 approved elective" says
+ * when. So the terms' lines are where those go (sl), not more to take, and what no list asks for is a rule of its own.
+ *   lines: the calendar's, [[depth, text, heading?]] → how many of the terms' lines it found
+ */
+export function approvedElectives(plan, lines, lists = null) {
+  if (plan.t !== 'Major') return 0;
+  const L = (lines ?? []).map(([d, t]) => [d, norm(t)]);
+  const at = L.findIndex(([, t]) => new RegExp(`^Complete ${N_WORD} approved electives:$`, 'i').test(t));
+  if (at < 0) return 0;
+  const total = many(new RegExp(N_WORD, 'i').exec(L[at][1].replace(/^Complete /, ''))[1]);
+  const parts = [];
+  for (const [d, t] of L.slice(at + 1)) {
+    if (d <= L[at][0]) break;
+    parts.push(t);
+  }
+  // What no list of the plan's asks for.
+  const more = [];
+  const teCodes = () => {
+    const codes = (ns) => (ns ?? []).flatMap((n) => (n.g ? codes(n.i) : n.r && n.r !== 'not' && n.r !== 'max' ? n.c : []));
+    const all = (x) => [...codes(x.r), ...(x.l ?? []).flatMap(all)];
+    return uniq(plan.req.filter((x) => /^Technical Electives?\b/i.test(x.h ?? '')).flatMap(all));
+  };
+  for (const t of parts) {
+    let m;
+    // "Complete two electives chosen from any 0.5-unit courses."
+    if ((m = new RegExp(`^Complete ${N_WORD} electives? chosen from any 0\\.50?-unit courses?\\.$`, 'i').exec(t))) more.push({ t, nc: many(m[1]), any: 1, mn: 0.5 });
+    // "The tenth elective is chosen from either the CSE or TE lists."
+    else if (/^The \w+ elective is chosen from either the CSE or TE lists\.$/i.test(t) && lists) {
+      const any = cseRule('One course from List A, B, C, or D', lists);
+      if (any) more.push({ ...any, t, cs: uniq([...(any.cs ?? []), ...teCodes()]), cse: undefined });
+    }
+    // "Complete a minimum of four additional ARCH courses." "Complete no more than one non-ARCH course (0.5 unit)."
+    else if ((m = new RegExp(`^Complete a minimum of ${N_WORD} additional ([A-Z]{2,8}) courses\\.$`).exec(t))) more.push({ t, nc: many(m[1]), subj: [m[2]] });
+    else if ((m = new RegExp(`^Complete no more than ${N_WORD} non-([A-Z]{2,8}) courses?\\b`).exec(t)) && more.at(-1)?.subj?.[0] === m[2] && total > more.at(-1).nc) more.push({ t, nc: total - more.at(-1).nc, any: 1 });
+    // "Complete a minimum of four courses from the Technical Electives (TEs) lists.", over a list that still says "Complete 6 of
+    // the following": the breakdown adds up to the electives the terms have and the total's units, so its number is the one.
+    else if ((m = new RegExp(`^Complete (?:a minimum of )?${N_WORD} courses from the Technical Electives? \\(TEs?\\) lists?\\.$`, 'i').exec(t))) {
+      const te = plan.req.find((x) => /^Technical Electives?\b/i.test(x.h ?? ''));
+      const only = te && !te.l?.length && te.r.length === 1 && te.r[0].r === 'n' ? te.r[0] : null;
+      if (only && only.n !== many(m[1])) only.n = many(m[1]);
+    }
+  }
+  for (const r of more) if (r.cse === undefined) delete r.cse;
+  if (more.length) plan.req.push({ h: 'Graduation Requirements', r: more, l: [] });
+  // The terms' lines, as many as the electives there are where some say "3 or 4".
+  const found = [];
+  const walk = (ns) => {
+    for (const n of ns ?? []) {
+      if (n.g) walk(n.i);
+      else if (!n.r && n.t && slotOf(n.t)) found.push(n);
+    }
+  };
+  for (const s of plan.req) if (/^\d[AB]\s+Term\b/i.test(s.h ?? '')) walk(s.r);
+  // ("Complete 2 Technical Electives from List 1", 3B's, are of them too.)
+  const named = (ns) => (ns ?? []).reduce((t, n) => t + (n.g ? named(n.i) : !n.r && n.nc && !slotOf(n.t) && /\bfrom (?:the )?(?:List \d|Natural Science list)/i.test(n.t ?? '') ? n.nc : 0), 0);
+  let left = total - plan.req.filter((s) => /^\d[AB]\s+Term\b/i.test(s.h ?? '')).reduce((t, s) => t + named(s.r), 0) - found.reduce((t, n) => t + slotOf(n.t)[0], 0);
+  for (const n of found) {
+    const [lo, hi] = slotOf(n.t);
+    const add = Math.max(0, Math.min(hi - lo, left));
+    left -= add;
+    for (const k of Object.keys(n)) if (k !== 't') delete n[k];
+    Object.assign(n, lo + add ? { nc: lo + add, sl: 1 } : { info: 1 });
+  }
+  return found.length;
+}
+/**
+ * "The course taken in the Ethics List can also be used towards the CSE or the PD requirements.", "Complete 1 sustainability-related
+ * course, from the following list. This course may also be counted towards another elective requirement …": a course those
+ * lists and another rule both count, so the list adds none (ov). → how many lists
+ */
+export function alsoCounted(plan, lines) {
+  const ALSO = /\b(?:can|may) also be (?:used|counted) towards?\b/i;
+  let done = 0;
+  const mark = (ns) => {
+    for (const n of ns ?? []) {
+      if (n.g) mark(n.i);
+      else if (n.r === 'n' || n.r === 'all') {
+        n.ov = 1;
+        done++;
+      }
+    }
+  };
+  for (const [, t] of lines ?? []) {
+    const list = /^The course taken in the (.+? List)\b/i.exec(norm(t))?.[1];
+    if (list && ALSO.test(t)) for (const s of plan.req) if (norm(s.h).toLowerCase() === list.toLowerCase()) mark(s.r);
+  }
+  // In a list's own words: the sentence says so, and the list after it is the one.
+  const own = (ns) => {
+    for (const n of ns ?? []) {
+      if (!n.g) continue;
+      const k = n.i.findIndex((x) => !x.r && !x.g && /\bfrom the following list\. This course (?:can|may) also be\b/i.test(x.t ?? '') && ALSO.test(x.t));
+      if (k >= 0 && (n.i[k + 1]?.r === 'n' || n.i[k + 1]?.r === 'all')) {
+        mark([n.i[k + 1]]);
+        const { t } = n.i[k];
+        n.i[k] = { t, info: 1 };
+      } else own(n.i);
+    }
+  };
+  for (const s of plan.req) own(s.r);
+  return done;
+}
+
 // ---- Engineering: technical electives, counted in one place ----
 
 const HOW_MANY = '(one|two|three|four|five|six|seven|eight|nine|ten|\\d+)';
@@ -437,6 +605,14 @@ const EITHER_ROW = new RegExp(`^${HOW_MANY} (?:TE )?(?:approved )?technical (?:e
 const NSE_ROW = new RegExp(`^${HOW_MANY} natural science electives?$`, 'i');
 const ANY_ROW = new RegExp(`^${HOW_MANY} approved electives?$`, 'i');
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// "At least one TE, to a maximum of two, must be from another engineering (other than Electrical or Computer Engineering) plan"
+// (Computer and Electrical Engineering, to 2023–24), which the lists, all ECE, have none of: the later calendars' List 4 is
+// 300- and 400-level BME, CHE, ME, MSE, MTE, NE and SYDE courses.
+const OTHER_TE = new RegExp(`^At least one TE,? to a maximum of ${HOW_MANY},? must be from another engineering \\(other than (?:Electrical or Computer|Computer or Electrical) Engineering\\) plan\\b`, 'i');
+// "Only one non-CHE course (i.e., from other departments) is permitted if CHE 499 is chosen. Otherwise, students may select up to two
+// non-CHE TEs."
+const APART_TE = new RegExp(`\\bOnly ${HOW_MANY} non-([A-Z]{2,8}) courses?\\b.*? is permitted if ([A-Z]{2,8} ?\\d{3}) is chosen\\. Otherwise, students may select up to ${HOW_MANY} non-\\2 TEs?\\b`, 'i');
+const OTHER_ENG = ['AE', 'BME', 'CHE', 'CIVE', 'ENVE', 'GEOE', 'ME', 'MSCI', 'MTE', 'NE', 'SE', 'SYDE'];
 /**
  * The older calendars' engineering majors say how many technical electives in a sentence, over floors ("At least four TEs must
  * be from List A") and lists, and again term by term ("Three Technical Electives"). The sentence is the rule, over all of the
@@ -478,6 +654,21 @@ export function withTe(plan, lines) {
   const every = (xs) => xs.flatMap((x) => [x, ...every(x.l ?? [])]);
   const cses = every(plan.req).filter((x) => /Complementary Studies/i.test(x.h ?? '')).flatMap((x) => (x.r ?? []).filter((n) => n.cse));
   const cse = cses.length > 0;
+  const other = counted && te.r.find((n) => OTHER_TE.test(n.t ?? ''));
+  if (other) {
+    // (Not one that's a complementary studies elective: BME 381.)
+    const no = [...new Set(cses.flatMap((n) => n.cs ?? []))].filter((c) => OTHER_ENG.includes(/^[A-Z]+/.exec(c)[0]));
+    const from = { subj: [...OTHER_ENG], min: 3, ...(no.length ? { no } : {}) };
+    delete other.pl;
+    Object.assign(other, from);
+    for (const n of te.r) if (words(n) && n.nc && n.pl && !n.ov) Object.assign(n, { ...from, cp: [{ n: num(OTHER_TE.exec(other.t)[1]), subj: [...OTHER_ENG] }] });
+  }
+  const apart = counted && L.find((t) => APART_TE.test(t));
+  if (apart) {
+    const [, few, subj, course, most] = APART_TE.exec(apart);
+    const nos = [subj];
+    for (const n of te.r) if (words(n) && n.nc && n.pl && !n.ov) Object.assign(n, { at: n.at ?? apart, cp: [{ n: num(most), nos }, { n: num(few), nos, wh: [course.replace(' ', '')] }] });
+  }
   const nse = every(plan.req).some((x) => /^Natural Science Electives?$/i.test(x.h ?? '') && (x.r ?? []).some((n) => n.nc || n.r === 'n' || n.g === 'n'));
   // "One Technical Elective or One Complementary Studies Elective": one that those counts leave room for ("a minimum of four
   // complementary studies elective courses", with three in the terms), or one more.
@@ -504,6 +695,31 @@ export function ucrCodes(lines) {
   return uniq(out);
 }
 
+// "4.0 units chosen from any 0.5 unit lecture or lab course", "2.0 elective units; must be 0.5 unit lecture courses", "Complete 1 additional
+// 0.5-unit course from the following subject codes: …": none of the quarter-unit labs.
+const HALF_UNIT = /\b(?:any|must be|\d additional) 0\.50?(?:[- ]unit)? (?:lecture (?:or lab(?:oratory)? )?)?courses?\b/i;
+const halfUnits = (list) => {
+  const walk = (ns) => ns.forEach((n) => (n.g ? walk(n.i) : !n.r && !n.info && (n.u || n.nc) && !n.mn && HALF_UNIT.test(n.t ?? '') ? (n.mn = 0.5) : 0));
+  const section = (x) => (walk(x.r ?? []), (x.l ?? []).forEach(section));
+  for (const p of list) (p.req ?? []).forEach(section);
+};
+const ENSEMBLE = /\bparticipat(?:ion|e) in (?:at|a) least (\w+) terms of Music Ensemble(?:: ((?:MUSIC ?\d{3}(?:, )?)+))?[;:] which may not be counted\b/i;
+/** "participation in at least six terms of Music Ensemble; which may not be counted as part of the 16 course requirement": so many of
+ *  its courses, which the minor's page names (MUSIC 116, 117, 216 …), beside the plan's others and never one of them. → how many plans */
+function ensembles(list, linesOf) {
+  const said = list.map((p) => [p, (linesOf(p) ?? []).map((l) => l[1]).find((t) => ENSEMBLE.test(t ?? ''))]).filter((x) => x[1]);
+  const codes = said.map(([, t]) => codesOf(ENSEMBLE.exec(t)[2])).find((c) => c.length);
+  if (!codes) return 0;
+  for (const [p, t] of said) {
+    const all = (ns) => ns.flatMap((n) => (n.g ? all(n.i) : [n]));
+    const there = p.req.flatMap((s) => all(s.r ?? [])).some((n) => n.r === 'n' && n.c.length && n.c.every((c) => codes.includes(c)));
+    const n = Math.min(codes.length, NUM[ENSEMBLE.exec(t)[1].toLowerCase()] ?? 0);
+    const mine = there ? [{ r: 'not', c: [...codes] }] : [{ t, info: 1 }, { r: 'n', n, c: [...codes] }, { r: 'not', c: [...codes] }];
+    if (there || n) p.req.at(-1).r.push(...mine);
+  }
+  return said.length;
+}
+
 /**
  * One calendar year's plans, finished: Computer Science's breadth and depth grouped (and shared, in 2019–24), the
  * plans that waive it marked (wv), and Engineering's complementary studies rules given their lists. Changes the
@@ -515,6 +731,8 @@ export function ucrCodes(lines) {
 export function finishYear(list, { linesOf, cseLines = null }) {
   const did = { waives: 0, shared: 0, cse: 0, te: 0 };
   const textOf = (p) => (linesOf(p) ?? []).map((l) => l[1]).join('\n');
+  ensembles(list, linesOf);
+  halfUnits(list);
   if (cseLines) {
     const before = list.filter((p) => p.req.some((s) => s.h === 'Elective breadth and depth')).length;
     shareCsBreadth(list, textOf);
@@ -535,6 +753,27 @@ export function finishYear(list, { linesOf, cseLines = null }) {
       const lines = linesOf(p);
       if (!(lines ?? []).some(([, t]) => /Complementary Studies|\bCSEs?\b/.test(t))) continue;
       if (withCse(p, lists, lines)) did.cse++;
+    }
+  }
+  // "Courses from the "List 1: First Course" for the Communication Skills Requirement do not satisfy the humanities breadth
+  // requirement.": none of those, in Computer Science's breadth and in the plans that share it (2019–20 to 2023–24).
+  if (cseLines && list.some((p) => FIRST_COURSE.test(textOf(p)))) {
+    const all = (ns) => (ns ?? []).flatMap((n) => (n.g ? all(n.i) : [n]));
+    const first = list.filter((p) => p.t === 'Degree Requirements').flatMap((p) => p.req.filter((s) => /^List 1: First Course/i.test(s.h ?? '')).flatMap((s) => all(s.r).flatMap((n) => n.c ?? [])));
+    for (const p of first.length ? list : []) {
+      for (const n of p.req.flatMap((s) => all(s.r))) {
+        if (n.r || n.info || !/\bhumanities\b/i.test(n.t ?? '') || !n.subj?.includes('PHIL') || p.t === 'Degree Requirements') continue;
+        n.no = [...new Set([...(n.no ?? []), ...first.filter((c) => n.subj.includes(/^[A-Z]+/.exec(c)?.[0]))])];
+        did.first = (did.first ?? 0) + 1;
+      }
+    }
+  }
+  if (!cseLines) {
+    for (const p of list) if (RENAMED_AREAS.test(textOf(p))) p.former = 1;
+    for (const p of list) {
+      const lines = linesOf(p);
+      if (approvedElectives(p, lines, lists)) did.te++;
+      if (alsoCounted(p, lines)) did.also = (did.also ?? 0) + 1;
     }
   }
   if (cseLines) {

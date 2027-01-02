@@ -104,6 +104,22 @@ export async function loadUgArchive({ dir = UG_DIR, names = () => null } = {}) {
 }
 
 /**
+ * What a course was in one of the older calendars, for the plans of that year (Pathways): → {units(code), course(code)}. A year whose
+ * courses are Open Data's has no units, and a plan's page can name a course its year's own list has dropped (SYDE 113, 0.25 unit, in
+ * 2022–23): then it's what the nearest calendar that printed it says. Null where none did.
+ */
+export function courseThen(cats, year) {
+  const own = cats.find((k) => k.start === year);
+  const near = cats.filter((k) => k.source === 'calendar').sort((a, b) => Math.abs(a.start - year) - Math.abs(b.start - year));
+  const units = (c) => own?.courses.get(c)?.units ?? near.map((k) => k.courses.get(c)?.units).find((u) => u != null) ?? null;
+  const course = (c) => {
+    const x = [own, ...near].find((k) => k?.courses.has(c))?.courses.get(c);
+    return x ? { title: x.title, units: units(c) ?? 0.5 } : null;
+  };
+  return { units, course };
+}
+
+/**
  * For each course: the older years uwloo has it in, oldest first ({start, label, href, printed: whether the calendar
  * itself has it}), its newest entry, and what it was worth by the newest calendar that says (Open Data's list doesn't).
  */

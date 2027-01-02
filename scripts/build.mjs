@@ -7,11 +7,12 @@ import { dirname, join } from 'node:path';
 import { archiveSubjectPage, archiveYearPage, loadArchiveText, textMap } from './lib/archive.mjs';
 import * as kuali from './lib/kuali.mjs';
 import * as programsLib from './lib/programs.mjs';
-import { antireqStats, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, wordsFits } from './lib/pathways.mjs';
+import { antireqStats, coursesNamed, creditOf, pathwaysData, pathwaysPage, pathwaysPrograms, subjectPlans, unitsThen, wordsFits } from './lib/pathways.mjs';
 import { gradCounts, gradPathways, gradProgramPage, gradProgramsIndexPage } from './lib/gradprograms.mjs';
-import { archivePrograms, loadArchivePrograms } from './lib/archiveprograms.mjs';
+import { archivePrograms, loadArchivePrograms, readArchivePage } from './lib/archiveprograms.mjs';
 import { archiveParts, auditAll, kualiParts } from './lib/calendarview.mjs';
-import { finishYear } from './lib/breadth.mjs';
+import { alsoRead, degreePlans, identicalPlans } from './lib/archivedegrees.mjs';
+import { finishYear, formerAreas } from './lib/breadth.mjs';
 import { addToSections, arranged, listedIn, loadClasses, noteRules, sectionsFrom } from './lib/classes.mjs';
 import { needsPermission } from './lib/consent.mjs';
 import { compactChanges, diffAll, exportChanges, formerCodes } from './lib/changes.mjs';
@@ -30,7 +31,7 @@ import { loadOnline, pastOnline } from './lib/online.mjs';
 import { layOver, loadSchedules, loadSocTerms } from './lib/schedules.mjs';
 import { loadOdTerms } from './term-archive.mjs';
 import { gradAppearances, loadGradArchive, oldTermIndexPage, oldTermSubjectPage, oldTerms } from './lib/gradarchive.mjs';
-import { loadUgArchive, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearLinker, yearSpans } from './lib/ugarchive.mjs';
+import { courseThen, loadUgArchive, ugAppearances, ugOldSubjectPage, ugOldYearPage, yearLinker, yearSpans } from './lib/ugarchive.mjs';
 import { groupThreads } from '../site/reddit.js';
 import * as opendata from './lib/opendata.mjs';
 import { plannerData, plannerMoved, plannerPage, termDates, termExams } from './lib/planner.mjs';
@@ -512,8 +513,7 @@ async function main() {
           // Breadth across plans: CS's waived by a specialization; Engineering's complementary studies lists.
           const fin = finishYear(list, { linesOf: (x) => kualiParts(progs.bySlug.get(x.s) ?? {}).flatMap((part) => part.l) });
           console.log(`Pathways ${cat.label}: ${fin.cse} plans' complementary studies rules read, ${fin.waives} waiving CS breadth and depth`);
-          later.push({ year: cat.start, list });
-          pages.push([file, JSON.stringify({ year: cat.start, label: cat.label, programs: list })]);
+          later.push({ year: cat.start, label: cat.label, list, file, courses: cat.courses });
           kualiCal(cat, progs, list);
           years.push({ year: cat.start, label: cat.label, file: `/${file}` });
         } catch (err) {
@@ -525,7 +525,13 @@ async function main() {
         const fin = finishYear(pw.programs, { linesOf: (x) => kualiParts(programs.bySlug.get(x.s) ?? {}).flatMap((part) => part.l) });
         console.log(`Pathways ${progCat.label}: ${fin.cse} plans' complementary studies rules read, ${fin.waives} waiving CS breadth and depth`);
       }
+      formerAreas([...later, { year: progCat.start, list: pw.programs }]);
       kualiCal(progCat, programs, pw.programs);
+      // Each other calendar's plans, with the courses they name that have left since (their titles and units), and what the
+      // ones they require were worth then.
+      const unitsNow = (c) => pw.courses[c]?.[1] ?? null;
+      for (const x of later) unitsThen(x.list, (c) => (x.courses.has(c) ? creditOf(x.courses.get(c)) : null), unitsNow);
+      for (const x of later) pages.push([x.file, JSON.stringify({ year: x.year, label: x.label, programs: x.list, courses: coursesNamed(x.list, pw.courses, (c) => x.courses.get(c) ?? null) })]);
       // What changed in each calendar, as far as a plan can feel it (units, listings, codes), by the year it took
       // effect: for someone whose rules come from an earlier calendar.
       // (Back to 2016–17: someone finishing now can have a course from then on a transcript, under the code it had.)
@@ -552,7 +558,8 @@ async function main() {
         const subjects = new Map([...subjectNames].map(([code, name]) => [name.toLowerCase(), code]));
         for (const { year, label, pages: archived } of await loadArchivePrograms()) {
           if (years.some((y) => y.year === year)) continue;
-          const list = archivePrograms(archived, { known, subjects });
+          const then = courseThen(ugOld, year);
+          const list = archivePrograms(archived, { known, subjects, units: then.units, unitsNow });
           {
             const linesByUrl = new Map(archived.map((pg) => [pg.url, null]));
             const linesOfPage = (url) => {
@@ -560,28 +567,23 @@ async function main() {
               if (linesByUrl.get(url) === null) linesByUrl.set(url, archiveParts(archived.find((pg) => pg.url === url)?.html ?? '').flatMap((part) => part.l));
               return linesByUrl.get(url);
             };
+            const also = { pages: archived, linesOf: linesOfPage, known };
+            const same = identicalPlans(list, also);
+            const deg = degreePlans(list, also);
+            if (same.length || deg.added.length) console.log(`Pathways ${year}: ${[...same, ...deg.added].join(', ')} from pages of their own; ${deg.totals} plans with totals of their degree's`);
             const csePage = archived.find((pg) => /Complementary-Studies/i.test(pg.url));
             const fin = finishYear(list, { linesOf: (x) => linesOfPage(x.src), cseLines: csePage ? linesOfPage(csePage.url) : [] });
             console.log(`Pathways ${year}: ${fin.cse} plans' complementary studies rules read, ${fin.shared} sharing the BCS's breadth and depth, ${fin.waives} waiving it`);
           }
           if (!list.length) continue;
-          const old = ugOld.find((k) => k.start === year);
-          // Open Data's years have no units: then what the nearest calendar that printed the course says it's worth.
-          const near = ugOld.filter((k) => k.source === 'calendar').sort((a, b) => Math.abs(a.start - year) - Math.abs(b.start - year));
-          const unitsOf = (c) => old.courses.get(c).units ?? near.map((k) => k.courses.get(c)?.units).find((u) => u != null) ?? 0.5;
-          const courses = {};
-          const named = (nodes) => {
-            for (const n of nodes ?? []) {
-              for (const c of n.c ?? []) if (!pw.courses[c] && !courses[c] && old?.courses.has(c)) courses[c] = [old.courses.get(c).title, unitsOf(c), 0, 0, 0, [0, 0, 0], [], 1];
-              named(n.i);
-            }
-          };
-          const walk = (secs) => secs.forEach((x) => (named(x.r), walk(x.l ?? [])));
-          for (const p of list) walk(p.req);
+          unitsThen(list, then.units, unitsNow);
+          const courses = coursesNamed(list, pw.courses, then.course);
           const file = `pathways/programs-${year}.json`;
           pages.push([file, JSON.stringify({ year, label, programs: list, courses })]);
           const byUrl = new Map(archived.map((pg) => [pg.url, pg]));
-          calFiles(year, label, list, (x) => archiveParts(byUrl.get(x.src)?.html ?? ''), (x) => x.src ?? '', false);
+          // (A degree's rules can be on more pages than its own: each is a part, under its title.)
+          const more = (x) => (alsoRead.get(x) ?? []).flatMap((url) => archiveParts(byUrl.get(url)?.html ?? '').map((part) => ({ ...part, h: readArchivePage(byUrl.get(url).html).title })));
+          calFiles(year, label, list, (x) => [...archiveParts(byUrl.get(x.src)?.html ?? ''), ...more(x)], (x) => x.src ?? '', false);
           years.push({ year, label, file: `/${file}` });
           console.log(`Pathways ${label} (archive): ${list.length} plans, ${list.filter((p) => known.some((q) => q.s === p.s)).length} by their later names; ${Object.keys(courses).length} older courses`);
         }

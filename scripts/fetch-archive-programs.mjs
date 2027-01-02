@@ -3,7 +3,9 @@
 // honoured), and they don't change, so they're read once and kept in the repo: data/archive-programs/{year}.json.gz,
 // each page's address and the HTML of its main part. scripts/lib/archiveprograms.mjs reads them into plans.
 //
-// Which pages: the ones linking to two or more courses, which is where requirements are. For 2021–22 on, the archive
+// Which pages: the ones linking to two or more courses, which is where requirements are, and the few that give theirs in words
+// alone (IN_WORDS): a degree's own rules ("minimum academic course units at the 200-level or above: 8.0"), Liberal Studies, and
+// minors and diplomas that are so many units of a subject. For 2021–22 on, the archive
 // probe's map (data/probe/archive/{year}-map.json.gz) says which those are. A year without a map (2019–20, 2020–21) is
 // walked from its front page, link by link, and its pages kept as they go by; one that's in already isn't walked again
 // (WALK=2019-2020 to do it over). Pages already read are kept; run it again to fill gaps.
@@ -23,7 +25,8 @@ const SKIP = /\/(uWaterloo-|Acad-Regs-|Co-op|Co-operative-Education)|Fees|Award|
 // Not worth walking through either: course lists (read elsewhere), fees, awards, admissions (scripts/probe-archive.mjs).
 const NO_WALK = /Course-Descriptions|\/Courses-|Fees|Fee-|Award|Scholarship|Bursar|Admission|Financial-Aid|Student-Awards/i;
 const isCourse = (href) => /ucalendar\.uwaterloo\.ca\/\d{4}\/COURSE\//i.test(href);
-const isPlan = (url, courses) => /\/page\/[^/]+\.html$/.test(url) && !SKIP.test(url) && courses >= 2;
+const IN_WORDS = /\/page\/(?:ARTS-BA-Degree-Requirements|(?:HEA|AHS)-(?:Undergraduate-)?Communication-Requirement|MATH-BCS-and-BMath-Academic-Plan-Combinations|MATH-Joint-Computer-Science-Bach-of-Math|ARTS-(?:Honours|Four-Year-General|Three-Year-General)-Liberal-Studies|ARTS-(?:Political-Science|Spanish|Gender-and-Social-Justice)-Minor|ARTS-Diploma-in-(?:Applied-Language-Studies|German-Language|Gender-and-Social-Justice)|SCI-Biology-Minor)\.html$/;
+const isPlan = (url, courses) => /\/page\/[^/]+\.html$/.test(url) && !SKIP.test(url) && (courses >= 2 || IN_WORDS.test(url));
 
 const robots = await fetch(`${ACA}/robots.txt`, { headers: { 'user-agent': UA } }).then(
   async (r) => (r.ok ? parseRobots(await r.text()) : []),

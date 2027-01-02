@@ -325,11 +325,13 @@ function degreesOf(url, lines) {
 // Computer Engineering and Electrical Engineering, one page up to 2019–20, whose table of terms says whose each row is
 // ("CE or EE": both, CE or EE): a page each, as in the calendars since.
 const SHARED = [/\/ENG-Computer-Engineering-Electrical-Engineering/, { CE: 'Computer Engineering', EE: 'Electrical Engineering' }];
-/** That table, with one major's rows and without the column that says so. */
+/** That table, with one major's rows and without the column that says so; and the page's others without what's not for it ("ECE 209 …
+ *  Note that ECE 209 cannot count as an NSE for Electrical Engineering students"). */
 function rowsOf(table, key) {
   const cells = (tr) => tr.children.filter((c) => c.tag === 'td' || c.tag === 'th');
-  const rows = findAll(table, (n) => n.tag === 'tr');
-  if (norm(textOf(cells(rows[0])[1] ?? { children: [] })) !== 'CE or EE') return table;
+  const all = findAll(table, (n) => n.tag === 'tr');
+  const rows = all.filter((tr) => !textOf(tr).includes(`cannot count as an NSE for ${SHARED[1][key]} students`));
+  if (norm(textOf(cells(rows[0])[1] ?? { children: [] })) !== 'CE or EE') return rows.length < all.length ? el('table', rows) : table;
   const out = [];
   let term = [];
   for (const tr of rows) {

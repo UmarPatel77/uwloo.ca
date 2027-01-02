@@ -382,6 +382,7 @@ const RENAMED = {
   'h-society-technology-and-values': 'society-technology-and-values-option',
   'h-and-general-kinesiology': 'h-kinesiology',
   'h-academic-course-requirements': 'optometry',
+  '4g-science': '3g-science',
   'jh-degrees': 'jh-recreation-and-leisure-studies',
 };
 function cleanState(raw) {
@@ -1141,13 +1142,9 @@ ${notes.map((w) => `<p class="pw-hint">${w}</p>`).join('')}
 ${warns.map((w) => `<p class="pw-warn">${w}</p>`).join('')}${chgHtml}</div></div>`;
 }
 
-/** Units the whole degree takes: from its degree requirements (15.0 for a three-year general BA, else the most). */
+/** Units the whole degree takes: from its degree requirements (engine.js's degreeUnits). */
 function degreeTotalOf(plans) {
-  const deg = plans.find((p) => p.t === 'Degree Requirements') ?? degreeFor(plans);
-  const tt = deg?.tt;
-  if (!tt?.length) return null;
-  const major = plans.find((p) => p.t === 'Major');
-  return /Three-Year General/i.test(major?.n ?? '') ? tt[0] : tt.at(-1);
+  return E.degreeUnits(plans, plans.find((p) => p.t === 'Degree Requirements') ?? degreeFor(plans));
 }
 const degreeTotal = () => degreeTotalOf(A.plans);
 
@@ -2722,7 +2719,7 @@ function renderDirections() {
   const forOthers = (p) => Boolean(p.open?.length && !p.open.some((s) => majors.includes(s)));
   const inFac = (p) => (entry ? entry.has(p) : !fac || facKey(p) === fac);
   const mine = myMajors();
-  const found = E.directions(P.filter(inFac), planned, { chosen: state.plans, clash, courses: CE, types: [view] });
+  const found = E.directions(P.filter(inFac), planned, { chosen: state.plans, clash, courses: CE, faculty: SF, types: [view] });
   // Every one, with ones whose rules are all in words (no courses to count) after.
   const inWords = P.filter((p) => p.t === view && inFac(p) && !state.plans.includes(p.s) && !found.some((x) => x.p === p)).map((p) => ({ p, need: 0, have: 0, left: 0, unknown: true, blocked: clashes(p.s) }));
   const every = [...found, ...inWords]
@@ -5106,7 +5103,7 @@ function deepNotes(L) {
   // What these courses nearly finish: a minor, an option, a diploma.
   const planned = new Map(A.planned);
   for (const c of R.order) E.addPlanned(planned, c, { units: C[c]?.[1] ?? 0.5 });
-  const near = E.directions(P, planned, { chosen: state.plans, clash, courses: CE, types: ['Minor', 'Option', 'Diploma'] })
+  const near = E.directions(P, planned, { chosen: state.plans, clash, courses: CE, faculty: SF, types: ['Minor', 'Option', 'Diploma'] })
     .filter((x) => x.need && x.left <= 2 && !x.blocked.length && x.have >= 3)
     .slice(0, 3);
   if (near.length) out.push(`<section><h3>What it nearly finishes</h3><ul class="pw-deeplist">${near.map((x) => `<li>${x.left ? `${plural(x.left, 'more course')} finish${x.left === 1 ? 'es' : ''}` : 'Finishes'} the <a href="/programs/${esc(x.p.s)}/" target="_blank" rel="noopener">${esc(x.p.n.replace(/\s*\(.*\)$/, ''))}</a> <span class="t">· <button type="button" class="pw-linkbtn" data-plan="${esc(x.p.s)}">add it to your plans</button></span></li>`).join('')}</ul></section>`);
