@@ -3082,6 +3082,19 @@ export function fillItems(program, planned, { courses = {}, equiv, avail = plann
       pick(1, whole, `${key}+`);
       k = Math.max(0, k - Math.round(n.big / UNIT));
     }
+    // ("Two electives from the 500-level series", of three ARCH courses at the 400-level or above: those two are to pick as well,
+    // where no placeholder is one of them: ARCH 4XX isn't ARCH 510, nor is an Elective.)
+    const some = n.lo && k > 0 && ph !== 'ELECTIVE' && !electiveFits(n) ? new Set(n.lo.c ?? listPool(program, sec, { t: `from List ${n.lo.l}` }, courses)) : null;
+    const these = some ? from.filter((c) => some.has(c)) : [];
+    if (these.length) {
+      const has = (mine?.got ?? []).filter((c) => some.has(baseCode(c)));
+      const size = Math.max(...these.map(sizeOf));
+      const many = Math.min(these.length, n.lo.u ? Math.ceil((n.lo.u - has.reduce((t, c) => t + sizeOf(c), 0)) / size - 1e-9) : n.lo.n - has.length);
+      if (many > 0) {
+        pick(many, these, `${key}+`);
+        k = Math.max(0, k - Math.round((many * size) / UNIT));
+      }
+    }
     const floor = n.al ?? fl?.find((x) => x.min && !x.subj && !x.cs);
     if (!phs && floor && k > 0 && ph !== 'ELECTIVE' && /\dXX$|XXX$/.test(ph)) {
       const lvl = (c) => (numbered(c)?.[1] ?? 0) >= floor.min * 100;

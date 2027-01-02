@@ -974,6 +974,10 @@ export function lineNodes(text) {
   }
   const anyLevel = /^Any (\d)00-(?:level)?(?:,? or (?:(\d)00-level|(higher|above)))? ([A-Z]{2,8}) courses?\*{0,2}$/i.exec(t);
   if (anyLevel) return [{ t, nc: 1, rg: [[anyLevel[4], Number(anyLevel[1]) * 100, anyLevel[3] ? 499 : Number(anyLevel[2] ?? anyLevel[1]) * 100 + 99]] }];
+  // "Any AFM course at the 300- or 400-level not listed above", a line of the "Two of" list (Computing and Financial Management; notListed
+  // has the ones above).
+  const anyAt = /^Any ([A-Z]{2,8}) courses? at the (\d)00-(?:level)?(?:,? or (?:the )?(?:(\d)00-level|(higher|above)))?,? not listed above\.?$/i.exec(t);
+  if (anyAt) return [{ t, nc: 1, rg: [[anyAt[1], Number(anyAt[2]) * 100, anyAt[4] ? 499 : Number(anyAt[3] ?? anyAt[2]) * 100 + 99]] }];
   const anySubject = /^[Aa]ny (?:additional |other )?([A-Z]{2,8}(?:,? (?:or |and )?[A-Z]{2,8})*) course(?:s|\(s\))?\*{0,2}(?:\s*\([^)]*\))?\.?$/.exec(t);
   if (anySubject) return [{ t, anySubj: anySubject[1].match(/[A-Z]{2,8}/g) }];
   // "two ENGL courses at the 100-level, excluding ENGL 119, ENGL 129R/EMLS 129R, …" (the 2021–22 English plans):
@@ -1885,7 +1889,15 @@ function itemNodes(text, nested) {
   if (kind.n > 1 && spans.length && kids.every((k) => spans.includes(k) || ((single(k) || alts(k)) && k.c.every((c) => /^[A-Z]+\d{3}$/.test(c))))) {
     const one = (c) => [/^[A-Z]+/.exec(c)[0], Number(c.slice(-3)), Number(c.slice(-3))];
     const no = [...new Set(spans.flatMap((k) => k.no ?? []))];
-    out.push({ t: `${own.replace(/[:.]$/, '')}${/\bfrom$/i.test(own.replace(/[:.]$/, '')) ? ' these' : ''}: ${under.flatMap((k) => (k.c ? [spell(k.c[0])] : k.t ? [k.t] : [])).join(', ')}`, nc: kind.n, rg: [...kids.flatMap((k) => (k.c ? k.c.map(one) : k.rg))], ...(no.length ? { no } : {}) });
+    const t = `${own.replace(/[:.]$/, '')}${/\bfrom$/i.test(own.replace(/[:.]$/, '')) ? ' these' : ''}: ${under.flatMap((k) => (k.c ? [spell(k.c[0])] : k.t ? [k.t] : [])).join(', ')}`;
+    // ("Two of" over AFM 291, CFM 401, … and "Any AFM course at the 300- or 400-level not listed above": the list's own courses first, which
+    // leave those to "Two additional AFM courses … not listed above".)
+    if (spans.length === 1 && /\bnot listed above\b/i.test(spans[0].t)) {
+      const [subj, lo, hi] = spans[0].rg[0];
+      out.push({ t, nc: kind.n, pl: 1, subj: [subj], min: lo / 100, ...(hi < 499 ? { max: Math.floor(hi / 100) } : {}), at: spans[0].t }, { r: 'list', c: [...codesOf(kids.filter((k) => k.c))] });
+      return out;
+    }
+    out.push({ t, nc: kind.n, rg: [...kids.flatMap((k) => (k.c ? k.c.map(one) : k.rg))], ...(no.length ? { no } : {}) });
     return out;
   }
   if (kind.n && kids.every((k) => k.r === 'list')) {
@@ -1949,10 +1961,11 @@ function offered(nodes, lead, text) {
 }
 
 /** "Two of:" over "CS 480 Introduction to Machine Learning or CS 485 Statistical and Computational Foundations of Machine Learning",
- *  "AMATH 331/PMATH 331 … or PMATH 333 …", "STAT 231 Statistics (or equivalent, e.g., CHE 220, CIVE 224, …)": a line is one choice,
- *  whichever of its courses it is (cp: at most one of them counts toward the rule over the list). */
+ *  "AMATH 331/PMATH 331 … or PMATH 333 …", "STAT 231 Statistics (or equivalent, e.g., CHE 220, CIVE 224, …)"; "three of" over "one of
+ *  PSYCH 207, PSYCH 261" (Cognitive Science), "Electives: choose three" over "One of CHEM 266, CHEM 262, NE 222" (Life Sciences): a
+ *  line is one choice, whichever of its courses it is (cp: at most one of them counts toward the rule over the list). */
 function oneEach(nodes, nested) {
-  const choices = nested.flatMap((l) => itemsOf(l).items).filter((x) => !x.nested.length).map((x) => ownText(x.li)).filter((t) => /\bor\b|\breplaced by\b/.test(t)).map(lineNodes).filter((k) => k.length === 1 && alts(k[0]) && k[0].c.length > 1).map((k) => k[0].c);
+  const choices = nested.flatMap((l) => itemsOf(l).items).filter((x) => !x.nested.length).map((x) => ownText(x.li)).filter((t) => /^one of\b|\bor\b|\breplaced by\b/i.test(t)).map(lineNodes).filter((k) => k.length === 1 && alts(k[0]) && k[0].c.length > 1).map((k) => k[0].c);
   if (!choices.length) return nodes;
   const over = (ns) => {
     for (const [i, n] of ns.entries()) {
@@ -2213,6 +2226,22 @@ function asksOn(content, title) {
   walk(content);
   return out;
 }
+/** "Two additional AFM courses (1.0 unit) at the 300- or 400-level not listed above.": not the courses of its subjects that the rules
+ *  before it name (AFM 322, AFM 424, AFM 425). */
+function notListed(req) {
+  const rules = (ns) => ns.flatMap((n) => (n.g ? rules(n.i) : [n]));
+  const sec = (x) => [...rules(x.r), ...(x.l ?? []).flatMap(sec)];
+  const above = new Set();
+  for (const n of req.flatMap(sec)) {
+    const takes = (c) => {
+      const [, subj, no] = /^([A-Z]+)(\d{3})/.exec(c) ?? [];
+      return n.rg ? n.rg.some(([s, lo, hi]) => s === subj && hi > lo && Number(no) >= lo && Number(no) <= hi) : Boolean(n.subj?.includes(subj)) && Number(no) >= (n.min ?? 0) * 100;
+    };
+    const no = !n.r && !n.info && /\bnot listed above\b/i.test(n.t ?? '') ? [...above].filter(takes) : [];
+    if (no.length) n.no = [...new Set([...(n.no ?? []), ...no])];
+    if (n.r === 'all' || n.r === 'n') for (const c of n.c) above.add(c);
+  }
+}
 /** Those on the plan's rules: on the one rule a line is about, or as a condition over the courses of the few it's about (ov). */
 function askOf(req, lines) {
   const asks = lines.filter((x) => !x.up && !x.as);
@@ -2225,6 +2254,7 @@ function askOf(req, lines) {
   const courses = (n) => (n.r === 'n' ? n.c : n.pl ? all.slice(all.indexOf(n) + 1).find((x) => x.r === 'list')?.c ?? [] : []);
   // (The one rule that's all of the line's courses, or else the few that are parts of them.)
   const within = (list, from) => (list.some((n) => new Set(courses(n)).size === from.size) ? list.filter((n) => new Set(courses(n)).size === from.size).slice(0, 1) : list);
+  const notes = new Set(); // (lists with the words of their conditions)
   for (const x of asks) {
     // ("If one of these courses is taken, then only three of the linkage courses listed above (one from each list) is required.": one of
     // them in the place of one of those.)
@@ -2273,9 +2303,14 @@ function askOf(req, lines) {
       for (const f of x.fl) at.r.push({ ...say(f), ...(f.u ? { u: f.u } : { nc: f.n }), subj: subj.filter((s) => !f.subj || f.subj.includes(s)), cs: cs.filter((c) => (!f.subj || f.subj.includes(/^[A-Z]+/.exec(c)[0])) && (!f.cs || f.cs.includes(c)) && (!f.min || Number(/\d/.exec(c)[0]) >= f.min)), ...(f.min ? { min: f.min } : {}), ov: 1 });
       continue;
     } else continue;
-    // (The words of a list's condition, beside the list: "3 of these" says none of it.)
-    const at = req.find((s) => s.r.includes(one));
-    if (one.r && at && !at.r.some((n) => squash(n.t) === squash(x.t))) at.r.splice(at.r.indexOf(one), 0, { t: x.t.replace(/:$/, ''), info: 1 });
+    // (The words of a list's condition, beside the list: "3 of these" says none of it. The two in the list's place, as the rules
+    // after it keep theirs: a tick is kept by its rule's place in the plan.)
+    const note = { t: x.t.replace(/:$/, ''), info: 1 };
+    const noted = req.flatMap((s) => s.r).find((n) => notes.has(n) && n.i.at(-1) === one);
+    const at = req.find((s) => s.r.includes(noted ?? one));
+    if (!one.r || !at || [...at.r, ...(noted?.i ?? [])].some((n) => squash(n.t) === squash(x.t))) continue;
+    if (noted) noted.i.splice(-1, 0, note);
+    else notes.add((at.r[at.r.indexOf(one)] = { g: 'all', i: [note, one] }));
   }
 }
 /**
@@ -3032,6 +3067,7 @@ export function archivePrograms(pages, { known = [], subjects = new Map(), units
       scienceTotals(req);
       for (const x of outs) if (x.sub === pl.sub && req.length) leaveOut(req, x);
       askOf(req, asks.filter((x) => x.sub === pl.sub));
+      notListed(req);
       if (pl.base) countedElectives(req, content);
       // (A page of diplomas has its notes after them, for each.)
       const mine = req.length ? limits.filter((x) => (x.sub === pl.sub || (many && !x.sub)) && (!x.only || new RegExp(`\\b${x.only}$`).test(pl.name))) : [];
@@ -3098,7 +3134,8 @@ export function archivePrograms(pages, { known = [], subjects = new Map(), units
       for (const x of asks) {
         if (x.sub !== pl.sub) continue;
         if (x.up && countUp(req, x.up) && x.no) for (const n of req.flatMap((s) => s.r)) if (n.up) n.no = [...new Set([...(n.no ?? []), ...x.no])];
-        if (x.as) for (const n of req.flatMap((s) => s.r)) if (n.ds) n.as = { ...(n.as ?? {}), ...x.as };
+        // (A list asked for so many subjects is beside its words, in a group: askOf.)
+        if (x.as) for (const n of req.flatMap((s) => s.r.flatMap((y) => (y.g ? y.i : [y])))) if (n.ds) n.as = { ...(n.as ?? {}), ...x.as };
       }
       // "at least 3.0 units from List A, including at least one capstone course", over a "Capstone Courses:" of its own (Environment's
       // specializations, to 2020–21).

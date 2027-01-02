@@ -1572,8 +1572,8 @@ export const unlessTaken = (sentence) => {
  *   CHEM123L, is permitted."
  *   "A maximum of two of the following courses may be used to fulfil English Minor requirements: ENGL 210E, ENGL 210F, …"
  *   "Students may complete a maximum of one course from GEOG316/PLAN351 and GEOG318/PLAN353.", "Only one of CS431 or CS451 may be
- *   taken.", "No more than one of AFM415, AFM416, AFM417 can be taken.", "EARTH458 and EARTH458L must be taken together and count as one
- *   course towards the specialization requirements."
+ *   taken.", "No more than one of AFM415, AFM416, AFM417 can be taken.", "For Theme 3, no more than one of CHEM262, CHEM266, or NE 222
+ *   can be used.", "EARTH458 and EARTH458L must be taken together and count as one course towards the specialization requirements."
  *   "Students may use only two English courses at the 100-level to fulfil English plan requirements; …"
  *   "Science labs taken beyond 1.0 unit will not count toward unit requirements, but will be included in both cumulative averages."
  * part: it's said of one rule, where a count of labs or of lectures needs no subject ("no more than 1.25 lab units", "no more than 1.5
@@ -1587,8 +1587,11 @@ export function capsOf(sentence, { part = false } = {}) {
   let m = new RegExp(`^A maximum of ${Q} of the following courses may be used to fulfil [^:]* requirements: (.+)$`, 'i').exec(t);
   if (m) return [{ n: num(m[1]), cs: named(m[2]), free: 1 }];
   const CODE = '[A-Z]{2,8} ?\\d{3}[A-Z]?';
-  if ((m = new RegExp(`^(?:In List \\w+, |For Theme \\d+: )?(?:Students may take )?only one of (${CODE}) (?:or|and) (${CODE})(?: (?:may|can) be (?:taken|used(?: towards? this (?:Minor|Specialization|Option|Diploma))?))?$`, 'i').exec(t))) return [{ n: 1, cs: named(`${m[1]}, ${m[2]}`) }];
-  if ((m = new RegExp(`^No more than ${Q} of (${CODE}(?:(?:, | and | or |, and |, or )${CODE})+) (?:can|may) be taken$`, 'i').exec(t))) return [{ n: num(m[1]), cs: named(m[2]) }];
+  // (A list or a theme it's said of, and what the courses would count as.)
+  const WHERE = '(?:In List \\w+, |For Theme \\d+[:,] )?';
+  const TAKEN = '(?:may|can) be (?:taken|used(?: towards? this (?:Minor|Specialization|Option|Diploma))?)';
+  if ((m = new RegExp(`^${WHERE}(?:Students may take )?only one of (${CODE}) (?:or|and) (${CODE})(?: ${TAKEN})?$`, 'i').exec(t))) return [{ n: 1, cs: named(`${m[1]}, ${m[2]}`) }];
+  if ((m = new RegExp(`^${WHERE}no more than ${Q} of (${CODE}(?:(?:, | and | or |, and |, or )${CODE})+) ${TAKEN}$`, 'i').exec(t))) return [{ n: num(m[1]), cs: named(m[2]) }];
   if ((m = new RegExp(`^(${CODE}) and (${CODE}) must be taken together and count as one course\\b`).exec(t))) return [{ n: 1, cs: named(`${m[1]}, ${m[2]}`) }];
   if ((m = /^(?:Note: )?(Science )?(?:labs|laboratory courses) taken beyond (\d+(?:\.\d+)?) units? will not count towards? unit requirements\b/i.exec(t))) return [{ u: Number(m[2]), ...(m[1] ? { subj: SCIENCE_SUBJECTS } : {}), lb: 1 }];
   // ("A maximum of 1.5 units can be taken from the same subject code.", "A maximum of 1.5 CHEM lecture units can be from the same theme area.")

@@ -10374,3 +10374,220 @@ test('requirements: Architectural Studies takes some of its architecture electiv
   assert.ok(needed.includes('ARCH100') || needed.length > 10);
   for (const c of ['ARCH510', 'ARCH520', 'ARCH540', 'ARCH570', 'ARCH580']) assert.ok(!needed.includes(c), c);
 });
+
+// Each below: a list of courses that meets the rule, one that doesn't, and one at its edge. [done, courses short] of a list.
+const met = (plan, codes, courses = recordedCourses, faculty = FAC) => { const x = counted(plan, codes, { courses, faculty }); return [x.done, x.short]; };
+test('requirements: three of the Software Engineering Option’s linkage courses, with one in communications', async () => {
+  // "Four courses … with at least one from each" of Business Issues, Societal Issues and Reasoning Methodologies; "If one of these courses is
+  // taken, then only three of the linkage courses listed above (one from each list) is required." (ENG-Software-Engineering-Option.html)
+  for (const year of [2019, 2020]) {
+    const option = (await plansOf(year)).get('software-engineering-option');
+    const got = (linkage) => met(option, `SE212 ECE222 ECE250 ECE254 ECE351 ECE356 ECE380 ECE451 ECE452 ECE453 ECE358 ECE454 ${linkage}`);
+    assert.deepEqual(got('HRM200 MSCI211 STV202 PHIL145'), [true, 0], `${year}: four of them`);
+    assert.deepEqual(got('HRM200 STV202 PHIL145 ENGL210F'), [true, 0], 'one of each, and a communications course');
+    assert.deepEqual(got('HRM200 STV202 PHIL145'), [false, 1], 'one of each and nothing more');
+    assert.deepEqual(got('HRM200 MSCI211 STV202 ENGL210F'), [false, 0], 'four courses, and none in reasoning');
+    assert.deepEqual(got('HRM200 STV202 ENGL210F ENGL109'), [false, 1], 'two in communications stand in for one');
+  }
+});
+test('requirements: the Cognitive Science Minor’s “three of” courses, as electives too, and one of each of its lines', async () => {
+  // "three of" over "PHIL 447/PSYCH 447", "one of PSYCH 207, PSYCH 261", "one of ENGL 306A, FR 303" and "one of COGSCI 300/PHIL 356, CS 486, …";
+  // "four electives to be chosen, with no more than two in the same subject, from: …"; "Courses in the “three of” category above can also be
+  // counted as electives if they are not counted toward the “three of” requirement." (ARTS-Cognitive-Science-Minor.html)
+  for (const year of [2019, 2020, 2021, 2022]) {
+    const got = (...x) => plansOf(year).then((y) => met(y.get('cognitive-science-minor'), `PHIL256 ${x.join(' ')}`));
+    const three = 'PHIL447 PSYCH207 ENGL306A';
+    assert.deepEqual(await got(three, 'CS486 CS349 KIN354 ANTH204'), [true, 0], `${year}: CS 486, a fourth of those, is an elective`);
+    assert.deepEqual(await got(three, 'CS135 CS349 KIN354 ANTH204'), [false, 1], 'CS 135 is on neither list');
+    assert.deepEqual(await got(three, 'CS349 KIN354 ANTH204'), [false, 1], 'a course of the three isn’t an elective as well');
+    assert.deepEqual([await got(three, 'CS349 CS449 KIN354 ANTH204'), await got(three, 'CS349 CS449 CS484 ANTH204')], [[true, 0], [false, 1]], 'two electives in CS, and not three');
+    // (And its lines: either of PSYCH 207 and PSYCH 261 is one of the three, and the other an elective.)
+    assert.deepEqual(await got('PSYCH207 PSYCH261 ENGL306A CS349 KIN354 ANTH204 MSCI343'), [false, 1]);
+    assert.deepEqual(await got('PSYCH207 PSYCH261 ENGL306A PHIL447 CS349 KIN354 ANTH204'), [true, 0]);
+  }
+});
+test('requirements: a rule in units keeps no more courses than it counts', async () => {
+  // "Core electives: 3.5 units of ERS and/or ENVS courses. Of these 3.5 units, 2.5 units must be ERS." (Honours Environment, Resources and
+  // Sustainability, 2022–23), in a plan of 20.0 units: an ENVS course past the 1.0 unit is one of its other electives.
+  const ers = (await plansOf(2022)).get('h-environment-resources-and-sustainability');
+  const core = (codes) => {
+    const x = counted(ers, `ERS100 ERS101 ERS102 ENVS178 ENVS195 ENVS200 ERS201 ERS202 ERS215 ERS300 ERS301 ERS400 ERS401 ERS403A ERS403B ${codes}`);
+    return [x.sum(/^3\.5 units of ERS and\/or ENVS/), x.row(/^3\.5 units of ERS and\/or ENVS/).got.length, x.row(/^Electives and other courses/).got.length];
+  };
+  assert.deepEqual(core('ERS310 ERS311 ERS312 ERS313 ERS314 ENVS201 ENVS205'), [3.5, 7, 0]);
+  assert.deepEqual(core('ENVS201 ENVS205 ENVS220 ENVS278 ENVS401 ENVS444 ENVS474'), [1, 2, 5], 'seven ENVS courses');
+  assert.deepEqual(core('ERS310 ERS311 ERS312 ERS313 ENVS201 ENVS205 ENVS220'), [3, 6, 1], 'one ERS course short: the third in ENVS can’t be it');
+  // And of more than it asks for, what it has no need of: 3.25 units toward 3.0 leave the lab to the next rule.
+  const two = only({ t: '3.0 units of CHEM courses', u: 3, subj: ['CHEM'] }, { t: '0.25 unit of labs', u: 0.25, subj: ['CHEM'], lb: 1 });
+  const courses = { CHEM120L: ['', 0.25] };
+  const six = 'CHEM120 CHEM123 CHEM212 CHEM220 CHEM221 CHEM233';
+  const sums = (codes) => { const x = counted(two, codes, { courses }); return [x.sum(/^3\.0 units/), x.sum(/^0\.25 unit/)]; };
+  assert.deepEqual([sums(`CHEM120L ${six}`), sums(`CHEM120L ${six.replace(' CHEM233', '')}`), sums(six)], [[3, 0.25], [2.5, 0.25], [3, 0]]);
+});
+test('requirements: CFM 401, for who hasn’t taken it toward another rule', async () => {
+  // "Two of: AFM 291, CFM 401, ECON 201, …"; then "Two additional AFM courses (1.0 unit) at the 300-level or higher, not listed above, and CFM
+  // 401 if not taken to fulfil a requirement above." or "Three additional AFM courses (1.5 units) at the 300-level or higher, not listed above."
+  // (ARTS-BCFM-Overview-and-Degree-Requirements.html, 2021–22 to 2023–24; in 2026–27, "Complete 1.0 unit of additional AFM courses … and CFM401 if
+  // not taken to fulfil a requirement above.", of a plan of 20.25 units)
+  const both = 'AFM132 AFM191 AFM272 AFM322 AFM425 CFM101 CFM301 CS341 ECON101 ECON102 STAT373 CS135 CS136 CS136L CS240 CS241 CS245 CS246 CS486 CS348 CS350 MATH137 MATH138 MATH135 MATH136 MATH239 STAT230 STAT231 ENGL109 COMMST223 HIST101 HIST102 PHIL145 PSYCH101';
+  for (const [plan, rest] of [
+    ...(await Promise.all([2021, 2022, 2023].map(async (y) => [(await plansOf(y)).get('h-computing-and-financial-management'), `${y < 2023 ? 'AFM275 SPCOM223' : 'AFM274'} AFM424`]))),
+    [plansNow(2026).get('h-computing-and-financial-management'), 'AFM274 AFM427 HIST201'],
+  ]) {
+    const got = (codes) => met(plan, `${both} ${rest} ${codes}`);
+    assert.deepEqual(got('AFM291 ECON201 AFM321 AFM433 CFM401'), [true, 0], 'beside the two');
+    assert.deepEqual(got('AFM291 CFM401 AFM321 AFM433'), [true, 0], 'or one of the two: it isn’t asked for again');
+    assert.deepEqual(got('AFM291 ECON201 AFM321 AFM433'), [false, 1], 'still owed');
+    assert.deepEqual(got('AFM291 ECON201 AFM321 AFM433 AFM434'), [true, 0], 'but not by who has a third AFM course');
+    assert.deepEqual(got('AFM291 ECON201 AFM321 CFM401'), [false, 1], 'who has it and one AFM course needs another');
+  }
+});
+test('requirements: one of Medicinal Chemistry’s approved courses at the 400-level', () => {
+  // "Complete 4 of the following: CHEM209, CHEM310L, …"; "A least one course from the approved course list must be a CHEM 400-level with a
+  // synthetic organic chemistry topic." (2026–27; the topic is for an advisor)
+  const plan = plansNow(2026).get('h-medicinal-chemistry');
+  const required = plan.req[0].r[0].i[0].c.join(' ');
+  assert.ok(/CHEM464/.test(required), 'two of the ones it requires are at the 400-level too');
+  const got = (approved) => met(plan, `${required} ENGL193 PHYS121 PHYS122 PHIL145 ECON101 HIST101 PSYCH101 ${approved}`);
+  assert.deepEqual(got('CHEM209 CHEM313 CHEM350 CHEM481'), [true, 0]);
+  assert.deepEqual(got('CHEM209 CHEM313 CHEM350 CHEM356'), [false, 1], 'none of the four is, whatever CHEM 464 is');
+  assert.deepEqual(got('CHEM209 CHEM313 CHEM350 CHEM356 CHEM357'), [false, 1], 'nor of five');
+  assert.deepEqual(got('CHEM400 CHEM404 CHEM430 CHEM432'), [true, 0], '“at least one”');
+});
+test('requirements: a choice made of lists asks for a course of them', () => {
+  const now = plansNow(2026);
+  // Data Science (BCS): "Complete 1 of the following" over "Choose any course from the following: CS440-CS498, any CS course at the 600- or
+  // 700-level" and "Choose any of the following: CO487, CS499T, STAT440".
+  const faculty = { ...FAC, COMMST: 'art' };
+  const most = 'CS136L CS341 CS348 CS350 CS451 STAT330 STAT331 STAT341 CS135 CS136 CS240 CS241 CS245 CS246 CS251 CS480 CS486 MATH137 MATH138 MATH135 MATH136 MATH235 MATH237 MATH239 STAT230 STAT231 STAT441 STAT442 CS370 ENGL109 COMMST223 HIST101 ECON101 BIOL130 PHYS121 PSYCH211 PHIL200J HIST201 GEOG101';
+  const ds = (codes) => met(now.get('h-data-science-bcs'), `${most} ${codes}`, recordedCourses, faculty);
+  assert.deepEqual([ds('CS485'), ds('CO487'), ds('CS698')], [[true, 0], [true, 0], [true, 0]], 'from either list');
+  assert.deepEqual(ds('')[1], 1, 'none of them');
+  assert.deepEqual([ds('CS440'), ds('CS439')].map((x) => x[1]), [0, 1], 'CS 440 is where the numbers start');
+  // Human-Computer Interaction Specialization: "Complete 2 of the following" over "Choose any of the following: CS454, CS480, …" and four of
+  // "Complete no more than 1 from the following: CS445, ECE451, SE463".
+  const hci = (codes) => met(now.get('cs-human-computer-interaction-specialization'), `CS349 CS449 CS492 ENGL108D PSYCH207 ${codes}`);
+  assert.deepEqual([hci('CS480 CS486'), hci('CS445 CS446')], [[true, 0], [true, 0]]);
+  assert.deepEqual([hci('CS480'), hci('')], [[false, 1], [false, 2]]);
+  assert.deepEqual(hci('CS445 ECE451'), [false, 1], 'two of one list that gives no more than one');
+  // Quantum Information Option: "Complete 3 courses from the following choices:", a list and five pairs or so with "no more than 1 from the
+  // following", and "Complete one additional course (0.5 unit) from the above lists".
+  const quantum = (codes) => met(now.get('quantum-information-option'), `PMATH343 CO432 CO481 CS341 ${codes}`);
+  assert.deepEqual(quantum('CO331 CO487 STAT330 CS466'), [true, 0]);
+  assert.deepEqual([quantum('CO331 CO487 STAT330'), quantum('')], [[false, 1], [false, 4]]);
+  assert.deepEqual([quantum('AMATH373 PHYS334 CO487 STAT330'), quantum('AMATH373 PHYS334 CO487 STAT330 CS466')], [[false, 1], [true, 0]], 'AMATH 373 or PHYS 334');
+});
+test('requirements: one set of three courses, all of it', async () => {
+  // Sustainability Specialization, Accounting and Financial Management: "one of the following sets of three courses: ENBUS 310, ENBUS 408, ENBUS
+  // 410" and "AFM 485, ENBUS 202, ENBUS 407" (ARTS-BAFM-Degree-Requirements.html), after "ENBUS 102, ENVS 195, ENVS 220", or from 2023–24 "one of
+  // ENBUS 102, ENVS 195, …" and "two of ENVS 200, ENVS 205, …".
+  for (const [year, core] of [[2021, 'ENBUS102 ENVS195 ENVS220'], [2022, 'ENBUS102 ENVS195 ENVS220'], [2023, 'ENBUS102 ENVS200 ENVS205']]) {
+    const plan = (await plansOf(year)).get('accounting-and-financial-management-sustainability-specialization');
+    const got = (codes) => met(plan, `${core} ${codes}`);
+    assert.deepEqual([got('ENBUS310 ENBUS408 ENBUS410'), got('AFM485 ENBUS202 ENBUS407')], [[true, 0], [true, 0]], String(year));
+    assert.deepEqual(got('ENBUS310'), [false, 2], 'one course isn’t a set');
+    assert.deepEqual([got('ENBUS310 ENBUS408 ENBUS407'), got('AFM485 ENBUS202')], [[false, 1], [false, 1]], 'nor three of the two sets, nor two of one');
+  }
+});
+test('requirements: each theme of a specialization takes the units it says', () => {
+  // Engineering Specialization, Applied Mathematics (2026–27): "Theme 1: Complete a total of 5.5 units. Theme 2: Complete a total of 4.5 units.
+  // Theme 3: Complete a total of 4.5 units."
+  const got = (codes) => met(plansNow(2026).get('amath-engineering-specialization'), codes);
+  const fluids = 'AMATH271 AMATH361 AMATH463 ME219 ME250 ME353 ME354 ME456 CO250 ECE140 ME557';
+  const control = 'AMATH455 ECE207 ECE240 ECE318 ECE380 CO250 ECE140 ECE313 ECE484';
+  const heat = 'AMATH361 AMATH463 CHE230 CHE231 CHE312 CHE313 CHE330 CHE314 CHE331';
+  assert.deepEqual([fluids, control, heat].map(got), [[true, 0], [true, 0], [true, 0]], 'eleven courses, nine and nine');
+  assert.deepEqual(got(fluids.replace(' CO250 ECE140', '')), [false, 2], 'nine of the first theme’s aren’t enough');
+  assert.deepEqual([got(heat.replace(' CHE331', '')), got(heat.replace('CHE331', 'ME353'))], [[false, 1], [false, 1]], 'eight of the third’s, with one of the first’s or without');
+});
+test('requirements: “The remaining 3 courses can be from List 1 or 2.”', () => {
+  // Sustainable Cities Specialization, Environmental Engineering (2026–27): "Complete a minimum of five courses totaling 2.5 units or greater
+  // according to the requirements below.", "List 1: Complete 2 of the following: AE572, CIVE440, ENVE577, ENVE583".
+  const now = plansNow(2026);
+  const cities = (codes) => met(now.get('enve-sustainable-cities-specialization'), codes);
+  assert.deepEqual(cities('AE572 CIVE440 PLAN100 PLAN240 STV305'), [true, 0]);
+  assert.deepEqual([cities('AE572 CIVE440'), cities('AE572 CIVE440 PLAN100 PLAN240')], [[false, 3], [false, 1]], 'List 1’s two alone, and two of the three');
+  assert.deepEqual([cities('AE572 CIVE440 ENVE577 ENVE583 PLAN100'), cities('AE572 PLAN100 PLAN240 PLAN341 STV305'), cities('AE572 CIVE440 PLAN100 PLAN240 CIVE343')], [[true, 0], [false, 1], [false, 1]], 'two more of List 1 are; but it still wants its two, and the rest are on neither');
+  // Biomaterials and Tissues Specialization, Biomedical Engineering (2026–27): "The remaining course can be taken from List 3, 4, or 5."
+  const tissues = (codes) => met(now.get('bme-biomaterials-and-tissues-specialization'), `BME386 BME564 BIOL240 BIOL373 BME552 CHE541 ${codes}`);
+  assert.deepEqual(['SYDE586', 'BME553', 'ME435'].map(tissues), [[true, 0], [true, 0], [true, 0]], 'from each of the three');
+  assert.deepEqual(tissues(''), [false, 1], 'six of the “total of seven courses”');
+  assert.deepEqual(tissues('BIOL239'), [false, 1], 'a third of List 2');
+});
+test('requirements: no more than one organic chemistry course toward the Life Sciences Option’s third theme', async () => {
+  // "For Theme 3, no more than one of CHEM262, CHEM266, or NE 222 can be used." (2024–25 on)
+  const one = [{ n: 1, cs: ['CHEM262', 'CHEM266', 'NE222'] }];
+  assert.deepEqual(PW.capsOf('For Theme 3, no more than one of CHEM262, CHEM266, or NE 222 can be used.'), one);
+  assert.deepEqual(PW.capsOf('For Theme 3: no more than one of CHEM262, CHEM266, or NE222 can be used.'), one);
+  assert.equal(PW.capsOf('For Theme 3, normally no more than one of CHEM262, CHEM266, or NE222 can be used.'), null, 'a condition it can’t check stays in words');
+  // To 2023–24, "Electives: choose three" over "BIOL 349", "One of CHEM 237, CHEM 233, NE 224", "One of CHEM 266, CHEM 262, NE 222", … (ENG-Life-Sciences-Option.html)
+  for (const plan of [plansNow(2026), await plansOf(2021), await plansOf(2023)].map((y) => y.get('life-sciences-option'))) {
+    const got = (codes) => met(plan, `CHE102 ECE105 PHYS280 PHYS380 ${codes}`);
+    assert.deepEqual(got('CHEM262 CHEM357 PHYS395'), [true, 0]);
+    assert.deepEqual(got('CHEM262 NE222 PHYS395'), [false, 1], 'two of them are one');
+    assert.deepEqual(got('CHEM262 NE222 PHYS395 PHYS396'), [true, 0], 'which leaves room for another');
+  }
+  assert.ok(!plansNow(2026).get('life-sciences-option').ac, 'and the line isn’t among the ones left to check by hand');
+});
+test('requirements: a list’s condition is shown beside it, and the rules after it keep their places', async () => {
+  // (A tick by hand is kept by its rule's place in the plan: Honours Chemistry's lines after "a minimum of 1.5 units chosen from CHEM 310, …, with
+  // a minimum of 0.5 unit chosen from CHEM 310 and CHEM 313", where they were before that condition was read.)
+  const places = { 2019: ['s0.6', 's0.7'], 2020: ['s0.8', 's0.9'], 2021: ['s0.8', 's0.9'], 2022: ['s0.7', 's0.8'], 2023: ['s0.7', 's0.8'] };
+  for (const [year, [level, more]] of Object.entries(places)) {
+    const plan = (await plansOf(Number(year))).get('h-chemistry');
+    const at = (re) => counted(plan, '').rows.filter((r) => re.test(r.text ?? '')).map((r) => r.key);
+    assert.deepEqual(at(/^a minimum of 2\.0 (?:lecture )?units (?:chosen )?from 400-level/), [level], year);
+    if (Number(year) < 2021) assert.deepEqual(counted(plan, '').rows.filter((r) => r.tick).map((r) => r.tick).slice(-2), [`h-chemistry:${level}`, `h-chemistry:${more}`]);
+    const k = plan.req[0].r.findIndex((n) => n.i?.at(-1).c?.join(' ') === 'CHEM310 CHEM313 CHEM323 CHEM350 CHEM360');
+    assert.deepEqual([plan.req[0].r[k].g, plan.req[0].r[k].i.map((n) => Boolean(n.info))], ['all', [true, false]], 'the condition and its list, in the list’s place');
+  }
+  // (And what's said of such a list after: "BIOL 382 counts as an AMATH course for the purpose of the “at least two different subject codes” …")
+  const comp = (await plansOf(2022)).get('h-computational-mathematics');
+  assert.deepEqual(everyRule(comp).filter((n) => n.ds).map((n) => n.as), everyRule(comp).filter((n) => n.ds).map(() => ({ BIOL382: 'AMATH' })));
+});
+
+test('requirements: Fill in courses offers the courses a rule must have some of, where no placeholder is one of them', async () => {
+  // Architectural Studies, 2022–23: "A minimum of three and up to four architecture electives", and "A minimum of two electives will be
+  // taken from the 500-level series". ARCH 4XX isn't ARCH 510, so three of them left the plan two courses short.
+  const plan = (await plansOf(2022)).get('h-architectural-studies');
+  const then = await coursesIn(2022);
+  const courses = Object.fromEntries(['ARCH428', 'ARCH446', 'ARCH510', 'ARCH520', 'ARCH540', 'ARCH570', 'ARCH580'].map((c) => [c, [c, then.course(c)?.units ?? 0.5, 0, 0, 0, [1, 1, 1], []]]));
+  const items = (...have) => {
+    const grid = new Map();
+    for (const c of have) PE.addPlanned(grid, c);
+    const it = PE.fillItems(plan, grid, { courses });
+    const rule = it.words.find((w) => /architecture electives/.test(w.text));
+    return { pick: it.picks.map((x) => `${x.n}: ${x.options.flatMap((o) => o.codes).join(' ')}`), more: rule ? `${rule.count} ${rule.ph}` : null };
+  };
+  const electives = (...codes) => {
+    const grid = new Map();
+    for (const c of codes) PE.addPlanned(grid, c);
+    return PE.evaluate(plan, grid, { courses }).rows.find((r) => /architecture electives/.test(r.text ?? '')).got.length;
+  };
+  assert.deepEqual(items(), { pick: ['2: ARCH510 ARCH520 ARCH540 ARCH570 ARCH580'], more: '1 ARCH4XX' });
+  assert.equal(electives('ARCH510', 'ARCH520', 'ARCH4XX'), 3, 'what it offers is what the rule counts');
+  assert.equal(electives('ARCH4XX', 'ARCH4XX', 'ARCH4XX'), 1, 'and three placeholders are one of the three');
+  // One of the two there already: one to pick. Both: only the third is left.
+  assert.deepEqual(items('ARCH540'), { pick: ['1: ARCH510 ARCH520 ARCH570 ARCH580'], more: '1 ARCH4XX' });
+  assert.deepEqual(items('ARCH540', 'ARCH580'), { pick: [], more: '1 ARCH4XX' });
+});
+test('requirements: “Any AFM course at the 300- or 400-level not listed above” is one of the two', async () => {
+  // Computing and Financial Management, 2019–20 to 2023–24: "Two of", over "AFM 291 …", "Any AFM course at the 300- or 400-level not listed above",
+  // "ECON 201 …"; then "Two additional AFM courses (1.0 unit) at the 300- or 400-level not listed above.", and from 2021–22 CFM 401 beside those
+  // two, or a third. (ARTS-BCFM-Overview-and-Degree-Requirements.html)
+  const all = 'AFM272 AFM322 AFM424 AFM425 CS135 CS136 CS240 CS241 CS245 CS246 CS341 CS486 CS348 CS350 ECON101 ECON102 STAT373 MATH135 MATH136 MATH137 MATH138 MATH239 STAT230 STAT231 ENGL109 HIST101 HIST102 PHIL145 PSYCH101';
+  const rest = { 2019: 'AFM101 AFM102 AFM121 AFM131 AFM231 AFM372 SPCOM223', 2020: 'AFM101 AFM102 AFM121 AFM131 AFM231 AFM372 SPCOM223', 2021: 'AFM132 AFM191 AFM275 CFM101 CFM301 SPCOM223', 2022: 'AFM132 AFM191 AFM275 CFM101 CFM301 CS136L SPCOM223', 2023: 'AFM132 AFM191 AFM274 CFM101 CFM301 CS136L COMMST223' };
+  for (const [year, own] of Object.entries(rest)) {
+    const plan = (await plansOf(Number(year))).get('h-computing-and-financial-management');
+    const got = (codes) => met(plan, `${all} ${own} ${codes}`);
+    const more = Number(year) < 2021 ? '' : ' CFM401';
+    assert.deepEqual(got(`AFM291 ECON201 AFM321 AFM433${more}`), [true, 0], `${year}: two the list names`);
+    assert.deepEqual(got(`AFM291 AFM331 AFM321 AFM433${more}`), [true, 0], `${year}: or one of them and AFM 331`);
+    assert.deepEqual(got(`AFM331 AFM434 AFM321 AFM433${more}`), [true, 0], `${year}: or AFM 331 and AFM 434`);
+    // A course for one rule each: three AFM courses aren't the four. Nor is one at the 200-level, or AFM 424, which the plan requires.
+    assert.deepEqual([got('AFM331 AFM434 AFM321'), got('AFM331 AFM434 AFM321 AFM212')], Number(year) < 2021 ? [[false, 1], [false, 1]] : [[false, 2], [false, 2]], year);
+    if (more) assert.deepEqual([got('AFM331 AFM434 AFM321 AFM433'), got('AFM331 AFM434 AFM321 AFM433 AFM351')], [[false, 1], [true, 0]], `${year}: a fifth, without CFM 401`);
+    const listed = Number(year) < 2021 ? ['AFM322', 'AFM372', 'AFM424', 'AFM425'] : ['AFM322', 'AFM424', 'AFM425'];
+    for (const n of everyRule(plan).filter((x) => /not listed above/.test(x.t ?? ''))) assert.deepEqual(n.no, listed, `${year}: ${n.t}`);
+  }
+});
